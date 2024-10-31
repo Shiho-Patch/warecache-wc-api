@@ -1,0 +1,61 @@
+# Copyright © 2024 Slant Tech
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+build:dev:
+  image: $BUILD_IMAGE
+  stage: build
+  tags: 
+   - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == "staging" && $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_COMMIT_BRANCH == "staging" && $CI_PIPELINE_SOURCE != "merge_request_event"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - Cargo.lock
+        - Cargo.toml
+        - Dockerfile
+        - .gitlab/cicd/build.yml
+  cache:
+    key: build-cache
+    paths:
+      - target
+  script:
+   - rustc --version && cargo --version  # Print version info for debugging
+   - cargo build
+  artifacts:
+    name: "library-dev-so"
+    paths:
+      - ./target/debug/libwc_api_lib.so
+
+build:release:
+  image: $BUILD_IMAGE
+  stage: build
+  tags: 
+   - docker
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - Cargo.lock
+        - Cargo.toml
+        - .gitlab/cicd/build.yml
+  cache:
+    key: "build-$CI_COMMIT_REF_SLUG"
+    paths:
+      - target/
+  before_script:
+    - apt-get update -yqq
+    - apt-get install -yqq --no-install-recommends build-essential
+  script:
+   - rustc --version && cargo --version  # Print version info for debugging
+   - cargo build --release
+  artifacts:
+    name: "library-release-so"
+    paths:
+      - ./target/release/libwc_api_lib.so

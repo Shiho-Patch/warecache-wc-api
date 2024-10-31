@@ -1,0 +1,177 @@
+# Copyright © 2024 Slant Tech
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+include: 
+  - template: SAST.gitlab-ci.yml
+  - template: Code-Quality.gitlab-ci.yml
+
+variables:
+  SAST_IMAGE_SUFFIX: '-fips'
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo
+
+
+# Run dependnecy scanning
+depscan:
+  stage: test
+  tags: 
+    - docker
+  image: $RUST_IMAGE
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - export CARGO_HOME="${CARGO_HOME}"
+    - cargo install gitlab-cargo-audit
+  script:
+    - ${CARGO_HOME}/bin/gitlab-cargo-audit > gl-dependency-scanning-report.json
+  artifacts:
+    when: always
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+  
+# Test license compliance. Ignore for now because it's not being helpful
+# reuse-compliance:
+#   stage: test
+#   rules:
+#     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+#   tags:
+#     - docker
+#   image: 
+#     name: $REUSE_IMAGE
+#     entrypoint: [""]
+#   script:
+#     - reuse lint
+
+
+# Code quallity running
+code_quality:
+  image: $DOCKER_IMAGE
+  rules:
+    - if: $CODE_QUALITY_DISABLED
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  services:
+    - $DIND_IMAGE
+  tags:
+    - docker-priv
+  artifacts:
+    paths: [gl-code-quality-report.json]
+
+code_quality_html:
+  extends: code_quality
+  variables:
+    REPORT_FORMAT: html
+  artifacts:
+    paths: [gl-code-quality-report.html]
+
+
+
+# Unit tests
+
+.test_cache:
+  cache:
+    untracked: true
+    key: "test-$CI_COMMIT_REF_SLUG"
+    paths:
+      - target/
+      - ${CARGO_HOME}/
+
+# Setup environment variables to use for running tests
+#test:setup:
+#  extends: .test_cache
+#  stage: test
+#  image: $RUST_NIGHTLY_IMAGE
+#  tags: 
+#    - docker
+#  before_script:
+#    - export CARGO_HOME="${CARGO_HOME}"
+#  script:
+#    - echo "WCD_GENERAL_DEBUG=true" > test.env
+#    - echo "WCD_API_ADDRESS='0.0.0.0'" >> test.env
+#    - echo "WCD_API_PORT=8118" >> test.env
+#    - echo "WCD_USERDB_ADDRESS='${POSTGRES_ADDR}'" >> test.env
+#    - echo "WCD_USERDB_PORT='${POSTGRES_PORT}'" >> test.env
+#    - echo "WCD_USERDB_DB='${POSTGRES_DB}'" >> test.env
+#    - echo "WCD_USERBD_USER='${POSTGRES_USER}'" >> test.env
+#    - echo "WCD_USERBD_PASS='${POSTGRES_PASSWORD}'" >> test.env
+#    - echo "WCD_LOG_OUTPUT='std'" >> test.env
+#    - echo "WCD_LOG_LEVEL='debug'" >> test.env
+#    - RUSTFLAGS='--cfg cicd' cargo test --no-run
+#    - cargo install junitify
+#  cache:
+#    policy: pull-push
+#  rules:
+#    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+#      when: always
+#    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+#      changes:
+#        - src/*.rs
+#        - api/src/*.rs
+#        - api/src/Cargo.toml
+#        - db/src/*.rs
+#        - db/src/Cargo.toml
+#        - userdb/src/*.rs
+#        - userdb/src/Cargo.toml
+#        - email/src/*.rs
+#        - email/src/Cargo.toml
+#        - Cargo.lock
+#        - Cargo.toml
+#        - Dockerfile
+#        - .gitlab/cicd/tests.yml
+#  artifacts:
+#    reports:
+#      dotenv: test.env
+
+.test_common:
+  extends: .test_cache
+#  needs: ["test:setup"]
+  stage: test
+  image: $RUST_NIGHTLY_IMAGE
+  tags: 
+    - docker
+#  services:
+#  #  - redis/redis-stack:7.2.0-v0
+#    - name: postgres:16-alpine
+#      alias: postgres
+  before_script:
+    - export CARGO_HOME="${CARGO_HOME}"
+    - apt-get update -yqq
+    - apt-get install -yqq --no-install-recommends build-essential
+  cache:
+    policy: pull
+  artifacts:
+    when: always
+    reports:
+      junit: $CI_PROJECT_DIR/tests/*.xml
+
+  variables:
+    FF_NETWORK_PER_BUILD: 1
+#    CI_DEBUG_SERVICES: "true"
+#    POSTGRES_DB: wc_test
+#    POSTGRES_ADDR: postgres
+#    POSTGRES_PORT: 5432
+#    POSTGRES_USER: warecached
+#    POSTGRES_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
+#    POSTGRES_HOST_AUTH_METHOD: trust
+#    BACKEND_POSTGRES_HOST: "postgres"
+
+test:
+  extends: .test_common
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - Cargo.lock
+        - Cargo.toml
+        - .gitlab/cicd/tests.yml
+  script:
+    - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --format=json -Z unstable-options --report-time > tmp.json
+    - ${CARGO_HOME}/bin/junitify --out $CI_PROJECT_DIR/tests/ < tmp.json
+  allow_failure: true
