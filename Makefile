@@ -256,11 +256,13 @@ leakcheck: $(PRGNAME)
 	mv ./valgrind.log ./leakcheck.log
 
 
-run: $(PRGNAME)
+run: $(PRGNAME) wc-api.h
 	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) ./$(PRGNAME)
 
-gdb: $(PRGNAME)
+gdb: $(PRGNAME) wc-api.h
 	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) gdb ./$(PRGNAME)
+
+wc-api.h: $(WC_API_LIB.${BUILD})
 
 $(WC_API_LIB.DEBUG): $(RUSTSRC)
 	cargo build
@@ -274,7 +276,7 @@ $(WC_API_LIB.RELEASE): $(RUSTSRC)
 %.d: %.cpp
 	@$(CXX) $(CXXFLAGS) $< -MM -MT $(@:.d=.o) >$@
 
-	.PHONY: clean clean-lib tests check
+.PHONY: clean clean-lib tests check wc-api.h $(WC_API_LIB.DEBUG) $(WC_API_LIB.RELEASE)
 clean:
 	-@echo "Cleaning project files"
 	-@rm -f $(COBJ)

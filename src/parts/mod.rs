@@ -6,7 +6,7 @@ pub mod ffi;
 use std:: time::SystemTime;
 use serde::{Serialize, Deserialize};
 use std::collections::HashMap;
-use serde_with::serde_as;
+use serde_with::{serde_as, with_prefix};
 use serde_repr::*;
 use serde_json;
 use rust_decimal::prelude::*;
@@ -28,7 +28,7 @@ pub struct Price {
     pub q: u64                     /* Quantity to reach price break */
 }
 
- #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dist {
     //pub name: String,                   /* Name of Distributor*/
@@ -48,7 +48,8 @@ impl Dist {
                 return Decimal::to_f64( &price ).unwrap();
             }
         }
-        panic!("Was not able to find sutible price break");
+        //panic!("Was not able to find sutible price break");
+        return 0.0;
 
     }
 
@@ -58,6 +59,18 @@ impl Dist {
             pn: pn.to_string(),
             price: Vec::new()
         }
+    }
+
+    pub fn add_price( self: &mut Self, price: f64, q: u64) {
+        let p = Price {
+            price: price,
+            q: q
+        };
+        self.price.push(p);
+    }
+
+    pub fn rm_price( self: &mut Self, q: u64) {
+        self.price.retain( |x| x.q != q );        
     }
 
  }
@@ -126,10 +139,10 @@ pub struct NewPart {
 
     pub inv: Vec<Inv>           /* Inventory Locations */
 }
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde_as]
 #[serde(rename_all = "camelCase")]
+#[serde_as]
+
 pub struct Part {
     pub ipn: u64,               /* Internal Part Number */
     pub q: u64,                 /* Quantity available */
@@ -137,20 +150,21 @@ pub struct Part {
     #[serde_as(as = "u64")]
     #[serde(rename="lstatus")]
     pub status: PartStatus,     /* Current part status */
-    // #[serde(rename = "type")]
     pub ptype: String,          /* Part Type */
     pub mpn: String,            /* Manufacturer Part Number */
     pub mfg: String,            /* Manufacturer Name */
 
-    //pub dist: Vec<Dist>,    /* Distributor List */
+    /* Distributor List */
+    //#[serde_as(as = "serde_with::VecSkipError<Dist>")]
     #[serde_as(as = "Vec<Dist>")]
     pub dist: HashMap<String, Dist>,
 
-    //#[serde_as(as = "KeyValueMap<_>")]
-    //pub info: Vec<Info>,        /* Information Fields */
+    /* Information Fields */
+    //#[serde_as(as = "serde_with::MapSkipError<String, String>")]
     #[serde_as(as = "Map<String, String>")]
     pub info: HashMap<String, String>,
 
+    //#[serde_as(as = "serde_with::VecSkipError<Inv>")]
     pub inv: Vec<Inv>           /* Inventory Locations */
 }
 
@@ -171,20 +185,20 @@ impl From<NewPart> for Part {
 }
 
 impl Part{
-    pub fn from_json( s: &String) -> Option<Part> {
+    pub fn from_json( s: &String) -> Result<Part, String> {
         let root:Vec<Part> = match serde_json::from_str( s ){
             Ok(v) => v,
             Err(e) => {
-                //debug!("Returned data: {}", s);
-                //error!("Could not parse string into json for part: {}", e);
-                return None;
+                return Err(e.to_string());
             }
         };
         let p: Part = root[0].clone();
-        return Some(p);
+        return Ok(p);
     }
     pub fn to_json(self: Self) -> String {
-        return serde_json::to_string( &self ).unwrap();
+        let mut vector:Vec<Part> = Vec::new();
+        vector.push(self.clone());
+        return serde_json::to_string( &vector ).unwrap();
     }
 
     pub fn new( ipn: u64, 
@@ -223,12 +237,83 @@ impl Part{
         self.info.remove( dist );     
     }
 
-    pub fn add_inv( self: &mut Self, dist: Inv ) {
-        self.inv.push( dist );
+    pub fn add_inv( self: &mut Self, inv: Inv ) {
+        self.inv.push( inv );
     }
 
     pub fn rm_inv( self: &mut Self, loc: u64) {
         self.inv.retain( |x| x.id != loc );        
     }
+
+    pub fn add_dist_price( self: &mut Self, name: &str, price: f64, q: u64 ) {
+        let mut dist = self.dist[name].clone();
+        dist.add_price(price, q);
+        /* Remove old dist and add new one back in */
+        self.rm_dist(name);
+        self.add_dist(name, dist);
+    }
+
+    pub fn rm_dist_price( self: &mut Self, name: &str, q: u64 ) {
+        let mut dist = self.dist[name].clone();
+        dist.rm_price(q);
+        /* Remove old dist and add new one back in */
+        self.rm_dist(name);
+        self.add_dist(name, dist);
+    }
+
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn json_serialize(){
+        let ipn = 100;
+        let q = 321;
+        let status = PartStatus::Prod;
+        let ptype = String::from("opamp");
+        let mfg = String::from("Texas Instruments");
+        let mpn = String::from("OP07");
+
+        let digikey = Dist {
+            pn: String::from("296-14626-6-ND"),
+            price: Vec::from([
+                Price { price: 0.38, q: 1},
+                Price { price: 0.263, q: 10},
+                Price { price: 0.2344, q: 25},
+                Price { price: 0.2024, q: 100},
+                Price { price: 0.18724, q: 250},
+                Price { price: 0.17806, q: 500},
+                Price { price: 0.17051, q: 1000},
+            ])
+        };
+
+        let inv_loc = Inv{
+            id: 1,
+            q: 25
+        };
+
+        let mut part = Part::new(ipn, q, status, ptype, mfg, mpn);
+
+        part.add_dist("DigiKey", digikey);
+        part.add_info("GBP", "600 kHz");
+        part.add_info("Input Bias Current", "1.8 nA");
+        part.add_info("Input Voltage Offset", "60 µV");
+        part.add_info("Package", "8-SOIC");
+        part.add_inv(inv_loc);
+
+        let json = part.clone().to_json();
+        let dut = Part::from_json(&json).unwrap();
+
+        assert_eq!(dut, part);
+    }
+
+    #[test]
+    fn json_deserialize(){
+        let json = "[{\"ipn\":0,\"q\":123,\"lstatus\":\"prod\",\"ptype\":\"opamp\",\"mpn\":\"OP07BRZ\",\"mfg\":\"Analog Devices\",\"dist\":{\"DigiKey\":{\"pn\":\"296-14626-6-ND\",\"price\":[{\"price\":0.38,\"pbreak\":1},{\"price\":0.263,\"pbreak\":10},{\"price\":0.2344,\"pbreak\":25},{\"price\":0.2024,\"pbreak\":100},{\"price\":0.18724,\"pbreak\":250},{\"price\":0.17806,\"pbreak\":500},{\"price\":0.17051,\"pbreak\":1000}]}},\"info\":{\"GBP\":\"600 kHz\",\"Input Voltage Offset\":\"60 µV\",\"Input Bias Current\":\"1.8 nA\",\"Package\":\"8-SOIC\"},\"inv\":[{\"id\":1,\"q\":123}]}]".to_string();
+        let dut = Part::from_json(&json).unwrap();
+        assert_eq!(dut.q, 123);
+    }
+
 
 }
