@@ -162,6 +162,8 @@ test:setup:
 
 test:
   extends: .test_common
+  before_script:
+    - export CARGO_HOME="${CARGO_HOME}"
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
