@@ -81,15 +81,15 @@ code_quality_html:
       - ${CARGO_HOME}/
 
 # Setup environment variables to use for running tests
-#test:setup:
-#  extends: .test_cache
-#  stage: test
-#  image: $RUST_NIGHTLY_IMAGE
-#  tags: 
-#    - docker
-#  before_script:
-#    - export CARGO_HOME="${CARGO_HOME}"
-#  script:
+test:setup:
+  extends: .test_cache
+  stage: test
+  image: $RUST_NIGHTLY_IMAGE
+  tags: 
+    - docker
+  before_script:
+    - export CARGO_HOME="${CARGO_HOME}"
+  script:
 #    - echo "WCD_GENERAL_DEBUG=true" > test.env
 #    - echo "WCD_API_ADDRESS='0.0.0.0'" >> test.env
 #    - echo "WCD_API_PORT=8118" >> test.env
@@ -101,15 +101,16 @@ code_quality_html:
 #    - echo "WCD_LOG_OUTPUT='std'" >> test.env
 #    - echo "WCD_LOG_LEVEL='debug'" >> test.env
 #    - RUSTFLAGS='--cfg cicd' cargo test --no-run
-#    - cargo install junitify
-#  cache:
-#    policy: pull-push
-#  rules:
-#    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-#      when: always
-#    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
-#      changes:
-#        - src/*.rs
+    - cargo install junitify
+  cache:
+    policy: pull-push
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
 #        - api/src/*.rs
 #        - api/src/Cargo.toml
 #        - db/src/*.rs
@@ -118,17 +119,17 @@ code_quality_html:
 #        - userdb/src/Cargo.toml
 #        - email/src/*.rs
 #        - email/src/Cargo.toml
-#        - Cargo.lock
-#        - Cargo.toml
+        - Cargo.lock
+        - Cargo.toml
 #        - Dockerfile
-#        - .gitlab/cicd/tests.yml
-#  artifacts:
-#    reports:
-#      dotenv: test.env
+        - .gitlab/cicd/tests.yml
+  artifacts:
+    reports:
+      dotenv: test.env
 
 .test_common:
   extends: .test_cache
-#  needs: ["test:setup"]
+  needs: ["test:setup"]
   stage: test
   image: $RUST_NIGHTLY_IMAGE
   tags: 
