@@ -3,11 +3,9 @@
 
 pub mod ffi;
 
-use std:: time::SystemTime;
 use serde::{Serialize, Deserialize};
 use std::collections::HashMap;
-use serde_with::{serde_as, with_prefix};
-use serde_repr::*;
+use serde_with::serde_as;
 use serde_json;
 use rust_decimal::prelude::*;
 
@@ -195,7 +193,7 @@ impl Part{
         let p: Part = root[0].clone();
         return Ok(p);
     }
-    pub fn to_json(self: Self) -> String {
+    pub fn to_json(self: &Self) -> String {
         let mut vector:Vec<Part> = Vec::new();
         vector.push(self.clone());
         return serde_json::to_string( &vector ).unwrap();

@@ -15,14 +15,14 @@ pub struct Prj {
     pub pn: String,
     pub time_created: u64,
     pub time_mod: u64,
-    pub versions: Vec<Version>,
+    pub versions: Vec<PrjVersion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 
 #[serde(rename_all = "camelCase")]
 #[serde(rename = "PrjVersion")]
-pub struct Version {
+pub struct PrjVersion {
     pub version: String,
     pub author: String,
     pub time_created: u64,
@@ -31,7 +31,7 @@ pub struct Version {
 }
 
 
-impl Version {
+impl PrjVersion {
     pub fn new( version: &str, author: &str, boms: Option<Vec<PrjBom>>, subprjs: Option<Vec<Subprj>> ) -> Self {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
         let boms_check;
@@ -61,6 +61,34 @@ impl Version {
         return new_version;
     }
 
+    pub fn add_bom( &mut self, bom: PrjBom ) {
+        self.boms.push(bom);
+    }
+
+    pub fn rm_bom( &mut self, ipn: u64, version: &str ) {
+        self.boms.retain( |x| (x.ipn != ipn)&&(x.version != version) );        
+    }
+
+    pub fn add_subprj( &mut self, subprj: Subprj ) {
+        self.subprjs.push(subprj);
+    }
+
+    pub fn rm_subprj( &mut self, ipn: u64, version: &str ) {
+        self.subprjs.retain( |x| (x.ipn != ipn)&&(x.version != version) );        
+    }
+
+    pub fn get_total_subprjs( &self ) -> usize {
+        return self.subprjs.len();
+    }
+
+    pub fn get_subprj_from_idx( &self, idx: usize) -> Subprj {
+        return self.subprjs[idx].clone();
+    }
+
+    pub fn get_subprj_from_ipn( &self, ipn: u64 ) -> Subprj {
+        return self.subprjs.iter().find( |v| v.ipn == ipn).unwrap().clone();
+    }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,16 +109,23 @@ pub struct Subprj {
 
 
 impl Prj {
-    pub fn from_json( s: &String) -> Prj {
-        let root: Vec<Prj> = serde_json::from_str( s ).unwrap();
+    pub fn from_json( s: &String) -> Result<Prj, String> {
+        let root: Vec<Prj> = match serde_json::from_str( s ){
+            Ok(v) => v,
+            Err(e) =>{
+                return Err(e.to_string());
+            }
+        };
         let p: Prj = root[0].clone();
-        return p;
+        return Ok(p);
     }
     pub fn to_json(self: &Prj) -> String {
-        return serde_json::to_string( &self ).unwrap();
+        let mut vector:Vec<Prj> = Vec::new();
+        vector.push(self.clone());
+        return serde_json::to_string( &vector ).unwrap();    
     }
 
-    pub fn new( ipn: u64, name: &str, pn: &str, vers: Option<Vec<Version>> ) -> Self {
+    pub fn new( ipn: u64, name: &str, pn: &str, vers: Option<Vec<PrjVersion>> ) -> Self {
 
         /* New project, therefore the current time and the modified time are the same */
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
@@ -119,7 +154,7 @@ impl Prj {
         }
     }
 
-    pub fn add_ver( self: &mut Self, ver: Version ){
+    pub fn add_ver( self: &mut Self, ver: PrjVersion ){
         let mut version = ver;
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
@@ -134,7 +169,7 @@ impl Prj {
         self.versions.push( version );
     }
 
-    pub fn add_mult_ver( self: &mut Self, vers: &mut Vec<Version>){
+    pub fn add_mult_ver( self: &mut Self, vers: &mut Vec<PrjVersion>){
 
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
@@ -153,6 +188,11 @@ impl Prj {
 
         self.versions.retain( |x| x.version != ver );        
     }
+
+    pub fn get_ver( self: &mut Self, ver: &str) -> PrjVersion {
+        return self.versions.iter().find( |v| v.version == ver).unwrap().clone();
+    }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -161,7 +201,7 @@ pub struct NewPrj {
     pub name: String,
     pub pn: String,
     pub time_created: u64,
-    pub versions: Vec<Version>,
+    pub versions: Vec<PrjVersion>,
 }
 
 impl From<NewPrj> for Prj {

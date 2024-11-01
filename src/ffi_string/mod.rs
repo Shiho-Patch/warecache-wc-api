@@ -1,0 +1,66 @@
+use std::ffi::c_char;
+
+#[no_mangle]
+pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let _ = Box::from_raw(ptr);
+    }
+    return true;
+}
+
+pub fn string_to_cchar( string: String ) -> *mut *mut c_char {
+    let cstring = std::ffi::CString::new(string).unwrap();
+    return Box::into_raw(Box::new(cstring.into_raw()));
+}
+
+
+pub fn cchar_to_string( cchar: *mut c_char ) -> String {
+    let tmp_string: String;
+    unsafe {
+        tmp_string = std::ffi::CString::from_raw(cchar).into_string().unwrap();
+    }
+
+    return tmp_string;
+}
+
+pub fn const_cchar_to_string( cchar: *const c_char ) -> String {
+    let tmp_string;
+    unsafe {
+        tmp_string = std::ffi::CStr::from_ptr(cchar).to_str().unwrap();
+    }
+
+    return tmp_string.to_string();
+}
+
+pub fn cchar_ptr_to_string( cchar: *mut *mut c_char ) -> String {
+    let tmp_string: String;
+    unsafe {
+        tmp_string = std::ffi::CString::from_raw(*cchar).into_string().unwrap();
+    }
+
+    return tmp_string;
+}
+
+
+#[cfg(test)]
+mod tests {
+
+    use super::*; 
+    #[test]
+    fn test_string_to_cchar() {
+        let test_string = String::from("aiug5h;2oiu45gq2k5ngql32k5nq25ugnq25oiugh;o2q5ug2Q@%Yq52");
+
+        let dut_ptr = string_to_cchar( test_string.clone() );
+        assert!( dut_ptr.is_null() == false );
+        let dut;
+        unsafe {
+            dut = *Box::from_raw(dut_ptr);
+        }
+        assert_eq!( cchar_to_string(dut), test_string );
+
+    }
+
+}

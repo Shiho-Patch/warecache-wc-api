@@ -1,38 +1,6 @@
 use std::{ffi::c_char, ptr};
 use crate::parts;
-
-fn ffi_string_to_cchar( string: String ) -> *mut *mut c_char {
-    let cstring = std::ffi::CString::new(string).unwrap();
-    return Box::into_raw(Box::new(cstring.into_raw()));
-}
-
-
-fn ffi_cchar_to_string( cchar: *mut c_char ) -> String {
-    let tmp_string: String;
-    unsafe {
-        tmp_string = std::ffi::CString::from_raw(cchar).into_string().unwrap();
-    }
-
-    return tmp_string;
-}
-
-fn ffi_const_cchar_to_string( cchar: *const c_char ) -> String {
-    let tmp_string;
-    unsafe {
-        tmp_string = std::ffi::CStr::from_ptr(cchar).to_str().unwrap();
-    }
-
-    return tmp_string.to_string();
-}
-
-fn ffi_cchar_ptr_to_string( cchar: *mut *mut c_char ) -> String {
-    let tmp_string: String;
-    unsafe {
-        tmp_string = std::ffi::CString::from_raw(*cchar).into_string().unwrap();
-    }
-
-    return tmp_string;
-}
+use crate::ffi_string;
 
 #[no_mangle]
 pub extern "C" fn new_part( 
@@ -46,9 +14,9 @@ pub extern "C" fn new_part(
 
     let part: *mut *mut parts::Part;
 
-    let mfg_string = ffi_cchar_to_string(mfg);
-    let mpn_string = ffi_cchar_to_string(mpn);
-    let ptype_string = ffi_cchar_to_string(ptype);
+    let mfg_string = ffi_string::cchar_to_string(mfg);
+    let mpn_string = ffi_string::cchar_to_string(mpn);
+    let ptype_string = ffi_string::cchar_to_string(ptype);
 
     let part_data = parts::Part::new(
         0,
@@ -85,7 +53,7 @@ pub extern "C" fn part_to_json( ptr: *mut *mut parts::Part, string: *mut *mut c_
     let tmp_string;
     unsafe {
         let ptrcpy = (**ptr).clone();
-        tmp_string = parts::Part::to_json(ptrcpy);
+        tmp_string = parts::Part::to_json(&ptrcpy);
     }
     let cstring = std::ffi::CString::new(tmp_string).unwrap();
 
@@ -105,7 +73,7 @@ pub extern "C" fn part_to_json( ptr: *mut *mut parts::Part, string: *mut *mut c_
 /* Convert from JSON to part struct */
 #[no_mangle]
 pub extern "C" fn part_from_json( json: *mut *mut c_char ) -> *mut *mut parts::Part {
-    let json_string = ffi_cchar_ptr_to_string( json );
+    let json_string = ffi_string::cchar_ptr_to_string( json );
 
     match parts::Part::from_json(&json_string){
         Ok(part) => Box::into_raw(Box::new(Box::into_raw(Box::new(part)))),
@@ -127,14 +95,11 @@ pub extern "C" fn part_add_info( ptr: *mut *mut parts::Part, k: *const c_char, v
     unsafe{
         part_ref = &mut **ptr;
     }
-    let k_str = ffi_const_cchar_to_string(k);
-    let v_str= ffi_const_cchar_to_string(v);
-    // unsafe {
-    //     k_str = std::ffi::CStr::from_ptr(k).to_str().unwrap();
-    //     v_str = std::ffi::CStr::from_ptr(v).to_str().unwrap();
-    // }
+    let k_str = ffi_string::const_cchar_to_string(k);
+    let v_str= ffi_string::const_cchar_to_string(v);
 
-    parts::Part::add_info(part_ref, k_str.as_str(), v_str.as_str());
+    //parts::Part::add_info(part_ref, k_str.as_str(), v_str.as_str());
+    part_ref.add_info(k_str.as_str(), v_str.as_str());
     return true;
 }
 
@@ -148,10 +113,7 @@ pub extern "C" fn part_rm_info( ptr: *mut *mut parts::Part, k: *const c_char) ->
     unsafe{
         part_ref = &mut **ptr;
     }
-    let k_str = ffi_const_cchar_to_string(k);
-    // unsafe {
-    //     k_str = std::ffi::CStr::from_ptr(k).to_str().unwrap();
-    // }
+    let k_str = ffi_string::const_cchar_to_string(k);
 
     parts::Part::rm_info(part_ref, k_str.as_str());
     return true;
@@ -167,19 +129,9 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
     unsafe{
         part_ref = &mut **ptr;
     }
-    let k_str =ffi_const_cchar_to_string(k);
-    // unsafe {
-    //     k_str = std::ffi::CStr::from_ptr(k).to_str().unwrap();
-    // }
-    // let info_field = part_ref.info[&k_str].clone();
-    // let val = std::ffi::CString::new(info_field).unwrap();
-    // let retval = val.as_ptr();
-    // return retval;
-
+    let k_str =ffi_string::const_cchar_to_string(k);
     let val = part_ref.info[k_str.as_str()].clone();
-    //let cstring = std::ffi::CString::new(val).unwrap();
-    return ffi_string_to_cchar(val);
-    //return cstring.into_raw();
+    return ffi_string::string_to_cchar(val);
 }
 
 /* Add info field to part */
@@ -193,13 +145,8 @@ pub extern "C" fn part_dist_new( ptr: *mut *mut parts::Part, name: *const c_char
     unsafe{
         part_ref = &mut **ptr;
     }
-    let name_str = ffi_const_cchar_to_string(name);
-    let pn_str = ffi_const_cchar_to_string(pn);
-    // unsafe {
-    //     name_str = std::ffi::CStr::from_ptr(name).to_str().unwrap();
-    //     pn_str = std::ffi::CStr::from_ptr(pn).to_str().unwrap();
-    // }
-
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let pn_str = ffi_string::const_cchar_to_string(pn);
     let new_dist = parts::Dist::new(pn_str.as_str());
 
     parts::Part::add_dist(part_ref, name_str.as_str(), new_dist);
@@ -217,10 +164,8 @@ pub extern "C" fn part_dist_add_pb( ptr: *mut *mut parts::Part, name: *const c_c
     unsafe{
         part_ref = &mut **ptr;
     }
-    let name_str = ffi_const_cchar_to_string(name);
-    // unsafe {
-    //     name_str = std::ffi::CStr::from_ptr(name).to_str().unwrap();
-    // }
+    let name_str = ffi_string::const_cchar_to_string(name);
+
 
     part_ref.add_dist_price(name_str.as_str(), price, q);
 
@@ -238,10 +183,8 @@ pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_ch
     unsafe{
         part_ref = &mut **ptr;
     }
-    let name_str = ffi_const_cchar_to_string(name);
-    // unsafe {
-    //     name_str = std::ffi::CStr::from_ptr(name).to_str().unwrap();
-    // }
+    let name_str = ffi_string::const_cchar_to_string(name);
+
 
     part_ref.rm_dist_price(name_str.as_str(), q);
 
@@ -285,23 +228,19 @@ pub extern "C" fn part_rm_inv( ptr: *mut *mut parts::Part, id: u64) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, k: *const c_char) -> *mut *mut c_char {
+pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, id: u64) -> u64 {
     if ptr.is_null() {
-        return ptr::null_mut();
+        return 0;
     }
     
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
     }
-    let k_str = ffi_const_cchar_to_string(k);
-    // unsafe {
-    //     k_str = std::ffi::CStr::from_ptr(k).to_str().unwrap();
-    // }
 
-    let val = part_ref.info[k_str.as_str()].clone();
+    let val = part_ref.inv.iter().find(|v| v.id == id).unwrap();
 
-    return ffi_string_to_cchar(val);
+    return val.q;
 }
 
 #[cfg(test)]
@@ -379,11 +318,8 @@ mod tests {
 
         assert!( nbytes > 0 );
 
-        // let result_string: String;
-        // unsafe{
-        //     result_string = std::ffi::CStr::from_ptr(*tested).to_str().unwrap().to_string();
-        // }
-        let result_string = ffi_cchar_ptr_to_string(tested);
+
+        let result_string = ffi_string::cchar_ptr_to_string(tested);
 
         assert_eq!(expected, result_string);
     }
@@ -428,16 +364,10 @@ mod tests {
         part.add_info("Package", "8-SOIC");
 
         let part_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
-        assert_eq!(ffi_cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("GBP").unwrap().into_raw())), String::from("600 kHz"));
-        assert_eq!(ffi_cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Bias Current").unwrap().into_raw())), String::from("1.8 nA"));
-        assert_eq!(ffi_cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Voltage Offset").unwrap().into_raw())), String::from("60 µV"));
-        assert_eq!(ffi_cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Package").unwrap().into_raw())), String::from("8-SOIC"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("GBP").unwrap().into_raw())), String::from("600 kHz"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Bias Current").unwrap().into_raw())), String::from("1.8 nA"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Voltage Offset").unwrap().into_raw())), String::from("60 µV"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Package").unwrap().into_raw())), String::from("8-SOIC"));
 
-        // unsafe {
-        //     assert_eq!(*part_get_info_val(part_ptr, std::ffi::CString::new("GBP").unwrap().into_raw()), std::ffi::CString::new("600 kHz").unwrap().into_raw());
-        //     assert_eq!(*part_get_info_val(part_ptr, std::ffi::CString::new("Input Bias Current").unwrap().into_raw()), std::ffi::CString::new("1.8 nA").unwrap().into_raw());
-        //     assert_eq!(*part_get_info_val(part_ptr, std::ffi::CString::new("Input Voltage Offset").unwrap().into_raw()), std::ffi::CString::new("60 µV").unwrap().into_raw());
-        //     assert_eq!(*part_get_info_val(part_ptr, std::ffi::CString::new("Package").unwrap().into_raw()), std::ffi::CString::new("8-SOIC").unwrap().into_raw());
-        // }
     }
 }

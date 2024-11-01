@@ -7,6 +7,7 @@ use std:: time::SystemTime;
 use serde::{Serialize, Deserialize};
 use serde_json;
 
+//#[repr(C)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bom {
@@ -14,13 +15,14 @@ pub struct Bom {
     pub ipn: u64,
     pub time_created: u64,
     pub time_mod: u64,
-    pub versions: Vec<Version>,
+    pub versions: Vec<BomVersion>,
 }
 
+/// cbindgen:rename="BomVersion"
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(rename = "BomVersion")]
-pub struct Version {
+pub struct BomVersion {
     pub version: String,
     pub time_created: u64,
     pub items: Vec<Item>,
@@ -35,7 +37,7 @@ pub struct Item {
     pub q: u64,
 }
 
-impl Version {
+impl BomVersion {
     pub fn new( ver: &str ) -> Self {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
@@ -64,23 +66,44 @@ impl Version {
         }
     }
 
-    pub fn rm_item( &mut self, ipn: u64) {
-        self.items.retain( |x| x.ipn != ipn );        
+    pub fn rm_item( &mut self, ptype: &str, ipn: u64) {
+        self.items.retain( |x| (x.ipn != ipn)&&(x.type_field != ptype) );        
+    }
+
+    pub fn get_total_items( &self ) -> usize {
+        return self.items.len();
+    }
+
+    /* Get the item at specified index */
+    pub fn get_item_from_idx( &self, idx: usize ) -> Item {
+        return self.items[idx].clone();
+    }
+
+    /* Get item from ipn */
+    pub fn get_item_from_ipn( &self, ipn: u64 ) -> Item {
+        return self.items.iter().find( |v| v.ipn == ipn).unwrap().clone();
     }
 
 }
 
 impl Bom {
-    pub fn from_json( s: &String) -> Bom {
-        let root: Vec<Bom> = serde_json::from_str( s ).unwrap();
+    pub fn from_json( s: &String) -> Result<Bom, String> {
+        let root: Vec<Bom> = match serde_json::from_str( s ){
+            Ok(v) => v,
+            Err(e) =>{
+                return Err(e.to_string());
+            }
+        };
         let b: Bom = root[0].clone();
-        return b;
+        return Ok(b);
     }
     pub fn to_json(self: &Bom) -> String {
-        return serde_json::to_string( &self ).unwrap();
+        let mut vector:Vec<Bom> = Vec::new();
+        vector.push(self.clone());
+        return serde_json::to_string( &vector ).unwrap();
     }
 
-    pub fn new( ipn: u64, name: &str, vers: Option<Vec<Version>> ) -> Self {
+    pub fn new( ipn: u64, name: &str, vers: Option<Vec<BomVersion>> ) -> Self {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
         match vers {
@@ -105,31 +128,32 @@ impl Bom {
         }
     }
 
-    pub fn add_ver( mut self, ver: Version ) -> Self {
+    pub fn add_ver( self: &mut Self, ver: BomVersion ) {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
         /* Update the modified time */
         self.time_mod = current_time;
         self.versions.push( ver );
-        self
     }
 
-    pub fn add_mult_ver( mut self, vers: &mut Vec<Version>) -> Self {
+    pub fn add_mult_ver( self: &mut Self, vers: &mut Vec<BomVersion>) {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
         /* Update the modified time */
         self.time_mod = current_time;
         self.versions.append( vers );
-        self
     }
 
-    pub fn rm_ver( mut self, ver: &str) ->  Self {
+    pub fn rm_ver( self: &mut Self, ver: &str) {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
         /* Update the modified time */
         self.time_mod = current_time;
         self.versions.retain( |x| x.version != ver );   
-        self     
+    }
+
+    pub fn get_ver( self: &mut Self, ver: &str) -> BomVersion {
+        return self.versions.iter().find( |v| v.version == ver).unwrap().clone();
     }
 
 }
@@ -138,7 +162,7 @@ impl Bom {
 #[serde(rename_all = "camelCase")]
 pub struct NewBom {
     pub name: String,
-    pub versions: Vec<Version>,
+    pub versions: Vec<BomVersion>,
 }
 
 impl From<NewBom> for Bom {
