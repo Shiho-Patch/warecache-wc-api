@@ -237,3 +237,101 @@ pub extern "C" fn prj_version_edit_subprj(ptr: *mut *mut prjs::Prj, prj_version:
     return true;
 
 }
+
+
+#[no_mangle]
+pub extern "C" fn prj_version_rm_subprj(ptr: *mut *mut prjs::Prj, prj_version: *const c_char, sub_version: *const c_char, ipn: u64) -> bool {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return false;
+        }
+
+        if prj_version.is_null() {
+            return false;
+        }
+
+        if sub_version.is_null() {
+            return false;
+        }
+
+    }
+
+    let prjver_string = ffi_string::const_cchar_to_string(prj_version);
+    let subver_string = ffi_string::const_cchar_to_string(sub_version);
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **ptr;
+    }
+
+    prj_ref.get_ver(&prjver_string).rm_subprj(ipn, &subver_string);
+    return true;
+
+}
+
+#[no_mangle]
+pub extern "C" fn prj_version_add_bom(ptr: *mut *mut prjs::Prj, prj_version: *const c_char, bom_version: *const c_char, ipn: u64) -> bool {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return false;
+        }
+
+        if prj_version.is_null() {
+            return false;
+        }
+
+        if bom_version.is_null() {
+            return false;
+        }
+
+    }
+
+    let prjver_string = ffi_string::const_cchar_to_string(prj_version);
+    let subver_string = ffi_string::const_cchar_to_string(bom_version);
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **ptr;
+    }
+
+    let bom = prjs::PrjBom {
+        ipn: ipn,
+        version: subver_string
+    };
+
+    /* Find the specific version, and add the item to it */
+    prj_ref.get_ver(&prjver_string).add_bom(bom);
+
+    return true;
+
+}
+
+#[no_mangle]
+pub extern "C" fn prj_version_rm_bom(ptr: *mut *mut prjs::Prj, prj_version: *const c_char, bom_version: *const c_char, ipn: u64) -> bool {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return false;
+        }
+
+        if prj_version.is_null() {
+            return false;
+        }
+
+        if bom_version.is_null() {
+            return false;
+        }
+
+    }
+
+    let prjver_string = ffi_string::const_cchar_to_string(prj_version);
+    let bomver_string = ffi_string::const_cchar_to_string(bom_version);
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **ptr;
+    }
+
+    prj_ref.get_ver(&prjver_string).rm_subprj(ipn, &bomver_string);
+    return true;
+
+}
