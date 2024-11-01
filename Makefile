@@ -142,8 +142,8 @@ CXXOPTIONS += $(OPTIONS)
 WC_API_LIB_DIR.DEBUG = ./target/debug
 WC_API_LIB_DIR.RELEASE = ./target/release
 WC_API_LIB_DIR = ${WC_API_LIB_DIR.${BUILD}} 
-WC_API_LIB.DEBUG = $(WC_API_LIB_DIR.DEBUG)/libwc_api_lib.so
-WC_API_LIB.RELEASE = $(WC_API_LIB_DIR.RELEASE)/libwc_api_lib.so
+WC_API_LIB.DEBUG = $(WC_API_LIB_DIR.DEBUG)/libwc_api.so
+WC_API_LIB.RELEASE = $(WC_API_LIB_DIR.RELEASE)/libwc_api.so
 WC_API_LIB = ${WC_API_LIB.${BUILD}} 
 
 #Include Directories
@@ -173,7 +173,7 @@ endif
 endif
 
 endif
-LDFLAGS += -L$(WC_API_LIB_DIR) -lwc_api_lib
+LDFLAGS += -L$(WC_API_LIB_DIR) -lwc_api
 
 
 CFLAGS  += -std=gnu17 -DHAVE_INLINE
