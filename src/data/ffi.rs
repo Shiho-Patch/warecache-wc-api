@@ -645,6 +645,22 @@ pub extern "C" fn cache_unselect_part( ptr: *mut *mut data::DataCache ) -> bool 
 }
 
 #[no_mangle]
+pub extern "C" fn cache_is_selected_part_type( ptr: *mut *mut data::DataCache, ptype: *const c_char ) -> bool {
+    if ptr.is_null() || ptype.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    return cache_ref.selections.is_part_type_selected(&ptype_str);
+}
+
+#[no_mangle]
 pub extern "C" fn cache_is_selected_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64  ) -> bool {
     if ptr.is_null() || ptype.is_null() {
         return false;
