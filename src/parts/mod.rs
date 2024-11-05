@@ -11,7 +11,7 @@ use rust_decimal::prelude::*;
 
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
- #[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
  pub struct Info {
     #[serde(rename = "$key$")]
     pub key: String,
@@ -260,6 +260,46 @@ impl Part{
     }
 
 }
+
+/// Only used for creating a mock part to use for testing
+pub fn mock_part() -> Part {
+    let ipn = 100;
+    let q = 321;
+    let status = PartStatus::Prod;
+    let ptype = String::from("opamp");
+    let mfg = String::from("Texas Instruments");
+    let mpn = String::from("OP07");
+
+    let digikey = Dist {
+        pn: String::from("296-14626-6-ND"),
+        price: Vec::from([
+            Price { price: 0.38, q: 1},
+            Price { price: 0.263, q: 10},
+            Price { price: 0.2344, q: 25},
+            Price { price: 0.2024, q: 100},
+            Price { price: 0.18724, q: 250},
+            Price { price: 0.17806, q: 500},
+            Price { price: 0.17051, q: 1000},
+        ])
+    };
+
+    let inv_loc = Inv{
+        id: 1,
+        q: 25
+    };
+
+    let mut part = Part::new(ipn, q, status, ptype, mfg, mpn);
+
+    part.add_dist("DigiKey", digikey);
+    part.add_info("GBP", "600 kHz");
+    part.add_info("Input Bias Current", "1.8 nA");
+    part.add_info("Input Voltage Offset", "60 µV");
+    part.add_info("Package", "8-SOIC");
+    part.add_inv(inv_loc);
+    return part;
+}
+
+
 
 #[cfg(test)]
 mod tests{

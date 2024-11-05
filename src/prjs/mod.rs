@@ -3,11 +3,14 @@
 
 pub mod ffi;
 
+use std::hash::Hash;
+use std::fmt::Display;
 use std:: time::SystemTime;
+use chrono::{TimeZone, Utc};
 use serde::{Serialize, Deserialize};
 use serde_json;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prj {
     pub name: String,
@@ -18,7 +21,28 @@ pub struct Prj {
     pub versions: Vec<PrjVersion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl Display for Prj {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fmt_time_created = Utc.timestamp_opt( self.time_created as i64, 0).unwrap().to_rfc2822();
+        let fmt_time_mod = Utc.timestamp_opt( self.time_mod as i64, 0).unwrap().to_rfc2822();
+
+        
+        write!( f, "{{ ipn: {}, name: {}, pn: {}, time created: {}, time modified: {}, versions:[", &self.ipn, &self.name, &self.pn, fmt_time_created, fmt_time_mod )?;
+        for ver in &self.versions {
+            write!(f, "{},", &ver)?;
+        }
+        write!(f, "]}}")
+    }
+}
+
+// impl Hash for Prj {
+//     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        
+//     }
+// }
+
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 
 #[serde(rename_all = "camelCase")]
 #[serde(rename = "PrjVersion")]
@@ -91,14 +115,35 @@ impl PrjVersion {
 
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl Display for PrjVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{{ version: {}, author: {}, time_created: {}, boms: [", &self.version, &self.author, &self.time_created)?;
+        for bom in &self.boms{
+            write!(f, "{}, ", &bom)?;
+        } 
+        write!(f, "], subprjs: [" )?;
+        for subprj in &self.subprjs {
+            write!(f, "{}, ", &subprj)?;
+        }
+        write!(f, "] }}")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrjBom {
     pub ipn: u64,
     pub version: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl Display for PrjBom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{{ipn: {}, version: {}}}", &self.ipn, &self.version )
+    }
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 
 #[serde(rename_all = "camelCase")]
 pub struct Subprj {
@@ -107,6 +152,11 @@ pub struct Subprj {
     pub q: u64,
 }
 
+impl Display for Subprj {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{{ipn: {}, version: {}, quantity: {}}}", &self.ipn, &self.version, &self.q )
+    }
+}
 
 impl Prj {
     pub fn from_json( s: &String) -> Result<Prj, String> {
@@ -213,4 +263,19 @@ impl From<NewPrj> for Prj {
             Prj::new( 0, &p.name, &p.pn, None )
         }
     }
+}
+
+/// Create a mock project for testing
+pub fn mock_prj() -> Prj{
+    let bom = PrjBom {
+        ipn: 4356,
+        version: String::from("4.5.6")
+    };
+    let subprj = Subprj {
+        ipn: 13458,
+        version: String::from("6.2.1"),
+        q: 2
+    };
+    let version = PrjVersion::new("1.2.3", "John Doe", Some(vec![bom]), Some(vec![subprj]));
+    Prj::new(12345, "Test Project", "20-1000-0001", Some(vec![version]) )
 }

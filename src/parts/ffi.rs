@@ -37,7 +37,8 @@ pub extern "C" fn free_part( ptr: *mut *mut parts::Part  ) -> bool {
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        let part = Box::from_raw(ptr);
+        let _ = Box::from_raw(*part);
     }
     return true;
 }

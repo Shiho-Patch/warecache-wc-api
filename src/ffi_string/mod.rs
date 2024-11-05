@@ -6,7 +6,8 @@ pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        let string = Box::from_raw(ptr);
+        let _ = Box::from_raw(*string);
     }
     return true;
 }

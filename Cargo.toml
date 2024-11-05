@@ -8,6 +8,7 @@ build = "build.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+foyer = "0.12.2"
 humantime = "2.1.0"
 rust_decimal = "1.36.0"
 serde = { version = "1.0.213", features = ["derive"] }
@@ -15,6 +16,9 @@ serde_derive = "1.0.213"
 serde_json = "1.0.132"
 serde_repr = "0.1.19"
 serde_with = "3.11.0"
+uom = "0.36.0"
+tree-ds = "0.1"
+chrono = "0.4.38"
 
 [build-dependencies]
 cbindgen = "0.16"

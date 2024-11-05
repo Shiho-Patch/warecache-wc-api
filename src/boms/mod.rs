@@ -158,6 +158,17 @@ impl Bom {
 
 }
 
+pub fn mock_bom() -> Bom {
+    let item = Item {
+        ipn: 8673,
+        type_field: String::from("Opamp"),
+        q: 30
+    };
+    let mut version = BomVersion::new("Electrical");
+    version.add_item(item);
+    Bom::new(12345, "Electrical", Some(vec![version]))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewBom {
