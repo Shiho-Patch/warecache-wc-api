@@ -7,14 +7,142 @@ use crate::invs;
 use std::collections::HashMap;
 //use foyer::{Cache, CacheBuilder};
 //use tree_ds::prelude::*;
-
-
 pub mod ffi;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+
+pub struct Selections{
+    /// Part type, with ipn
+    pub part: Option<(String, u64)>,
+    pub prj: Option<u64>,
+    pub bom: Option<u64>,
+    /// Inventory with inv name, location, and container ipn
+    pub inv: Option<(String, u64, u64)>,
+}
+
+impl Selections {
+    pub fn new() -> Self {
+        Self {
+            part: None,
+            prj: None,
+            bom: None,
+            inv: None,
+        }
+    }
+    pub fn unselect_all(self: &mut Self) {
+        self.part = None;
+        self.prj = None;
+        self.bom = None;
+        self.inv = None;
+    }
+
+    pub fn is_part_type_selected(self: &mut Self, ptype: &str) -> bool {
+        match &self.part {
+            Some(v) => {
+                return v.0 == ptype.to_string();
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+    pub fn is_part_selected(self: &mut Self, ptype: &str, ipn: u64 ) -> bool {
+        match &self.part {
+            Some(v) => {
+                return (v.0 == ptype.to_string()) && (v.1 == ipn);
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+    pub fn is_bom_selected(self: &mut Self, ipn: u64 ) -> bool {
+        match self.bom {
+            Some(v) => {
+                return v == ipn;
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+    pub fn is_prj_selected(self: &mut Self, ipn: u64 ) -> bool {
+        match self.prj {
+            Some(v) => {
+                return v == ipn;
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+    pub fn is_inv_selected(self: &mut Self, name: &str) -> bool {
+        match &self.inv {
+            Some(v) => {
+                return v.0 == name.to_string();
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+    pub fn is_location_selected(self: &mut Self, inv_name: &str, loc_ipn: u64 ) -> bool {
+        match &self.inv {
+            Some(v) => {
+                return (v.0 == inv_name.to_string()) && (v.1 == loc_ipn);
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+    pub fn is_container_selected(self: &mut Self, inv_name: &str, loc_ipn: u64, ipn: u64 ) -> bool {
+        match &self.inv {
+            Some(v) => {
+                return (v.0 == inv_name.to_string()) && (v.1 == loc_ipn) && (v.2 == ipn);
+            },
+            None => {
+                return false;
+            }
+        }
+    }
+
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetaData {
-    /// Number of parts for each part type
-    pub part_types: HashMap<String, usize>,
-    /// Number of BOMs
-    pub bom_count: usize
+    /// All part types
+    pub part_types: Vec<String>,
+    /// All bom IPNs in vector
+    pub boms: Vec<u64>,
+    /// All project IPNs
+    pub prjs: Vec<u64>,
+    /// All part IPNs
+    pub parts: HashMap<String, Vec<u64>>,
+    /// All inventories
+    pub invs: Vec<String>,
+}
+
+impl From<DataCache> for MetaData {
+    fn from(cache: DataCache) -> Self {
+        let part_types = cache.get_all_part_types();
+        let mut parts = HashMap::new();
+        for ptype in &part_types {
+            parts.insert( ptype.clone(), cache.get_all_part_ipns(ptype.as_str()));
+        }
+        Self {
+            part_types: part_types,
+            boms: cache.get_all_bom_ipns(),
+            prjs: cache.get_all_prj_ipns(),
+            parts: parts,
+            invs: cache.get_all_inv_names(),
+        }
+    }
 }
 
 
@@ -49,7 +177,7 @@ pub struct MetaData {
 //         }
 //     }
 // }
-
+#[derive(Debug, Clone)]
 pub struct DataCache {
     // pub part_type: HashMap<String, PartCache>,
     // pub prj: Cache<u64, prjs::Prj>,
@@ -59,6 +187,7 @@ pub struct DataCache {
     pub prj: HashMap<u64, prjs::Prj>,
     pub bom: HashMap<u64, boms::Bom>,
     pub inv: HashMap<String, invs::Inv>,
+    pub selections: Selections
 }
 
 impl DataCache {
@@ -81,6 +210,7 @@ impl DataCache {
             prj: prj_map,
             bom: bom_map,
             inv: inv_map,
+            selections: Selections::new(),
             // part_type: HashMap::new(),
             // prj: CacheBuilder::new(maxprjs).build(),
             // bom: CacheBuilder::new(maxboms).build(),
@@ -107,6 +237,23 @@ impl DataCache {
         return all;
     }
 
+    pub fn get_part_type_selection( self: &Self) -> Option<String> {
+        match &self.selections.part {
+            Some(v) => return Some(v.0.clone()),
+            None => None
+        }
+    }
+
+    pub fn get_part_selection( self: &Self) -> Option<parts::Part> {
+        match &self.selections.part {
+            Some(v) => {
+                Some(self.get_part(&v.0, v.1))
+            },
+            None => None
+        }
+    }
+
+
     pub fn add_prj( self: &mut Self, prj: prjs::Prj ) {
         self.prj.insert(prj.ipn, prj);
     }
@@ -123,6 +270,10 @@ impl DataCache {
             all.push(prj.1.clone());
         }
         return all;
+    }
+
+    pub fn get_all_prj_ipns( self: &Self) -> Vec<u64> {
+        return self.prj.values().into_iter().map(|x| x.ipn).collect();
     }
 
     pub fn get_toplevel_ipns( self: &Self ) -> Vec<u64> {
@@ -171,6 +322,15 @@ impl DataCache {
         self.prj.remove(&ipn);
     }
 
+    pub fn get_prj_selection( self: &Self) -> Option<prjs::Prj> {
+        match self.selections.prj {
+            Some(v) => {
+                Some(self.get_prj(v))
+            },
+            None => None
+        }
+    }
+
     pub fn add_bom( self: &mut Self, bom: boms::Bom ) {
         self.bom.insert(bom.ipn, bom);
     }
@@ -185,6 +345,10 @@ impl DataCache {
         self.bom.remove(&ipn);
     }
 
+    pub fn get_all_bom_ipns( self: &Self) -> Vec<u64> {
+        return self.bom.values().into_iter().map(|x| x.ipn).collect();
+    }
+
     pub fn add_part( self: &mut Self, ptype: &str, part: parts::Part ) {
         self.part_type.get_mut(ptype).unwrap().insert(part.ipn, part);
     }
@@ -194,22 +358,80 @@ impl DataCache {
         self.part_type.get(ptype).unwrap().get(&ipn).unwrap().clone()
     }
 
+    pub fn get_bom_selection( self: &Self) -> Option<boms::Bom> {
+        match self.selections.bom {
+            Some(v) => {
+                Some(self.get_bom(v))
+            },
+            None => None
+        }
+    }
+
     pub fn rm_part( self: &mut Self, ptype: &str, ipn: u64 ) {
         self.part_type.get_mut(ptype).unwrap().remove(&ipn);
+    }
+
+    pub fn get_all_part_ipns( self: &Self, ptype: &str) -> Vec<u64> {
+        return self.part_type[ptype].values().into_iter().map(|x| x.ipn).collect();
     }
 
     pub fn add_inv( self: &mut Self, inv: invs::Inv ) {
         self.inv.insert(inv.name.to_string(), inv);
     }
 
-    /// Get bom from cache
+    /// Get inventory from cache
     pub fn get_inv( self: &Self, name: &str ) -> invs::Inv {
         self.inv.get(name).unwrap().clone()
+    }
+
+    /// Get inventory location from cache
+    pub fn get_location( self: &mut Self, inv_name: &str, loc_ipn: u64 ) -> invs::Location {
+        self.inv.get_mut(inv_name).unwrap().get_location(loc_ipn)
+    }
+
+    /// Get inventory container from cache
+    pub fn get_container( self: &mut Self, inv_name: &str, loc_ipn: u64, container_ipn: u64 ) -> invs::Container {
+        self.inv.get_mut(inv_name).unwrap().get_location(loc_ipn).get_container(container_ipn).clone()
     }
 
     pub fn rm_inv( self: &mut Self, name: &str ) {
         self.inv.remove(name);
     }
+
+    pub fn get_all_inv_names( self: &Self) -> Vec<String> {
+        return self.inv.values().into_iter().map(|x| x.name.clone()).collect();
+    }
+
+
+    pub fn get_inv_selection( self: &Self) -> Option<invs::Inv> {
+        match &self.selections.inv {
+            Some(v) => {
+                Some(self.get_inv(&v.0))
+            },
+            None => None
+        }
+    }
+
+    pub fn get_loc_selection( self: &mut Self) -> Option<invs::Location> {
+        match self.selections.inv.clone() {
+            Some(v) => {
+                Some(self.get_location(&v.0, v.1).clone())
+            },
+            None => None
+        }
+    }
+
+    pub fn get_container_selection( self: &mut Self) -> Option<invs::Container> {
+        match self.selections.inv.clone() {
+            Some(v) => {
+                Some(self.get_container(&v.0, v.1, v.2).clone())
+            },
+            None => None
+        }
+    }
+
+
+    
 
 
 }

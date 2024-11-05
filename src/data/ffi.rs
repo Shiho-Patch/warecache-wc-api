@@ -20,13 +20,128 @@ pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        let data = Box::from_raw(ptr);
+        let _ = Box::from_raw(*data);
     }
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn add_part_type( ptr: *mut *mut data::DataCache, name: *const c_char, maxparts: usize ) -> bool {
+pub extern "C" fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> *mut *mut data::MetaData {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+    let cloned_cache = cache_ref.clone();
+
+    let metadata = data::MetaData::from(cloned_cache);
+
+    return Box::into_raw(Box::new(Box::into_raw(Box::new(metadata))));
+}
+
+#[no_mangle]
+pub extern "C" fn free_cache_metadata( ptr: *mut *mut data::MetaData) -> bool{
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let data = Box::from_raw(ptr);
+        let _ = Box::from_raw(*data);
+    }
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::MetaData, mut ptypes: *mut *mut c_char ) -> usize {
+    if ptr.is_null() || ptypes.is_null(){
+        return 0;
+    }
+    
+    let metadata_ref: &mut data::MetaData;
+    unsafe{
+        metadata_ref = &mut **ptr;
+    }
+    let mut part_types:Vec<*mut c_char> = metadata_ref.part_types.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
+    part_types.shrink_to_fit();
+    
+    ptypes = part_types.as_mut_ptr();
+    return part_types.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::MetaData, ptype: *const c_char, mut ipns: *mut *mut u64 ) -> usize {
+    if ptr.is_null() || ptype.is_null() || ipns.is_null(){
+        return 0;
+    }
+    
+    let metadata_ref: &mut data::MetaData;
+    unsafe{
+        metadata_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let mut part_ipns = metadata_ref.parts[&ptype_str].clone();
+    part_ipns.shrink_to_fit();
+    ipns = Box::into_raw(Box::new(part_ipns.as_mut_ptr()));
+    return part_ipns.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::MetaData, mut ipns: *mut *mut u64 ) -> usize {
+    if ptr.is_null() || ipns.is_null(){
+        return 0;
+    }
+    
+    let metadata_ref: &mut data::MetaData;
+    unsafe{
+        metadata_ref = &mut **ptr;
+    }
+    let mut bom_ipns = metadata_ref.boms.clone();
+    bom_ipns.shrink_to_fit();
+    ipns = Box::into_raw(Box::new(bom_ipns.as_mut_ptr()));
+    return bom_ipns.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::MetaData, mut ipns: *mut *mut u64 ) -> usize {
+    if ptr.is_null() || ipns.is_null(){
+        return 0;
+    }
+    
+    let metadata_ref: &mut data::MetaData;
+    unsafe{
+        metadata_ref = &mut **ptr;
+    }
+    let mut prj_ipns = metadata_ref.prjs.clone();
+    prj_ipns.shrink_to_fit();
+    ipns = Box::into_raw(Box::new(prj_ipns.as_mut_ptr()));
+    return prj_ipns.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::MetaData, mut ptypes: *mut *mut c_char ) -> usize {
+    if ptr.is_null() || ptypes.is_null(){
+        return 0;
+    }
+    
+    let metadata_ref: &mut data::MetaData;
+    unsafe{
+        metadata_ref = &mut **ptr;
+    }
+    let mut inv_names:Vec<*mut c_char> = metadata_ref.invs.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
+    inv_names.shrink_to_fit();
+    
+    ptypes = inv_names.as_mut_ptr();
+    return inv_names.len();
+}
+
+
+#[no_mangle]
+pub extern "C" fn cache_add_part_type( ptr: *mut *mut data::DataCache, name: *const c_char, maxparts: usize ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -37,13 +152,13 @@ pub extern "C" fn add_part_type( ptr: *mut *mut data::DataCache, name: *const c_
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
-    cache_ref.new_part_type(name_str.as_str(), maxparts);
+    cache_ref.new_part_type(&name_str, maxparts);
     
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn rm_part_type( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
+pub extern "C" fn cache_rm_part_type( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -54,13 +169,42 @@ pub extern "C" fn rm_part_type( ptr: *mut *mut data::DataCache, name: *const c_c
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
-    cache_ref.rm_part_type(name_str.as_str());
+    cache_ref.rm_part_type(&name_str);
     
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn add_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, part: *mut *mut parts::Part ) -> bool {
+pub extern "C" fn cache_part_type_len( ptr: *mut *mut data::DataCache ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.part_type.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, name: *const c_char ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);    
+    return cache_ref.part_type[&name_str].len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, part: *mut *mut parts::Part ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -80,13 +224,13 @@ pub extern "C" fn add_part( ptr: *mut *mut data::DataCache, ptype: *const c_char
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    cache_ref.add_part(ptype_str.as_str(), part_ref.clone());
+    cache_ref.add_part(&ptype_str, part_ref.clone());
     
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn rm_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64 ) -> bool {
+pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64 ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -97,14 +241,14 @@ pub extern "C" fn rm_part( ptr: *mut *mut data::DataCache, ptype: *const c_char,
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    cache_ref.rm_part(ptype_str.as_str(), ipn);
+    cache_ref.rm_part(&ptype_str, ipn);
     
     
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn get_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64 ) -> *mut *mut parts::Part {
+pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64 ) -> *mut *mut parts::Part {
     let part: parts::Part;
 
     if ptr.is_null() {
@@ -117,13 +261,13 @@ pub extern "C" fn get_part( ptr: *mut *mut data::DataCache, ptype: *const c_char
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    part = cache_ref.get_part(ptype_str.as_str(), ipn);
+    part = cache_ref.get_part(&ptype_str, ipn);
     
     return Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
 }
 
 #[no_mangle]
-pub extern "C" fn add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut boms::Bom ) -> bool {
+pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut boms::Bom ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -148,7 +292,7 @@ pub extern "C" fn add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut boms::
 }
 
 #[no_mangle]
-pub extern "C" fn rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
+pub extern "C" fn cache_rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -164,7 +308,7 @@ pub extern "C" fn rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *mut boms::Bom {
+pub extern "C" fn cache_get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *mut boms::Bom {
     let bom: boms::Bom;
 
     if ptr.is_null() {
@@ -182,7 +326,21 @@ pub extern "C" fn get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *m
 }
 
 #[no_mangle]
-pub extern "C" fn add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj ) -> bool {
+pub extern "C" fn cache_bom_len( ptr: *mut *mut data::DataCache ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.bom.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -207,7 +365,7 @@ pub extern "C" fn add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::
 }
 
 #[no_mangle]
-pub extern "C" fn get_all_toplevel_prj( ptr: *mut *mut data::DataCache, mut prjs: *mut *mut Vec<prjs::Prj>, len: *mut usize ) -> bool {
+pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, mut prjs: *mut *mut *mut prjs::Prj, len: *mut usize ) -> bool {
     if ptr.is_null() || prjs.is_null() {
         return false;
     }
@@ -223,27 +381,60 @@ pub extern "C" fn get_all_toplevel_prj( ptr: *mut *mut data::DataCache, mut prjs
         *len = tmp_vec.len();
     }
     /* Save the vector to an outside pointer */
-    prjs = Box::into_raw(Box::new(Box::into_raw(Box::new(tmp_vec))));
+    prjs = Box::into_raw(Box::new(Box::into_raw(Box::new(tmp_vec.as_mut_ptr()))));
     
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_all_toplevel_prj_ipns( ptr: *mut *mut data::DataCache, mut prjs: *mut *mut u64, len: *mut usize ) -> bool {
+    if ptr.is_null() || prjs.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let mut tmp_vec: Vec<u64> = cache_ref.get_toplevel_ipns();
+    tmp_vec.shrink_to_fit();
+    unsafe {
+        *len = tmp_vec.len();
+    }
+    /* Save the vector to an outside pointer */
+    prjs = Box::into_raw(Box::new(tmp_vec.as_mut_ptr()));    
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn free_toplevel_ipn_vec( ptr: *mut *mut u64, len: usize) -> bool{
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let data = Box::from_raw(ptr);
+        let _ = Vec::from_raw_parts(*data, len, len);
+    }
     return true;
 }
 
 /// Free the toplevel project vector
 #[no_mangle]
-pub extern "C" fn free_toplevel_prj_vec( ptr: *mut *mut Vec<prjs::Prj> ) -> bool {
+pub extern "C" fn cache_free_toplevel_prj_vec( ptr: *mut *mut *mut prjs::Prj, len: usize ) -> bool {
     if ptr.is_null() {
         return false;
     }
     unsafe {
         let vector = Box::from_raw(ptr);
-        let _ = Box::from_raw(*vector);
+        let _: Vec<prjs::Prj> = Vec::from_raw_parts(*Box::from_raw(*vector), len, len);
     }
     return true;
 }
 
 
 #[no_mangle]
-pub extern "C" fn rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
+pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -259,7 +450,7 @@ pub extern "C" fn rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *mut prjs::Prj {
+pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *mut prjs::Prj {
     let prj: prjs::Prj;
 
     if ptr.is_null() {
@@ -277,7 +468,21 @@ pub extern "C" fn get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *m
 }
 
 #[no_mangle]
-pub extern "C" fn add_inv( ptr: *mut *mut data::DataCache, inv: *mut *mut invs::Inv ) -> bool {
+pub extern "C" fn cache_prj_len( ptr: *mut *mut data::DataCache ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.prj.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_add_inv( ptr: *mut *mut data::DataCache, inv: *mut *mut invs::Inv ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -302,7 +507,7 @@ pub extern "C" fn add_inv( ptr: *mut *mut data::DataCache, inv: *mut *mut invs::
 }
 
 #[no_mangle]
-pub extern "C" fn rm_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
+pub extern "C" fn cache_rm_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -314,13 +519,13 @@ pub extern "C" fn rm_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) 
 
     let name_str = ffi_string::const_cchar_to_string(name);
 
-    cache_ref.rm_inv(name_str.as_str());
+    cache_ref.rm_inv(&name_str);
     
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn get_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> *mut *mut invs::Inv {
+pub extern "C" fn cache_get_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> *mut *mut invs::Inv {
     let inv: invs::Inv;
 
     if ptr.is_null() {
@@ -334,7 +539,441 @@ pub extern "C" fn get_inv( ptr: *mut *mut data::DataCache, name: *const c_char )
 
     let name_str = ffi_string::const_cchar_to_string(name);
 
-    inv = cache_ref.get_inv(name_str.as_str());
+    inv = cache_ref.get_inv(&name_str);
     
     return Box::into_raw(Box::new(Box::into_raw(Box::new(inv))));
+}
+
+#[no_mangle]
+pub extern "C" fn cache_inv_len( ptr: *mut *mut data::DataCache ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.inv.len();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_all( ptr: *mut *mut data::DataCache) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+    cache_ref.selections.unselect_all();
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_select_part_type( ptr: *mut *mut data::DataCache, ptype: *const c_char ) -> bool {
+    if ptr.is_null() || ptype.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    cache_ref.selections.part = Some( (ptype_str, 0) );
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_part_type( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.selections.part = None;
+    return true;
+}
+
+
+#[no_mangle]
+pub extern "C" fn cache_select_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64  ) -> bool {
+    if ptr.is_null() || ptype.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    cache_ref.selections.part = Some( (ptype_str, ipn) );
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_part( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.get_part_type_selection(){
+        Some(v) => {
+            cache_ref.selections.part = Some((v, 0));
+            return true;
+        },
+        None => {
+            return false;
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64  ) -> bool {
+    if ptr.is_null() || ptype.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    return cache_ref.selections.is_part_selected(&ptype_str, ipn);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_selected_part( ptr: *mut *mut data::DataCache) -> *mut *mut parts::Part{
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.get_part_selection() {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_select_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.selections.bom = Some( ipn );
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_bom( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.selections.bom = None;
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.selections.is_bom_selected(ipn);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_selected_bom( ptr: *mut *mut data::DataCache) -> *mut *mut boms::Bom{
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.get_bom_selection() {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_select_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.selections.prj = Some( ipn );
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_prj( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.selections.prj = None;
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.selections.is_prj_selected(ipn);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_selected_prj( ptr: *mut *mut data::DataCache) -> *mut *mut prjs::Prj {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.get_prj_selection() {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_select_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    cache_ref.selections.inv = Some( (name_str, 0, 0) );
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_inv( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.selections.inv = None;
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    return cache_ref.selections.is_inv_selected(&name_str);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_selected_inv( ptr: *mut *mut data::DataCache) -> *mut *mut invs::Inv {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.get_inv_selection() {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_select_inv_loc( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64 ) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    cache_ref.selections.inv = Some( (name_str, loc_ipn, 0) );
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_inv_loc( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+    match cache_ref.get_inv_selection(){
+        Some(v) => {
+            cache_ref.selections.inv = Some( (v.name, 0, 0));
+            return true;
+        },
+        None => {
+            return false;
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_inv_loc( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64 ) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    return cache_ref.selections.is_location_selected(&name_str, loc_ipn);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_select_inv_container( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64, container_ipn: u64 ) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    cache_ref.selections.inv = Some( (name_str, loc_ipn, container_ipn) );
+    return true;
+}
+
+pub extern "C" fn cache_unselect_inv_container( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let loc_ipn = match cache_ref.get_loc_selection() {
+        Some(v) => v.id,
+        None => {
+            return false;
+        }
+    };
+    match cache_ref.get_inv_selection(){
+        Some(v) => {
+            cache_ref.selections.inv = Some( (v.name, loc_ipn, 0));
+            return true;
+        },
+        None => {
+            return false;
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_inv_container( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64, container_ipn: u64 ) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    return cache_ref.selections.is_container_selected(&name_str, loc_ipn, container_ipn);
 }

@@ -12,6 +12,31 @@ pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
     return true;
 }
 
+#[no_mangle]
+pub extern "C" fn free_string_vec( ptr: *mut *mut c_char, len: usize ) -> bool {
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let data = Box::from_raw(ptr);
+        let _ = Vec::from_raw_parts(*data, len, len);
+    }
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn free_u64_vec( ptr: *mut *mut u64, len: usize ) -> bool {
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let data = Box::from_raw(ptr);
+        let _ = Vec::from_raw_parts(*data, len, len);
+    }
+    return true;
+}
+
+
 pub fn string_to_cchar( string: String ) -> *mut *mut c_char {
     let cstring = std::ffi::CString::new(string).unwrap();
     return Box::into_raw(Box::new(cstring.into_raw()));
