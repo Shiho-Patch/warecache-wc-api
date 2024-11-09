@@ -64,7 +64,10 @@ pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *c
     let metadata = get_cache_metadata( ptr ).unwrap();
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    let mut part_ipns = metadata.parts[&ptype_str].clone();
+    let mut part_ipns = match  metadata.parts.get(&ptype_str) {
+        Some(v) => v.clone(),
+        None => return 0
+    };
     part_ipns.shrink_to_fit();
     ipns = Box::into_raw(Box::new(part_ipns.as_mut_ptr()));
     return part_ipns.len();
@@ -164,7 +167,7 @@ pub extern "C" fn cache_part_type_len( ptr: *mut *mut data::DataCache ) -> usize
 
 #[no_mangle]
 pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, name: *const c_char ) -> usize {
-    if ptr.is_null() {
+    if ptr.is_null() || name.is_null() {
         return 0;
     }
     
@@ -173,8 +176,11 @@ pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, nam
         cache_ref = &mut **ptr;
     }
 
-    let name_str = ffi_string::const_cchar_to_string(name);    
-    return cache_ref.part_type[&name_str].len();
+    let name_str = ffi_string::const_cchar_to_string(name);
+    match cache_ref.part_type.get(&name_str) {
+        Some(v) => v.len(),
+        None => 0
+    }
 }
 
 #[no_mangle]

@@ -387,8 +387,11 @@ pub extern "C" fn part_dist_get_pb( ptr: *mut *mut parts::Part, name: *const c_c
     }
     let name_str = ffi_string::const_cchar_to_string(name);
 
-
-    match  part_ref.dist[name_str.as_str()].get_price(q){
+    let dist = match part_ref.dist.get(name_str.as_str()) {
+        Some(v) => v,
+        None => return 0.0
+    };
+    match dist.get_price(q){
         Some(v) => return v,
         None => return 0.0
     }
@@ -442,7 +445,10 @@ pub extern "C" fn part_get_dist_pn( ptr: *mut *mut parts::Part, dist_name: *cons
     }
     let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
 
-    let dist = part_ref.dist[dist_name_str.as_str()].clone();
+    let dist = match part_ref.dist.get(&dist_name_str) {
+        Some(v) => v.clone(),
+        None => return ptr::null_mut()
+    };
     return ffi_string::string_to_cchar(dist.pn.clone());
 }
 
@@ -459,7 +465,10 @@ pub extern "C" fn part_get_dist_pb_len( ptr: *mut *mut parts::Part, dist_name: *
     }
     let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
 
-    let dist = part_ref.dist[dist_name_str.as_str()].clone();
+    let dist = match part_ref.dist.get(&dist_name_str) {
+        Some(v) => v.clone(),
+        None => return ptr::null_mut()
+    };
     return dist.price.len();
 }
 
@@ -475,9 +484,13 @@ pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_n
         part_ref = &mut **ptr;
     }
     let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
-    let mut dist_names: Vec<u64> = part_ref.dist[dist_name_str.as_str()].price.iter().map(|p| p.q ).collect();
-    dist_names.shrink_to_fit();
-    return Box::into_raw(Box::new(dist_names.as_mut_ptr()));
+    let dist = match part_ref.dist.get(&dist_name_str) {
+        Some(v) => v.clone(),
+        None => return ptr::null_mut()
+    };
+    let mut pb_prices: Vec<u64> = dist.price.iter().map(|p| p.q ).collect();
+    pb_prices.shrink_to_fit();
+    return Box::into_raw(Box::new(pb_prices.as_mut_ptr()));
 
 }
 
@@ -530,9 +543,11 @@ pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, id: u64) -> u64 {
         part_ref = &mut **ptr;
     }
 
-    let val = part_ref.inv.iter().find(|v| v.id == id).unwrap();
+    match part_ref.inv.iter().find(|v| v.id == id) {
+        Some(v) => return v.q,
+        None => return 0
+    }
 
-    return val.q;
 }
 
 #[no_mangle]
