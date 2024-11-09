@@ -317,9 +317,9 @@ pub extern "C" fn part_info_get_len(ptr: *mut *mut parts::Part) -> usize {
 
 }
 
-/* Add info field to part */
+/// Add distributor to part
 #[no_mangle]
-pub extern "C" fn part_dist_new( ptr: *mut *mut parts::Part, name: *const c_char, pn: *const c_char) -> bool {
+pub extern "C" fn part_add_dist( ptr: *mut *mut parts::Part, name: *const c_char, pn: *const c_char) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -333,6 +333,23 @@ pub extern "C" fn part_dist_new( ptr: *mut *mut parts::Part, name: *const c_char
     let new_dist = parts::Dist::new(pn_str.as_str());
 
     parts::Part::add_dist(part_ref, name_str.as_str(), new_dist);
+    return true;
+}
+
+/// Remove distributor from part
+#[no_mangle]
+pub extern "C" fn part_rm_dist( ptr: *mut *mut parts::Part, name: *const c_char) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    parts::Part::rm_dist(part_ref, name_str.as_str());
     return true;
 }
 
@@ -355,7 +372,7 @@ pub extern "C" fn part_dist_add_pb( ptr: *mut *mut parts::Part, name: *const c_c
     return true;
 }
 
-/* Remove price break to part */
+/// Remove price break to part
 #[no_mangle]
 pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_char, q: u64) -> bool {
     if ptr.is_null() {
@@ -374,7 +391,7 @@ pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_ch
     return true;
 }
 
-/* Remove price break to part */
+/// Get distributor price break info
 #[no_mangle]
 pub extern "C" fn part_dist_get_pb( ptr: *mut *mut parts::Part, name: *const c_char, q: u64) -> f64 {
     if ptr.is_null() {

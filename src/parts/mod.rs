@@ -96,7 +96,8 @@ pub enum PartStatus {
     Prod,
     Nrnd,
     LastTimeBuy,
-    Obsolete
+    Obsolete,
+    MaxStatus
 }
 
 impl From<u64> for PartStatus {
@@ -119,6 +120,8 @@ impl Into<u64> for PartStatus {
             PartStatus::LastTimeBuy => 3,
             PartStatus::Obsolete => 4,
             PartStatus::Unknown => 0,
+            // Maximum number of status elements
+            PartStatus::MaxStatus => 5
         }
     }
 }
