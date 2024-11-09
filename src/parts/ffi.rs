@@ -444,6 +444,20 @@ pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, id: u64) -> u64 {
     return val.q;
 }
 
+#[no_mangle]
+pub extern "C" fn part_get_q( ptr: *mut *mut parts::Part) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    return part_ref.q;
+}
+
 #[cfg(test)]
 mod tests {
 
