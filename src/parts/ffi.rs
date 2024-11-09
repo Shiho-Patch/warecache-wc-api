@@ -71,7 +71,7 @@ pub extern "C" fn part_to_json( ptr: *mut *mut parts::Part, string: *mut *mut c_
     return length;
 }
 
-/* Convert from JSON to part struct */
+/// Convert from JSON to part struct
 #[no_mangle]
 pub extern "C" fn part_from_json( json: *mut *mut c_char ) -> *mut *mut parts::Part {
     let json_string = ffi_string::cchar_ptr_to_string( json );
@@ -85,7 +85,156 @@ pub extern "C" fn part_from_json( json: *mut *mut c_char ) -> *mut *mut parts::P
     }
 }
 
-/* Add info field to part */
+/// Get ipn for part
+#[no_mangle]
+pub extern "C" fn part_get_ipn( ptr: *mut *mut parts::Part) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    return part_ref.ipn;
+}
+
+/// Set ipn for part
+#[no_mangle]
+pub extern "C" fn part_set_ipn( ptr: *mut *mut parts::Part, ipn: u64) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    part_ref.ipn = ipn;
+    return true;
+}
+
+/// Get part satus for part
+#[no_mangle]
+pub extern "C" fn part_get_status( ptr: *mut *mut parts::Part) -> parts::PartStatus {
+    if ptr.is_null() {
+        return parts::PartStatus::Unknown;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    return part_ref.status.clone();
+}
+
+/// Set part status for part
+#[no_mangle]
+pub extern "C" fn part_set_status( ptr: *mut *mut parts::Part, status: parts::PartStatus) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    part_ref.status = status;
+    return true;
+}
+
+/// Get ptype for part
+#[no_mangle]
+pub extern "C" fn part_get_ptype( ptr: *mut *mut parts::Part) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    return ffi_string::string_to_cchar(part_ref.ptype.clone());
+}
+
+/// Set ptype for part
+#[no_mangle]
+pub extern "C" fn part_set_ptype( ptr: *mut *mut parts::Part, ptype: *mut *mut c_char) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    part_ref.ptype = ffi_string::cchar_ptr_to_string(ptype);
+    return true;
+}
+
+/// Get mfg for part
+#[no_mangle]
+pub extern "C" fn part_get_mfg( ptr: *mut *mut parts::Part) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    return ffi_string::string_to_cchar(part_ref.mpn.clone());
+}
+
+/// Set mfg for part
+#[no_mangle]
+pub extern "C" fn part_set_mfg( ptr: *mut *mut parts::Part, mfg: *mut *mut c_char) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    part_ref.mfg = ffi_string::cchar_ptr_to_string(mfg);
+    return true;
+}
+
+/// Get ptype for part
+#[no_mangle]
+pub extern "C" fn part_get_mpn( ptr: *mut *mut parts::Part) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    return ffi_string::string_to_cchar(part_ref.mpn.clone());
+}
+
+/// Set mpn for part
+#[no_mangle]
+pub extern "C" fn part_set_mpn( ptr: *mut *mut parts::Part, mpn: *mut *mut c_char) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    part_ref.mpn = ffi_string::cchar_ptr_to_string(mpn);
+    return true;
+}
+
+
+/// Add info field to part
 #[no_mangle]
 pub extern "C" fn part_add_info( ptr: *mut *mut parts::Part, k: *const c_char, v: *const c_char) -> bool {
     if ptr.is_null() {
@@ -133,6 +282,22 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
     let k_str =ffi_string::const_cchar_to_string(k);
     let val = part_ref.info[k_str.as_str()].clone();
     return ffi_string::string_to_cchar(val);
+}
+
+/// Get number of distributors available
+#[no_mangle]
+pub extern "C" fn part_info_get_len(ptr: *mut *mut parts::Part) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    return part_ref.info.len();
+
 }
 
 /* Add info field to part */
@@ -191,6 +356,41 @@ pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_ch
 
     return true;
 }
+
+/// Get number of distributors available
+#[no_mangle]
+pub extern "C" fn part_dist_get_len(ptr: *mut *mut parts::Part) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    return part_ref.dist.len();
+
+}
+
+/// Get array of distributor names available
+#[no_mangle]
+pub extern "C" fn part_dist_get_names(ptr: *mut *mut parts::Part) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+
+    let mut dist_names: Vec<*mut c_char> = part_ref.dist.iter().map(|x| std::ffi::CString::new(x.0.clone()).unwrap().into_raw() ).collect();
+    dist_names.shrink_to_fit();
+    return dist_names.as_mut_ptr();
+
+}
+
 
 /* Add info field to part */
 #[no_mangle]
