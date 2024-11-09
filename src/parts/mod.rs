@@ -227,6 +227,14 @@ impl Part{
         self.info.remove( k );
     }
 
+    pub fn get_all_info( self: &mut Self ) -> Vec<String>{
+        let mut all: Vec<String> = Vec::new();
+        for info in self.info.keys() {
+            all.push( info.clone() );
+        }
+        return all;
+    }
+
     pub fn add_dist( self: &mut Self, name: &str, dist: Dist ) {
         self.dist.insert( name.to_string(), dist );
     }

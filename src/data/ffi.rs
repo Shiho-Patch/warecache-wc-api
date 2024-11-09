@@ -694,6 +694,23 @@ pub extern "C" fn cache_get_selected_part( ptr: *mut *mut data::DataCache) -> *m
 }
 
 #[no_mangle]
+pub extern "C" fn cache_get_selected_part_type( ptr: *mut *mut data::DataCache) -> *mut *mut parts::Part{
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.get_part_selection() {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn cache_select_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bool {
     if ptr.is_null() {
         return false;

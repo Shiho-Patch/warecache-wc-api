@@ -284,6 +284,23 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
     return ffi_string::string_to_cchar(val);
 }
 
+#[no_mangle]
+pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, mut keys: *mut *mut c_char ) -> usize {
+    if ptr.is_null() || keys.is_null() {
+        return 0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let mut keys_vec: Vec< *mut c_char > = part_ref.get_all_info().iter().map(|k| std::ffi::CString::new(k.clone()).unwrap().into_raw()).collect();
+    keys_vec.shrink_to_fit();
+    keys = keys_vec.as_mut_ptr();
+    return keys_vec.len();
+
+}
+
 /// Get number of distributors available
 #[no_mangle]
 pub extern "C" fn part_info_get_len(ptr: *mut *mut parts::Part) -> usize {
