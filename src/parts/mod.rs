@@ -67,6 +67,13 @@ impl Dist {
         self.price.push(p);
     }
 
+    pub fn get_price( self: &Self, q: u64) -> Option<f64> {
+        match self.price.iter().find(|pb| pb.q == q) {
+            Some(v) => Some(v.price),
+            None => None
+        }
+    }
+
     pub fn rm_price( self: &mut Self, q: u64) {
         self.price.retain( |x| x.q != q );        
     }

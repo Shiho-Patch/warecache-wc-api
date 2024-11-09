@@ -374,6 +374,27 @@ pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_ch
     return true;
 }
 
+/* Remove price break to part */
+#[no_mangle]
+pub extern "C" fn part_dist_get_pb( ptr: *mut *mut parts::Part, name: *const c_char, q: u64) -> f64 {
+    if ptr.is_null() {
+        return 0.0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+
+    match  part_ref.dist[name_str.as_str()].get_price(q){
+        Some(v) => return v,
+        None => return 0.0
+    }
+
+}
+
 /// Get number of distributors available
 #[no_mangle]
 pub extern "C" fn part_dist_get_len(ptr: *mut *mut parts::Part) -> usize {
@@ -407,6 +428,59 @@ pub extern "C" fn part_dist_get_names(ptr: *mut *mut parts::Part) -> *mut *mut c
     return dist_names.as_mut_ptr();
 
 }
+
+/// Get distributor part number
+#[no_mangle]
+pub extern "C" fn part_get_dist_pn( ptr: *mut *mut parts::Part, dist_name: *const c_char) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
+
+    let dist = part_ref.dist[dist_name_str.as_str()].clone();
+    return ffi_string::string_to_cchar(dist.pn.clone());
+}
+
+/// Get distributor price break lengths
+#[no_mangle]
+pub extern "C" fn part_get_dist_pb_len( ptr: *mut *mut parts::Part, dist_name: *const c_char) -> usize{
+    if ptr.is_null() {
+        return 0;
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
+
+    let dist = part_ref.dist[dist_name_str.as_str()].clone();
+    return dist.price.len();
+}
+
+/// Get array of distributor price break quantities
+#[no_mangle]
+pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_name: *const c_char) -> *mut *mut u64 {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
+    let mut dist_names: Vec<u64> = part_ref.dist[dist_name_str.as_str()].price.iter().map(|p| p.q ).collect();
+    dist_names.shrink_to_fit();
+    return Box::into_raw(Box::new(dist_names.as_mut_ptr()));
+
+}
+
 
 
 /* Add info field to part */
