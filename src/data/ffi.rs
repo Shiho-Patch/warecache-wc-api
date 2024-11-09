@@ -26,10 +26,9 @@ pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
     return true;
 }
 
-#[no_mangle]
-pub extern "C" fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> *mut *mut data::MetaData {
+fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> Option<data::MetaData> {
     if ptr.is_null() {
-        return ptr::null_mut();
+        return None;
     }
     
     let cache_ref: &mut data::DataCache;
@@ -38,34 +37,18 @@ pub extern "C" fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> *mut *
     }
     let cloned_cache = cache_ref.clone();
 
-    let metadata = data::MetaData::from(cloned_cache);
+    return Some(data::MetaData::from(cloned_cache));
 
-    return Box::into_raw(Box::new(Box::into_raw(Box::new(metadata))));
 }
 
 #[no_mangle]
-pub extern "C" fn free_cache_metadata( ptr: *mut *mut data::MetaData) -> bool{
-    if ptr.is_null(){
-        return false;
-    }
-    unsafe {
-        let data = Box::from_raw(ptr);
-        let _ = Box::from_raw(*data);
-    }
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::MetaData, mut ptypes: *mut *mut c_char ) -> usize {
+pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::DataCache, mut ptypes: *mut *mut c_char ) -> usize {
     if ptr.is_null() || ptypes.is_null(){
         return 0;
     }
-    
-    let metadata_ref: &mut data::MetaData;
-    unsafe{
-        metadata_ref = &mut **ptr;
-    }
-    let mut part_types:Vec<*mut c_char> = metadata_ref.part_types.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
+
+    let metadata = get_cache_metadata( ptr ).unwrap();
+    let mut part_types:Vec<*mut c_char> = metadata.part_types.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
     part_types.shrink_to_fit();
     
     ptypes = part_types.as_mut_ptr();
@@ -73,66 +56,57 @@ pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::MetaData, mut 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::MetaData, ptype: *const c_char, mut ipns: *mut *mut u64 ) -> usize {
+pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *const c_char, mut ipns: *mut *mut u64 ) -> usize {
     if ptr.is_null() || ptype.is_null() || ipns.is_null(){
         return 0;
     }
     
-    let metadata_ref: &mut data::MetaData;
-    unsafe{
-        metadata_ref = &mut **ptr;
-    }
+    let metadata = get_cache_metadata( ptr ).unwrap();
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    let mut part_ipns = metadata_ref.parts[&ptype_str].clone();
+    let mut part_ipns = metadata.parts[&ptype_str].clone();
     part_ipns.shrink_to_fit();
     ipns = Box::into_raw(Box::new(part_ipns.as_mut_ptr()));
     return part_ipns.len();
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::MetaData, mut ipns: *mut *mut u64 ) -> usize {
+pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::DataCache, mut ipns: *mut *mut u64 ) -> usize {
     if ptr.is_null() || ipns.is_null(){
         return 0;
     }
     
-    let metadata_ref: &mut data::MetaData;
-    unsafe{
-        metadata_ref = &mut **ptr;
-    }
-    let mut bom_ipns = metadata_ref.boms.clone();
+    let metadata = get_cache_metadata( ptr ).unwrap();
+
+    let mut bom_ipns = metadata.boms.clone();
     bom_ipns.shrink_to_fit();
     ipns = Box::into_raw(Box::new(bom_ipns.as_mut_ptr()));
     return bom_ipns.len();
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::MetaData, mut ipns: *mut *mut u64 ) -> usize {
+pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::DataCache, mut ipns: *mut *mut u64 ) -> usize {
     if ptr.is_null() || ipns.is_null(){
         return 0;
     }
     
-    let metadata_ref: &mut data::MetaData;
-    unsafe{
-        metadata_ref = &mut **ptr;
-    }
-    let mut prj_ipns = metadata_ref.prjs.clone();
+    let metadata = get_cache_metadata( ptr ).unwrap();
+
+    let mut prj_ipns = metadata.prjs.clone();
     prj_ipns.shrink_to_fit();
     ipns = Box::into_raw(Box::new(prj_ipns.as_mut_ptr()));
     return prj_ipns.len();
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::MetaData, mut ptypes: *mut *mut c_char ) -> usize {
+pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::DataCache, mut ptypes: *mut *mut c_char ) -> usize {
     if ptr.is_null() || ptypes.is_null(){
         return 0;
     }
     
-    let metadata_ref: &mut data::MetaData;
-    unsafe{
-        metadata_ref = &mut **ptr;
-    }
-    let mut inv_names:Vec<*mut c_char> = metadata_ref.invs.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
+    let metadata = get_cache_metadata( ptr ).unwrap();
+
+    let mut inv_names:Vec<*mut c_char> = metadata.invs.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
     inv_names.shrink_to_fit();
     
     ptypes = inv_names.as_mut_ptr();
