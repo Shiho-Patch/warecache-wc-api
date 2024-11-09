@@ -467,7 +467,7 @@ pub extern "C" fn part_get_dist_pb_len( ptr: *mut *mut parts::Part, dist_name: *
 
     let dist = match part_ref.dist.get(&dist_name_str) {
         Some(v) => v.clone(),
-        None => return ptr::null_mut()
+        None => return 0
     };
     return dist.price.len();
 }
