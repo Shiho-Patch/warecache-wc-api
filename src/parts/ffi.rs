@@ -1,3 +1,4 @@
+use std::mem;
 use std::{ffi::c_char, ptr};
 use crate::parts;
 use crate::ffi_string;
@@ -33,14 +34,15 @@ pub extern "C" fn new_part(
 
 #[no_mangle]
 pub extern "C" fn free_part( ptr: *mut *mut parts::Part  ) -> bool {
-    if ptr.is_null(){
+    if ptr.is_null() {
         return false;
     }
-    unsafe {
-        let part = Box::from_raw(ptr);
-        let _ = Box::from_raw(*part);
+    else {
+        unsafe {
+            let _ = Box::from_raw(ptr);
+        }
+        return true;
     }
-    return true;
 }
 
 /* Serialize the part */
@@ -285,7 +287,7 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
 }
 
 #[no_mangle]
-pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, mut keys: *mut *mut c_char ) -> usize {
+pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, keys: *mut *mut *mut c_char) -> usize {
     if ptr.is_null() || keys.is_null() {
         return 0;
     }
@@ -294,10 +296,14 @@ pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, mut keys: *mut
     unsafe{
         part_ref = &mut **ptr;
     }
-    let mut keys_vec: Vec< *mut c_char > = part_ref.get_all_info().iter().map(|k| std::ffi::CString::new(k.clone()).unwrap().into_raw()).collect();
-    keys_vec.shrink_to_fit();
-    keys = keys_vec.as_mut_ptr();
-    return keys_vec.len();
+
+    let key_strings = part_ref.get_all_info();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(key_strings);
+    unsafe {
+        *keys = retval.0;
+    }
+    return retval.1;
 
 }
 
@@ -443,9 +449,13 @@ pub extern "C" fn part_dist_get_names(ptr: *mut *mut parts::Part) -> *mut *mut c
         part_ref = &mut **ptr;
     }
 
-    let mut dist_names: Vec<*mut c_char> = part_ref.dist.iter().map(|x| std::ffi::CString::new(x.0.clone()).unwrap().into_raw() ).collect();
-    dist_names.shrink_to_fit();
-    return dist_names.as_mut_ptr();
+    //let dist_names: Vec<*mut c_char> = part_ref.dist.iter().map(|x| std::ffi::CString::new(x.0.clone()).unwrap().into_raw() ).collect();
+    // dist_names.shrink_to_fit();
+    // return dist_names.as_mut_ptr();
+
+    let dist_names = part_ref.dist.iter().map(|x| x.0.clone()).collect();
+
+    return ffi_string::string_vec_to_cchar_ptr(dist_names).0;
 
 }
 
@@ -650,7 +660,9 @@ mod tests {
 
         let expected = part.clone().to_json();
 
-        let tested: *mut *mut c_char = Box::into_raw(Box::new(std::ffi::CString::new("").unwrap().into_raw()));
+//        let tested: *mut *mut c_char = Box::into_raw(Box::new(std::ffi::CString::new("").unwrap().into_raw()));
+        let tested: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+
         let part_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
         let nbytes = part_to_json( part_ptr, tested );
 
@@ -707,5 +719,59 @@ mod tests {
         assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Voltage Offset").unwrap().into_raw())), String::from("60 µV"));
         assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Package").unwrap().into_raw())), String::from("8-SOIC"));
 
+    }
+
+
+    #[test]
+    fn ffi_get_all_info_fields() {
+        let ipn = 100;
+        let q = 321;
+        let status = parts::PartStatus::Prod;
+        let ptype = String::from("opamp");
+        let mfg = String::from("Texas Instruments");
+        let mpn = String::from("OP07");
+
+        let mut part = parts::Part::new(ipn, q, status, ptype, mfg, mpn);
+
+        part.add_info("GBP", "600 kHz");
+        part.add_info("Input Bias Current", "1.8 nA");
+        part.add_info("Input Voltage Offset", "60 µV");
+        part.add_info("Package", "8-SOIC");
+
+        let part_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
+    
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("GBP").unwrap().into_raw())), String::from("600 kHz"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Bias Current").unwrap().into_raw())), String::from("1.8 nA"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Voltage Offset").unwrap().into_raw())), String::from("60 µV"));
+        assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Package").unwrap().into_raw())), String::from("8-SOIC"));
+
+
+        let keys_ptr: *mut *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut())); //Box::into_raw( Box::new( Box::into_raw( Box::new( vec![0, 1, 2, 3].as_mut_ptr() ) )  ) );
+
+
+        let len = part_get_info_keys( part_ptr, keys_ptr );
+
+        assert!( !keys_ptr.is_null() );
+
+        let keys = unsafe{ *keys_ptr };
+
+
+        assert_eq!( len, 4);
+        //let key_vec = unsafe { Vec::from_raw_parts(keys, len, len) };
+        let key0;
+        let key1;
+        let key2;
+        let key3;
+        /* Check each key */
+        unsafe {
+            key0 = ffi_string::cchar_to_string(*(keys.offset(0)));
+            key1 = ffi_string::cchar_to_string(*(keys.offset(1)));
+            key2 = ffi_string::cchar_to_string(*(keys.offset(2)));
+            key3 = ffi_string::cchar_to_string(*(keys.offset(3)));
+        }
+        assert_eq!( key0.as_str(), "GBP" );
+        assert_eq!( key1.as_str(), "Input Bias Current" );
+        assert_eq!( key2.as_str(), "Input Voltage Offset" );
+        assert_eq!( key3.as_str(), "Package" );
     }
 }

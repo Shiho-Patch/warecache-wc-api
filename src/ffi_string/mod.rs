@@ -6,8 +6,7 @@ pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
         return false;
     }
     unsafe {
-        let string = Box::from_raw(ptr);
-        let _ = Box::from_raw(*string);
+        let _ = Box::from_raw(ptr);
     }
     return true;
 }
@@ -68,6 +67,18 @@ pub fn cchar_ptr_to_string( cchar: *mut *mut c_char ) -> String {
     }
 
     return tmp_string;
+}
+
+pub fn string_vec_to_cchar_ptr( vector: Vec<String> ) -> (*mut *mut c_char, usize)  {
+    let mut copy = vector.clone();
+    copy.sort();
+    let mut cstr_vec: Vec< *mut c_char > = copy.iter().map(|k| std::ffi::CString::new(k.clone()).unwrap().into_raw()).collect();
+
+    cstr_vec.shrink_to_fit();
+    let cstr_ptr = cstr_vec.as_mut_ptr();
+    let len = cstr_vec.len();
+    std::mem::forget(cstr_vec);
+    return (cstr_ptr, len);
 }
 
 

@@ -42,17 +42,21 @@ fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> Option<data::MetaData
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::DataCache, mut ptypes: *mut *mut c_char ) -> usize {
+pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::DataCache, ptypes: *mut *mut *mut c_char ) -> usize {
     if ptr.is_null() || ptypes.is_null(){
         return 0;
     }
 
     let metadata = get_cache_metadata( ptr ).unwrap();
-    let mut part_types:Vec<*mut c_char> = metadata.part_types.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
-    part_types.shrink_to_fit();
+    let part_types = metadata.part_types.iter().map(|p| p.clone() ).collect();
     
-    ptypes = part_types.as_mut_ptr();
-    return part_types.len();
+    let retval = ffi_string::string_vec_to_cchar_ptr(part_types);
+
+    unsafe {
+        *ptypes = retval.0;
+    }
+
+    return retval.1;
 }
 
 #[no_mangle]
@@ -129,7 +133,7 @@ pub extern "C" fn cache_add_part_type( ptr: *mut *mut data::DataCache, name: *co
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
-    cache_ref.new_part_type(&name_str, maxparts);
+    cache_ref.add_part_type(&name_str, maxparts);
     
     return true;
 }
@@ -176,8 +180,8 @@ pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, nam
         cache_ref = &mut **ptr;
     }
 
-    let name_str = ffi_string::const_cchar_to_string(name);
-    match cache_ref.part_type.get(&name_str) {
+    let name_str = ffi_string::const_cchar_to_string(name).clone();
+    match cache_ref.get_part_type(&name_str) {
         Some(v) => v.len(),
         None => 0
     }
@@ -195,16 +199,22 @@ pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const 
     
     let cache_ref: &mut data::DataCache;
     unsafe{
+        if (*ptr).is_null(){
+            return false;
+        }
         cache_ref = &mut **ptr;
     }
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
 
     let part_ref: &mut parts::Part;
     unsafe{
+        if (*part).is_null(){
+            return false;
+        }
         part_ref = &mut **part;
-    }
+        cache_ref.add_part(&ptype_str, &part_ref.clone());
 
-    let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    cache_ref.add_part(&ptype_str, part_ref.clone());
+    }
     
     return true;
 }
@@ -229,9 +239,8 @@ pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c
 
 #[no_mangle]
 pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64 ) -> *mut *mut parts::Part {
-    let part: parts::Part;
 
-    if ptr.is_null() {
+    if ptr.is_null() || ptype.is_null() {
         return ptr::null_mut();
     }
     
@@ -241,9 +250,11 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    part = cache_ref.get_part(&ptype_str, ipn);
+    match cache_ref.get_part(&ptype_str, ipn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+        None => return ptr::null_mut()
+    }
     
-    return Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
 }
 
 #[no_mangle]
@@ -494,6 +505,9 @@ pub extern "C" fn cache_rm_inv( ptr: *mut *mut data::DataCache, name: *const c_c
     
     let cache_ref: &mut data::DataCache;
     unsafe{
+        if (*ptr).is_null() {
+            return false;
+        }
         cache_ref = &mut **ptr;
     }
 
@@ -563,7 +577,7 @@ pub extern "C" fn cache_select_part_type( ptr: *mut *mut data::DataCache, ptype:
         cache_ref = &mut **ptr;
     }
 
-    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let ptype_str = ffi_string::const_cchar_to_string(ptype).clone();
 
     cache_ref.selections.part = Some( (ptype_str, 0) );
     return true;
@@ -674,7 +688,7 @@ pub extern "C" fn cache_get_selected_part( ptr: *mut *mut data::DataCache) -> *m
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_selected_part_type( ptr: *mut *mut data::DataCache) -> *mut *mut parts::Part{
+pub extern "C" fn cache_get_selected_part_type( ptr: *mut *mut data::DataCache) -> *mut *mut c_char{
     if ptr.is_null() {
         return ptr::null_mut();
     }
@@ -684,8 +698,8 @@ pub extern "C" fn cache_get_selected_part_type( ptr: *mut *mut data::DataCache) 
         cache_ref = &mut **ptr;
     }
 
-    match cache_ref.get_part_selection() {
-        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
+    match cache_ref.get_part_type_selection() {
+        Some(v) => return ffi_string::string_to_cchar(v),
         None => return ptr::null_mut()
     }
 }
@@ -989,4 +1003,153 @@ pub extern "C" fn cache_is_selected_inv_container( ptr: *mut *mut data::DataCach
     let name_str = ffi_string::const_cchar_to_string(name);
 
     return cache_ref.selections.is_container_selected(&name_str, loc_ipn, container_ipn);
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    fn setup_cache() -> data::DataCache {
+        let maxprjs = 10;
+        let maxboms = 10;
+        let maxinvs = 10;
+        let maxptypes = 10;
+        return data::DataCache::new(maxprjs, maxboms, maxinvs, maxptypes);
+    }
+
+    #[test]
+    fn part_type_tests(){
+        let maxparts = 10;
+
+        /* Setup data cache */
+        let mut dc = setup_cache();
+
+        /* Add new part type and check it is present */
+        let ptype_test_name = "Opamps";
+        dc.add_part_type(ptype_test_name, maxparts);
+
+        /* Check that the part type exists, should not be any parts there */
+        assert!( dc.part_type_exists(ptype_test_name) );
+        assert!( dc.get_part_type(ptype_test_name).unwrap().is_empty() );
+
+        /* Convert cache into pointer to use for ffi */
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+
+
+        let mock = parts::mock_part();
+        let mock_ipn = mock.ipn;
+
+        /* Convert mock part to ptr */
+        let mock_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(mock.clone()))));
+
+        /* Add mock part */
+        //dc.add_part(ptype_test_name, mock.clone());
+        cache_add_part(dc_ptr, std::ffi::CString::new(ptype_test_name).unwrap().into_raw(), mock_ptr);
+
+        /* Should now contain the part */
+        unsafe {
+            assert!( !((**dc_ptr).get_part_type(ptype_test_name).unwrap().is_empty()) );
+            assert!( (**dc_ptr).get_part_type(ptype_test_name).unwrap().contains_key(mock_ipn) );
+        }
+
+        /* Get part back from cache */
+        let dut_ptr = cache_get_part(dc_ptr, std::ffi::CString::new(ptype_test_name).unwrap().into_raw(), mock_ipn);
+        let part_dut = unsafe{ *Box::from_raw(*Box::from_raw(dut_ptr)) };//dc.get_part(ptype_test_name, mock_ipn).unwrap();
+        assert_eq!(mock, part_dut);
+
+        /* Delete part */
+        // dc.rm_part(ptype_test_name, mock_ipn);
+        cache_rm_part(dc_ptr, std::ffi::CString::new(ptype_test_name).unwrap().into_raw(), mock_ipn);
+
+        /* Should no longer have any parts in the cache */
+        unsafe {
+            assert!( (**dc_ptr).get_part_type(ptype_test_name).unwrap().is_empty() );
+        }
+  
+    }
+
+    // #[test]
+    // fn prj_tests(){
+    //     /* Setup data cache */
+    //     let mut dc = setup_cache();
+    //     let mock = prjs::mock_prj();
+
+    //     /* Ensure no projects in cache */
+    //     assert!(dc.prj.is_empty());
+
+    //     /* Add project */
+    //     dc.add_prj(mock.clone());
+        
+    //     /* Check that project was added */
+    //     assert!(!(dc.prj.is_empty()));
+    //     assert!(dc.prj.contains_key(&mock.ipn));
+
+    //     /* Get project from cache and compare */
+    //     let dut = dc.get_prj(mock.ipn);
+    //     assert_eq!(dut, mock);
+
+    //     /* Remove project from cache */
+    //     dc.rm_prj(mock.ipn);
+
+    //     /* Ensure that nothing remains */
+    //     assert!(dc.prj.is_empty());
+
+    // }
+
+    // #[test]
+    // fn bom_tests(){
+    //     /* Setup data cache */
+    //     let mut dc = setup_cache();
+    //     let mock = boms::mock_bom();
+
+    //     /* Ensure no projects in cache */
+    //     assert!(dc.bom.is_empty());
+
+    //     /* Add project */
+    //     dc.add_bom(mock.clone());
+        
+    //     /* Check that project was added */
+    //     assert!(!(dc.bom.is_empty()));
+    //     assert!(dc.bom.contains_key(&mock.ipn));
+
+    //     /* Get project from cache and compare */
+    //     let dut = dc.get_bom(mock.ipn);
+    //     assert_eq!(dut, mock);
+
+    //     /* Remove project from cache */
+    //     dc.rm_bom(mock.ipn);
+
+    //     /* Ensure that nothing remains */
+    //     assert!(dc.bom.is_empty());
+
+    // }
+
+    // #[test]
+    // fn inv_tests(){
+    //     /* Setup data cache */
+    //     let mut dc = setup_cache();
+    //     let mock = invs::mock_inv();
+
+    //     /* Ensure no projects in cache */
+    //     assert!(dc.inv.is_empty());
+
+    //     /* Add project */
+    //     dc.add_inv(mock.clone());
+        
+    //     /* Check that project was added */
+    //     assert!(!(dc.inv.is_empty()));
+    //     assert!(dc.inv.contains_key(&mock.name));
+
+    //     /* Get project from cache and compare */
+    //     let dut = dc.get_inv(&mock.name);
+    //     assert_eq!(dut, mock);
+
+    //     /* Remove project from cache */
+    //     dc.rm_inv(&mock.name);
+
+    //     /* Ensure that nothing remains */
+    //     assert!(dc.inv.is_empty());
+
+    // }
+
 }
