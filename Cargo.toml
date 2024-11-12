@@ -18,6 +18,7 @@ serde_with = "3.11.0"
 uom = "0.36.0"
 tree-ds = "0.1"
 chrono = "0.4.38"
+reqwest = { version = "0.12.9", features = ["json", "blocking"] }
 
 [build-dependencies]
 cbindgen = "0.16"

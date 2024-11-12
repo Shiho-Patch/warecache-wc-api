@@ -147,6 +147,17 @@ pub struct NewPart {
 
     pub inv: Vec<Inv>           /* Inventory Locations */
 }
+
+impl NewPart {
+    pub fn to_json(self: &Self) -> String {
+        let mut vector:Vec<NewPart> = Vec::new();
+        vector.push(self.clone());
+        return serde_json::to_string( &vector ).unwrap();
+    }
+}
+
+
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde_as]
@@ -191,6 +202,22 @@ impl From<NewPart> for Part {
         }
     }
 }
+
+impl Into<NewPart> for Part {
+    fn into(self) -> NewPart {
+        NewPart {
+            mpn:    self.mpn,
+            mfg:    self.mfg,
+            q:      self.q,
+            status: self.status.into(),
+            info:   self.info,
+            dist:   self.dist,
+            inv:    self.inv
+        }
+    }
+}
+
+
 
 impl Part{
     pub fn from_json( s: &String) -> Result<Part, String> {

@@ -186,3 +186,12 @@ impl From<NewBom> for Bom {
         }
     }
 }
+
+impl Into<NewBom> for Bom {
+    fn into(self) -> NewBom {
+        NewBom {
+            name: self.name,
+            versions: self.versions
+        }
+    }
+}

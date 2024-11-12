@@ -390,6 +390,17 @@ impl From<NewPrj> for Prj {
     }
 }
 
+impl Into<NewPrj> for Prj {
+    fn into(self) -> NewPrj {
+        NewPrj {
+            name: self.name,
+            pn: self.pn,
+            time_created: self.time_created,
+            versions: self.versions
+        }
+    }
+}
+
 /// Create a mock project for testing
 pub fn mock_prj() -> Prj{
     let bom = PrjBom {
