@@ -35,8 +35,12 @@ pub extern "C" fn free_u64_vec( ptr: *mut *mut u64, len: usize ) -> bool {
     return true;
 }
 
+pub fn string_to_cchar( string: String ) -> *mut c_char {
+    let cstring = std::ffi::CString::new(string).unwrap();
+    return cstring.into_raw();
+}
 
-pub fn string_to_cchar( string: String ) -> *mut *mut c_char {
+pub fn string_to_cchar_ptr( string: String ) -> *mut *mut c_char {
     let cstring = std::ffi::CString::new(string).unwrap();
     return Box::into_raw(Box::new(cstring.into_raw()));
 }
@@ -90,7 +94,7 @@ mod tests {
     fn test_string_to_cchar() {
         let test_string = String::from("aiug5h;2oiu45gq2k5ngql32k5nq25ugnq25oiugh;o2q5ug2Q@%Yq52");
 
-        let dut_ptr = string_to_cchar( test_string.clone() );
+        let dut_ptr = string_to_cchar_ptr( test_string.clone() );
         assert!( dut_ptr.is_null() == false );
         let dut;
         unsafe {

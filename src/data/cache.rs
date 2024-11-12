@@ -1,5 +1,5 @@
-use std::{collections::HashMap, hash::Hash};
-use std::borrow::Cow;
+use std::collections::HashMap;
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Item<K, V> {
     pub key: K,

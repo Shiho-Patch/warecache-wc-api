@@ -1,4 +1,3 @@
-use std::mem;
 use std::{ffi::c_char, ptr};
 use crate::parts;
 use crate::ffi_string;
@@ -156,7 +155,7 @@ pub extern "C" fn part_get_ptype( ptr: *mut *mut parts::Part) -> *mut *mut c_cha
     unsafe{
         part_ref = &mut **ptr;
     }
-    return ffi_string::string_to_cchar(part_ref.ptype.clone());
+    return ffi_string::string_to_cchar_ptr(part_ref.ptype.clone());
 }
 
 /// Set ptype for part
@@ -186,7 +185,7 @@ pub extern "C" fn part_get_mfg( ptr: *mut *mut parts::Part) -> *mut *mut c_char 
     unsafe{
         part_ref = &mut **ptr;
     }
-    return ffi_string::string_to_cchar(part_ref.mpn.clone());
+    return ffi_string::string_to_cchar_ptr(part_ref.mpn.clone());
 }
 
 /// Set mfg for part
@@ -216,7 +215,7 @@ pub extern "C" fn part_get_mpn( ptr: *mut *mut parts::Part) -> *mut *mut c_char 
     unsafe{
         part_ref = &mut **ptr;
     }
-    return ffi_string::string_to_cchar(part_ref.mpn.clone());
+    return ffi_string::string_to_cchar_ptr(part_ref.mpn.clone());
 }
 
 /// Set mpn for part
@@ -283,7 +282,7 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
     }
     let k_str =ffi_string::const_cchar_to_string(k);
     let val = part_ref.info[k_str.as_str()].clone();
-    return ffi_string::string_to_cchar(val);
+    return ffi_string::string_to_cchar_ptr(val);
 }
 
 #[no_mangle]
@@ -476,7 +475,7 @@ pub extern "C" fn part_get_dist_pn( ptr: *mut *mut parts::Part, dist_name: *cons
         Some(v) => v.clone(),
         None => return ptr::null_mut()
     };
-    return ffi_string::string_to_cchar(dist.pn.clone());
+    return ffi_string::string_to_cchar_ptr(dist.pn.clone());
 }
 
 /// Get distributor price break lengths

@@ -699,7 +699,7 @@ pub extern "C" fn cache_get_selected_part_type( ptr: *mut *mut data::DataCache) 
     }
 
     match cache_ref.get_part_type_selection() {
-        Some(v) => return ffi_string::string_to_cchar(v),
+        Some(v) => return ffi_string::string_to_cchar_ptr(v),
         None => return ptr::null_mut()
     }
 }

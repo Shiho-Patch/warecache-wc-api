@@ -10,6 +10,13 @@ use chrono::{TimeZone, Utc};
 use serde::{Serialize, Deserialize};
 use serde_json;
 
+
+
+fn get_current_time() -> u64{
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs()
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prj {
@@ -50,6 +57,7 @@ pub struct PrjVersion {
     pub version: String,
     pub author: String,
     pub time_created: u64,
+    pub time_mod: u64,
     pub boms: Vec<PrjBom>,
     pub subprjs: Vec<Subprj>,
 }
@@ -57,7 +65,7 @@ pub struct PrjVersion {
 
 impl PrjVersion {
     pub fn new( version: &str, author: &str, boms: Option<Vec<PrjBom>>, subprjs: Option<Vec<Subprj>> ) -> Self {
-        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let current_time = get_current_time();
         let boms_check;
         let subprjs_check;
         if Option::is_some(&boms) {
@@ -78,6 +86,7 @@ impl PrjVersion {
             version: version.to_string(),
             author: author.to_string(),
             time_created: current_time,
+            time_mod: current_time,
             boms: boms_check,
             subprjs: subprjs_check
         };
@@ -86,23 +95,50 @@ impl PrjVersion {
     }
 
     pub fn add_bom( &mut self, bom: PrjBom ) {
+        self.time_mod = get_current_time();
         self.boms.push(bom);
     }
 
     pub fn rm_bom( &mut self, ipn: u64, version: &str ) {
+        self.time_mod = get_current_time();
         self.boms.retain( |x| (x.ipn != ipn)&&(x.version != version) );        
     }
 
+    pub fn get_bom( self: &mut Self, ipn: u64 ) -> Option<&PrjBom> {
+        self.boms.iter().find( |x| x.ipn == ipn )
+    }
+
+    pub fn get_all_bom_ipns( self: &mut Self ) -> Vec<u64> {
+        self.boms.iter().map(|x| x.ipn ).collect()
+    }
+
+    pub fn get_total_boms( &self ) -> usize {
+        return self.boms.len();
+    }
+
+    pub fn get_bom_ver( self: &mut Self, ipn: u64 ) -> Option<String> {
+        match self.boms.iter().find( |x| x.ipn == ipn ) {
+            Some(v) => Some(v.version.clone()),
+            None => None
+        }
+    }
+
     pub fn add_subprj( &mut self, subprj: Subprj ) {
+        self.time_mod = get_current_time();
         self.subprjs.push(subprj);
     }
 
     pub fn rm_subprj( &mut self, ipn: u64, version: &str ) {
+        self.time_mod = get_current_time();
         self.subprjs.retain( |x| (x.ipn != ipn)&&(x.version != version) );        
     }
 
     pub fn get_total_subprjs( &self ) -> usize {
         return self.subprjs.len();
+    }
+
+    pub fn get_all_subprj_ipns( self: &mut Self ) -> Vec<u64> {
+        self.subprjs.iter().map(|x| x.ipn ).collect()
     }
 
     pub fn get_subprj_from_idx( &self, idx: usize) -> Subprj {
@@ -178,7 +214,7 @@ impl Prj {
     pub fn new( ipn: u64, name: &str, pn: &str, vers: Option<Vec<PrjVersion>> ) -> Self {
 
         /* New project, therefore the current time and the modified time are the same */
-        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let current_time = get_current_time();
 
         match vers {
             Some(v) => {
@@ -206,7 +242,7 @@ impl Prj {
 
     pub fn add_ver( self: &mut Self, ver: PrjVersion ){
         let mut version = ver;
-        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let current_time = get_current_time();
 
         /* Update the modified time */
         self.time_mod = current_time;
@@ -221,7 +257,7 @@ impl Prj {
 
     pub fn add_mult_ver( self: &mut Self, vers: &mut Vec<PrjVersion>){
 
-        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let current_time = get_current_time();
 
         /* Update the modified time */
         self.time_mod = current_time;
@@ -231,7 +267,7 @@ impl Prj {
 
     pub fn rm_ver( self: &mut Self, ver: &str) {
 
-        let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let current_time = get_current_time();
 
         /* Update the modified time */
         self.time_mod = current_time;
@@ -239,8 +275,97 @@ impl Prj {
         self.versions.retain( |x| x.version != ver );        
     }
 
-    pub fn get_ver( self: &mut Self, ver: &str) -> PrjVersion {
-        return self.versions.iter().find( |v| v.version == ver).unwrap().clone();
+    pub fn get_ver( self: &mut Self, ver: &str) -> Option<PrjVersion> {
+        match self.versions.iter().find( |v| v.version == ver) {
+            Some(v) => Some(v.clone()),
+            None => None
+        }
+    }
+
+    pub fn get_ver_mut( self: &mut Self, ver: &str) -> Option<&mut PrjVersion> {
+        self.versions.iter_mut().find( |v| v.version == ver)
+    }
+
+    pub fn get_latest_ver( self: &mut Self ) -> Option<PrjVersion> {
+        match self.versions.iter().max_by_key(|v| v.time_created ) {
+            Some(v) => Some(v.clone()),
+            None => None
+        }
+    }
+
+    pub fn get_latest_ver_name( self: &mut Self ) -> Option<String> {
+        match self.versions.iter().max_by_key(|v| v.time_created ) {
+            Some(v) => Some(v.version.clone()),
+            None => None
+        }
+    }
+
+    pub fn get_all_ver_names( self: &mut Self ) -> Vec<String> {
+        self.versions.iter().map(|v| v.version.clone() ).collect()
+    }
+
+    /// Takes version number, returns all subprojects of that version number
+    pub fn get_all_subprj_ipns( self: &mut Self, ver: &str) -> Option<Vec<u64>> {
+        match self.get_ver_mut(ver) {
+            Some(v) => Some(v.get_all_subprj_ipns()),
+            None => None
+        }
+    }
+
+    /// Takes version number, returns all subprojects of that version number
+    pub fn get_all_bom_ipns( self: &mut Self, ver: &str) -> Option<Vec<u64>> {
+        match self.get_ver_mut(ver) {
+            Some(v) => Some(v.get_all_bom_ipns()),
+            None => None
+        }
+    }
+
+    /// Wrapper for adding version bom
+    pub fn add_version_bom( self: &mut Self, ver: &str, bom: PrjBom ) -> bool {
+        match self.get_ver_mut(ver) {
+            Some(v) => {
+                v.add_bom(bom);
+                self.time_mod = v.time_mod;
+                return true;
+            }
+            None => return false
+        }
+    }
+
+    /// Wrapper for removing version bom
+    pub fn rm_version_bom( self: &mut Self, ver: &str, bom_ver: &str, ipn: u64 ) -> bool {
+        match self.get_ver_mut(ver) {
+            Some(v) => {
+                v.rm_bom(ipn, bom_ver);
+                self.time_mod = v.time_mod;
+                return true;
+            }
+            None => return false
+        }
+    }
+
+    /// Wrapper for adding version subprj
+    pub fn add_version_subprj( self: &mut Self, ver: &str, sub: Subprj ) -> bool {
+        match self.get_ver_mut(ver) {
+            Some(v) => {
+                v.add_subprj(sub);
+                self.time_mod = v.time_mod;
+                return true;
+            }
+            None => return false
+        }
+    }
+
+    /// Wrapper for removing version subprj
+    pub fn rm_version_subprj( self: &mut Self, ver: &str, sub_ver: &str, ipn: u64 ) -> bool {
+        match self.get_ver_mut(ver) {
+            Some(v) => {
+                v.rm_subprj(ipn, sub_ver);
+                self.time_mod = v.time_mod;
+                return true;
+            }
+            None => return false
+        }
     }
 
 }
