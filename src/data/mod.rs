@@ -207,13 +207,6 @@ impl DataCache {
         let inv_map= InvCache::new(Some(maxinvs));
         let part_map = PartTypes::new(Some(maxptypes));
 
-
-        /* Preallocate */
-        // prj_map.reserve(maxprjs);
-        // bom_map.reserve(maxboms);
-        // inv_map.reserve(maxinvs);
-        // part_map.reserve(maxptypes);
-
         Self{
             config: config,
             part_type: part_map,
@@ -221,10 +214,6 @@ impl DataCache {
             bom: bom_map,
             inv: inv_map,
             selections: Selections::new(),
-            // part_type: HashMap::new(),
-            // prj: CacheBuilder::new(maxprjs).build(),
-            // bom: CacheBuilder::new(maxboms).build(),
-            // inv: CacheBuilder::new(maxinv).build(),
         }
     }
 
@@ -260,6 +249,13 @@ impl DataCache {
             /* Server connection failed */
             return false;
         }
+    }
+
+    pub fn clear_selections( self: &mut Self) {
+        self.selections.clear();
+        self.part_type.unselect_all();
+        self.bom.unselect();
+        self.prj.unselect();
     }
 
     pub fn get_inv_selection( self: &Self) -> Option<invs::Inv> {

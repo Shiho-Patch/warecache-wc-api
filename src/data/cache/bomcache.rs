@@ -1,5 +1,5 @@
 use crate::boms;
-use super::cache;
+use super::cache::{self, RemoteConnection};
 use crate::api;
 
 impl cache::IntoItem<u64> for boms::Bom {
@@ -13,14 +13,6 @@ impl cache::IntoItem<u64> for boms::Bom {
 
 #[derive(Debug, Clone)]
 pub struct BomCache(cache::Cache<u64, boms::Bom>);
-
-impl BomCache {
-    pub fn new(init_size: Option<usize>) -> Self {
-        Self { 
-            0: cache::Cache::new(init_size)
-        }
-    }
-}
 
 impl std::ops::Deref for BomCache {
     type Target = cache::Cache<u64, boms::Bom>;
@@ -50,22 +42,26 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
         self.add_vec(&bom_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &boms::Bom ) -> bool {
+    fn add_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &boms::Bom ) -> Option<u64> {
         /* Check if bom exists in server first */
         if *key != 0 && api::bom::check_exists(config, *key) {
             /* Part already exists, don't make a new one */
-            return false;
+            return None;
         }
 
         /* Add to server to ensure that the bom is added properly, and the correrct ipn is given */
         let new_bom = match api::bom::new(config, value) {
             Ok(p) => p,
-            Err(_) => return false
+            Err(_) => return None
         };
 
 
-        self.add(&new_bom.ipn, &new_bom);
-        return true;        
+        if !self.add(&new_bom.ipn, &new_bom) {
+            return None;
+        }
+        else {
+            return Some(new_bom.ipn);        
+        }
     }
 
     fn add_vec_remote(self: &mut Self, config: &api::config::Config, items: &Vec<boms::Bom> ) -> bool {
@@ -74,7 +70,7 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
         }
 
         for bom in items.iter(){
-            if !self.add_remote(config, &bom.ipn, &bom ){
+            if self.add_remote(config, &bom.ipn, &bom ).is_none(){
                 /* Cut short early if any failures occur */
                 return false;
             } 
@@ -121,5 +117,64 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
             }
             Err(_) => return false
         }
+    }
+}
+
+impl BomCache {
+    pub fn new(init_size: Option<usize>) -> Self {
+        Self { 
+            0: cache::Cache::new(init_size)
+        }
+    }
+
+    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &boms::BomVersion) -> bool {
+        /* Check if bom exists in server first */
+        if *key != 0 && !api::bom::check_exists(config, *key) {
+            /* Project doesn't exist on the remote; need to create entire new bom */
+            return false;
+        }        
+
+        /* Check if found locally */
+        if ! self.exists(key) {
+            /* Was not found locally, updating from remote */
+            if !self.get_remote(config, key) {
+                /* Somehow was not able to get from the remote */
+                return false;
+            }
+        }
+
+        /* Change local copy with server provided information */
+        let updated_bom = match api::bom::new_version(config, &value, *key) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        return self.edit(key, &updated_bom);
+    }
+
+    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &str) -> bool {
+        /* Check if bom exists in server first */
+        if *key != 0 && !api::bom::check_exists(config, *key) {
+            /* Project doesn't exist on the remote; need to create entire new project */
+            return false;
+        }
+
+        /* Check if found locally */
+        if ! self.exists(key) {
+            /* Was not found locally, updating from remote */
+            if !self.get_remote(config, key) {
+                /* Somehow was not able to get from the remote */
+                return false;
+            }
+        }
+
+        /* Change local copy with server provided information */
+        let updated_bom = match api::bom::rm_version(config, *key, &value) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        return self.edit(key, &updated_bom);
+
     }
 }

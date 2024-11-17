@@ -75,20 +75,25 @@ impl cache::RemoteConnection<u64, parts::Part> for PartCache {
 
     }
 
-    fn add_remote(self: &mut Self, config: &crate::api::config::Config, key: &u64, value: &parts::Part ) -> bool {
+    fn add_remote(self: &mut Self, config: &crate::api::config::Config, key: &u64, value: &parts::Part ) -> Option<u64> {
         /* Check if part exists in server first */
         if *key != 0 && api::part::check_exists(config, &self.ptype, *key) {
             /* Part already exists, don't make a new one */
-            return false;
+            return None;
         }
 
         /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
         let new_part = match api::part::new(config, value) {
             Ok(p) => p,
-            Err(_) => return false
+            Err(_) => return None
         };
         
-        self.add( &new_part.ipn, &new_part)
+        if !self.add( &new_part.ipn, &new_part) {
+            return None;
+        }
+        else {
+            return Some(new_part.ipn);
+        }
  
     }
 
@@ -99,7 +104,7 @@ impl cache::RemoteConnection<u64, parts::Part> for PartCache {
         }
 
         for part in items.iter() {
-            if !self.add_remote(config, &part.ipn, &part) {
+            if self.add_remote(config, &part.ipn, &part).is_none() {
                 /* Cut short early if any failures occur */
                 return false;
             }

@@ -10,8 +10,7 @@ use crate::data;
 use crate::api;
 use crate::ffi_string;
 
-use super::NestedCache;
-use super::RemoteConnection;
+use super::{NestedCache, RemoteConnection, RemoteInner};
 
 #[no_mangle]
 pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usize, maxboms: usize, maxinv: usize, maxptypes: usize ) -> *mut *mut data::DataCache {
@@ -208,19 +207,19 @@ pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, nam
 }
 
 #[no_mangle]
-pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, part: *mut *mut parts::Part ) -> bool {
+pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, part: *mut *mut parts::Part ) -> u64 {
     if ptr.is_null() {
-        return false;
+        return 0;
     }
 
     if part.is_null() {
-        return false;
+        return 0;
     }
     
     let cache_ref: &mut data::DataCache;
     unsafe{
         if (*ptr).is_null(){
-            return false;
+            return 0;
         }
         cache_ref = &mut **ptr;
     }
@@ -229,12 +228,15 @@ pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const 
     let part_ref: &mut parts::Part;
     unsafe{
         if (*part).is_null(){
-            return false;
+            return 0;
         }
         part_ref = &mut **part;
     }
     
-    cache_ref.part_type.add_inner(&ptype_str, &part_ref.ipn,  &part_ref.clone())
+    match cache_ref.part_type.add_remote_inner( &cache_ref.config,  &ptype_str, &part_ref.ipn, &part_ref.clone()) {
+        Some(v) => v,
+        None => 0
+    }
 }
 
 #[no_mangle]
@@ -249,7 +251,7 @@ pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    cache_ref.part_type.rm_inner(&ptype_str, &ipn);
+    cache_ref.part_type.rm_remote_inner( &cache_ref.config, &ptype_str, &ipn);
     
     
     return true;
@@ -268,11 +270,23 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    /* Check if it exists in the local cache */
+    if !cache_ref.part_type.exists_inner(&ptype_str, &ipn) {
+        /* Try to get from remote */
+        if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype_str, &ipn) {
+            /* Couldn't get the part from the remote, it doesn't exist */
+            return ptr::null_mut()
+        }
+    }
+
+    /* Whether or not the cache was updated properly from the remote, try and get the new part */
     match cache_ref.part_type.get_value_inner(&ptype_str, &ipn) {
         Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        /* Something weird happened, just return a null pointer */
         None => return ptr::null_mut()
     }
-    
+
 }
 
 #[no_mangle]
@@ -311,9 +325,7 @@ pub extern "C" fn cache_rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
         cache_ref = &mut **ptr;
     }
 
-    cache_ref.bom.rm(&ipn);
-    
-    return true;
+    cache_ref.bom.rm_remote(&cache_ref.config, &ipn)
 }
 
 #[no_mangle]
@@ -328,8 +340,20 @@ pub extern "C" fn cache_get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
         cache_ref = &mut **ptr;
     }
 
+
+    /* Check if the BOM exists in the local cache; try to get from the remote if not found */
+    if !cache_ref.bom.exists(&ipn) {
+        /* Not found locally, get from remote */
+        if !cache_ref.bom.get_remote(&cache_ref.config, &ipn) {
+            /* Was not found on remote, doesn't exist */
+            return ptr::null_mut()
+        }
+    }
+
+    /* At this point, either the bom is already present in the cache or was updated from the remote */
     let bom = match cache_ref.bom.get_value(&ipn) {
         Some(v) => v.clone(),
+        /* Something weird happened, should have returned something at this point so just give a null pointer */
         None => return ptr::null_mut()
     };
     
@@ -370,7 +394,7 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
         prj_ref = &mut **prj;
     }
 
-    cache_ref.prj.add( &prj_ref.ipn, &prj_ref.clone());
+    cache_ref.prj.add_remote( &cache_ref.config,  &prj_ref.ipn, &prj_ref.clone());
     
     return true;
 }
@@ -455,7 +479,7 @@ pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
         cache_ref = &mut **ptr;
     }
 
-    cache_ref.prj.rm(&ipn);
+    cache_ref.prj.rm_remote( &cache_ref.config, &ipn);
     
     return true;
 }
@@ -471,6 +495,15 @@ pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
+    }
+
+    /* Getting a bit repetitive, just checking to see where the hell the project is and trying
+     * to get it from the remote if not found */
+    if !cache_ref.prj.exists(&ipn) {
+        if !cache_ref.prj.get_remote(&cache_ref.config, &ipn) {
+            /* Nada; null pointers for you! */
+            return ptr::null_mut()
+        }
     }
 
     prj = match cache_ref.prj.get_value(&ipn) {
@@ -588,7 +621,7 @@ pub extern "C" fn cache_unselect_all( ptr: *mut *mut data::DataCache) -> bool {
     unsafe{
         cache_ref = &mut **ptr;
     }
-    cache_ref.selections.clear();
+    cache_ref.clear_selections();
     return true;
 }
 
@@ -1088,22 +1121,26 @@ mod tests{
 
         /* Add mock part */
         //dc.add_part(ptype_test_name, mock.clone());
-        cache_add_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), mock_ptr);
+        let new_ipn = cache_add_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), mock_ptr);
 
+        /* Update mock part with correct new ipn */
+        let mut new_mock = mock.clone();
+        new_mock.ipn = new_ipn;
+        
         /* Should now contain the part */
         unsafe {
             assert!( !((**dc_ptr).part_type.get_value(&ptype_test_name).unwrap().is_empty()) );
-            assert!( (**dc_ptr).part_type.exists_inner(&ptype_test_name, &mock_ipn) );
+            assert!( (**dc_ptr).part_type.exists_inner(&ptype_test_name, &new_ipn) );
         }
 
         /* Get part back from cache */
-        let dut_ptr = cache_get_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), mock_ipn);
-        let part_dut = unsafe{ *Box::from_raw(*Box::from_raw(dut_ptr)) };//dc.get_part(ptype_test_name, mock_ipn).unwrap();
-        assert_eq!(mock, part_dut);
+        let dut_ptr = cache_get_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), new_ipn);
+        let part_dut = unsafe{ *Box::from_raw(*Box::from_raw(dut_ptr)) };
+        assert_eq!(new_mock, part_dut);
 
         /* Delete part */
         // dc.rm_part(ptype_test_name, mock_ipn);
-        cache_rm_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), mock_ipn);
+        cache_rm_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), new_ipn);
 
         /* Should no longer have any parts in the cache */
         unsafe {

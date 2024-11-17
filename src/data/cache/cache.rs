@@ -168,6 +168,9 @@ impl<K: PartialEq + Clone, V: Clone + IntoItem<K>> Cache<K, V> {
     }
 
     pub fn rm(self: & mut Self, key: &K) {
+        if self.is_selected(key) {
+            self.selected = None;
+        }
         self.data.retain( |x| x.key != *key );
     }
 
@@ -231,7 +234,7 @@ pub trait RemoteConnection<K, V> {
     fn init_remote( self: &mut Self, config: &config::Config ) -> bool;
 
     // Add key value pair with write through
-    fn add_remote(self: &mut Self, config: &config::Config, key: &K, value: &V ) -> bool;
+    fn add_remote(self: &mut Self, config: &config::Config, key: &K, value: &V ) -> Option<u64>;
     
     // Add vector of items to cache with write through
     fn add_vec_remote(self: &mut Self, config: &config::Config, items: &Vec<V> ) -> bool;
@@ -327,7 +330,7 @@ pub trait RemoteInner<UK, K, V> {
     fn init_remote_inner( self: &mut Self, upper: &UK, config: &config::Config ) -> bool;
 
     // Add key value pair with write through for inner cache
-    fn add_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K, value: &V ) -> bool;
+    fn add_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K, value: &V ) -> Option<u64>;
     
     // Add vector of items to cache with write through for inner cache
     fn add_vec_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, items: &Vec<V> ) -> bool;

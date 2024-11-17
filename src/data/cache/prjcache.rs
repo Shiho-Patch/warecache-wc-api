@@ -50,20 +50,25 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         self.add_vec(&prj_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &prjs::Prj ) -> bool {
+    fn add_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &prjs::Prj ) -> Option<u64> {
         /* Check if project exists in server first */
         if *key != 0 && api::prj::check_exists(config, *key) {
             /* Part already exists, don't make a new one */
-            return false;
+            return None;
         }
 
         /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
         let new_prj = match api::prj::new(config, value) {
             Ok(p) => p,
-            Err(_) => return false
+            Err(_) => return None
         };
         
-        self.add( &new_prj.ipn, &new_prj)
+        if ! self.add( &new_prj.ipn, &new_prj) {
+            return None;
+        }
+        else {
+            return Some(new_prj.ipn);
+        }
     }
 
     fn add_vec_remote(self: &mut Self, config: &api::config::Config, items: &Vec<prjs::Prj> ) -> bool {
@@ -73,7 +78,7 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         }
 
         for prj in items.iter() {
-            if !self.add_remote(config, &prj.ipn, &prj) {
+            if self.add_remote(config, &prj.ipn, &prj).is_none() {
                 /* Cut short early if any failures occur */
                 return false;
             }

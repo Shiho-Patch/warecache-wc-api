@@ -43,6 +43,12 @@ impl PartTypes {
         let new_cache = partcache::PartCache::new(name, nitems);
         self.add(&name.to_string(), &new_cache)
     }
+
+    pub fn unselect_all( self: &mut Self ) {
+        for ptype in self.iter_mut() {
+            ptype.value.unselect()
+        }
+    }
 }
 
 // impl cache::CacheHandle<String, partcache::PartCache> for PartTypes {
@@ -82,7 +88,7 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
         self.add_vec(&ptype_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, key: &String, value: &partcache::PartCache ) -> bool {        
+    fn add_remote(self: &mut Self, config: &api::config::Config, key: &String, value: &partcache::PartCache ) -> Option<u64> {        
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
@@ -121,11 +127,11 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         self.add(upper, &new_cache)        
     }
 
-    fn add_remote_inner(self: &mut Self, config: &api::config::Config, upper: &String, key: &u64, value: &parts::Part ) -> bool {
+    fn add_remote_inner(self: &mut Self, config: &api::config::Config, upper: &String, key: &u64, value: &parts::Part ) -> Option<u64> {
 
         let new_part = match api::part::new(config, value) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(_) => return None
         };
 
         match self.get_mut_value(upper) {
@@ -134,7 +140,12 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
                 /* Create new part type cache and add it to the local cache */
                 let mut new_cache = partcache::PartCache::new(upper, Some(1));
                 new_cache.add_remote(config, key, &new_part);
-                self.add(upper, &new_cache)
+                if !self.add(upper, &new_cache) {
+                    return None;
+                }
+                else {
+                    return Some(new_part.ipn)
+                }
             }
         }
     }
@@ -146,7 +157,7 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         }
 
         for part in items.iter() {
-            if !self.add_remote_inner(config, upper, &part.ipn, &part) {
+            if self.add_remote_inner(config, upper, &part.ipn, &part).is_none() {
                 /* Cut short early if any failures occur */
                 return false;
             }
