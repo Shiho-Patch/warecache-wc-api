@@ -217,7 +217,7 @@ impl Inv {
         self.locations.remove(&ipn);
     }
 
-    pub fn get_location( self: &mut Self, ipn: u64) -> Location {
+    pub fn get_location( self: &Self, ipn: u64) -> Location {
         self.locations[&ipn].clone()
     }
 

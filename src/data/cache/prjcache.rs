@@ -1,0 +1,227 @@
+use crate::prjs;
+use super::cache::{self, RemoteConnection};
+use crate::api;
+
+impl cache::IntoItem<u64> for prjs::Prj {
+    fn into_item(&self) -> cache::Item<u64, Self> {
+        cache::Item{
+            key: self.ipn,
+            value: self.clone()
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PrjCache(cache::Cache<u64, prjs::Prj>);
+
+impl PrjCache {
+    pub fn new(init_size: Option<usize>) -> Self {
+        Self { 
+            0: cache::Cache::new(init_size)
+        }
+    }
+}
+
+impl std::ops::Deref for PrjCache {
+    type Target = cache::Cache<u64, prjs::Prj>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for PrjCache {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
+    fn init_remote( self: &mut Self, config: &api::config::Config ) -> bool {
+        self.clear();
+
+        /* Get all projects */
+        let prj_vec = match api::prj::get_all(config) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        /* Add to cache */
+        self.add_vec(&prj_vec)
+    }
+
+    fn add_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &prjs::Prj ) -> bool {
+        /* Check if project exists in server first */
+        if *key != 0 && api::prj::check_exists(config, *key) {
+            /* Part already exists, don't make a new one */
+            return false;
+        }
+
+        /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
+        let new_prj = match api::prj::new(config, value) {
+            Ok(p) => p,
+            Err(_) => return false
+        };
+        
+        self.add( &new_prj.ipn, &new_prj)
+    }
+
+    fn add_vec_remote(self: &mut Self, config: &api::config::Config, items: &Vec<prjs::Prj> ) -> bool {
+        /* If vector is empty, return false as no items were added */
+        if items.is_empty() {
+            return false;
+        }
+
+        for prj in items.iter() {
+            if !self.add_remote(config, &prj.ipn, &prj) {
+                /* Cut short early if any failures occur */
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    fn get_remote(self: &mut Self, config: &api::config::Config, key: &u64) -> bool {
+        match api::prj::get(config, *key) {
+            Ok(v) => {
+                return self.add(&v.ipn, &v)
+            }
+            Err(_) => return false
+        }        
+    }
+
+    fn edit_remote(self: &mut Self, config: &api::config::Config, key: &u64 ) -> bool {
+        /* Get local copy to send to remote */
+        let local_prj = match self.get_value(key) {
+            Some(v) => v.clone(),
+            None => return false
+        };
+
+        match api::prj::edit(config, &local_prj) {
+            Ok(v) => return v,
+            Err(_) => return false
+        }        
+    }
+
+    fn update_local(self: &mut Self, config: &api::config::Config, key: &u64 ) -> bool {
+        /* Get remote project */
+        let remote_prj = match api::prj::get(config, *key) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        /* Edit local copy with remote info */
+        self.edit(key, &remote_prj)
+    }
+
+    fn rm_remote(self: &mut Self, config: &api::config::Config, key: &u64 ) -> bool {
+        /* First try removing from remote */
+        match api::prj::rm(config, *key) {
+            Ok(_) => {
+                /* Was able to remove, should remove from local as well */    
+                self.rm(key);
+                return true;
+            }
+            Err(_) => return false
+        }        
+    }
+}
+
+impl PrjCache {
+    pub fn get_toplevel_ipns( self: &Self ) -> Vec<u64> {
+        let mut top_ipns: Vec<u64> = Vec::new();
+        let mut subprj_ipns: Vec<u64> = Vec::new();
+
+        /* Add all ipns that are subprojects to array */
+        for ipn in self.keys() {
+            if !subprj_ipns.contains(&ipn) {
+                subprj_ipns.push(ipn);
+            }
+        }
+
+        for prj in self.values() {
+            /* Retrieve the latest version */
+            let latest = match prj.versions.last(){
+                Some(v) => v,
+                None => return top_ipns
+            };
+
+            /* If there are no subprojects, it can't be a  */
+            if !latest.subprjs.is_empty() {
+                
+                /* Check if project is a subproject of other projects */
+                if !subprj_ipns.contains(&prj.ipn) {
+                    top_ipns.push(prj.ipn);
+                }
+            }
+        }
+        return top_ipns;
+    }
+
+    pub fn get_toplevel_prjs( self: &Self ) -> Vec<prjs::Prj> {
+        let mut all: Vec<prjs::Prj> = Vec::new();
+        let top_ipns = Self::get_toplevel_ipns(self);
+
+        for ipn in top_ipns {
+            all.push(self.get_value(&ipn).unwrap().clone());
+        }
+
+        return all;
+    }
+
+    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &prjs::PrjVersion) -> bool {
+        /* Check if project exists in server first */
+        if *key != 0 && !api::prj::check_exists(config, *key) {
+            /* Project doesn't exist on the remote; need to create entire new project */
+            return false;
+        }
+
+        /* Check if found locally */
+        if ! self.exists(key) {
+            /* Was not found locally, updating from remote */
+            if !self.get_remote(config, key) {
+                /* Somehow was not able to get from the remote */
+                return false;
+            }
+        }
+
+        /* Add new project version to remote */
+        let updated_prj = match api::prj::new_version(config, &value, *key) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        /* Retrieved updated project, edit local cache */
+        return self.edit(key, &updated_prj)
+
+    }
+
+    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &str) -> bool {
+        /* Check if project exists in server first */
+        if *key != 0 && !api::prj::check_exists(config, *key) {
+            /* Project doesn't exist on the remote; need to create entire new project */
+            return false;
+        }
+
+        /* Check if found locally */
+        if ! self.exists(key) {
+            /* Was not found locally, updating from remote */
+            if !self.get_remote(config, key) {
+                /* Somehow was not able to get from the remote */
+                return false;
+            }
+        }
+
+        /* Remove project version from remote */
+        let updated_prj = match api::prj::rm_version(config, *key, value) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        /* Retrieved updated project, edit local cache */
+        return self.edit(key, &updated_prj)
+
+    }
+
+}
