@@ -14,7 +14,7 @@ use super::{NestedCache, RemoteConnection, RemoteInner};
 
 #[no_mangle]
 pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usize, maxboms: usize, maxinv: usize, maxptypes: usize ) -> *mut *mut data::DataCache {
-    let unwrapped_config = match api::config::convert_config(config) {
+    let unwrapped_config = match api::config::convert_config(config.clone()) {
         Some(c) => c,
         None => return ptr::null_mut()
     };
@@ -1114,7 +1114,6 @@ mod tests{
 
 
         let mock = parts::mock_part();
-        let mock_ipn = mock.ipn;
 
         /* Convert mock part to ptr */
         let mock_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(mock.clone()))));

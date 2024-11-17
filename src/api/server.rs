@@ -2,10 +2,10 @@ use reqwest;
 use crate::api::config;
 
 pub fn health_check(config: &config::Config) -> Result<bool, String > {
-    let uri = config.get_uri("health_check");
+    let uri = config.get_uri("server/health_check");
     let client = reqwest::blocking::Client::new();
 
-    match client.post(uri).send() {
+    match client.get(uri).send() {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
