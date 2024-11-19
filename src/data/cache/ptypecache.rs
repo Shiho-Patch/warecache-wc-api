@@ -129,22 +129,25 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
 
     fn add_remote_inner(self: &mut Self, config: &api::config::Config, upper: &String, key: &u64, value: &parts::Part ) -> Option<u64> {
 
-        let new_part = match api::part::new(config, value) {
-            Ok(v) => v,
-            Err(_) => return None
-        };
+        // let new_part = match api::part::new(config, value) {
+        //     Ok(v) => v,
+        //     Err(_) => return None
+        // };
 
         match self.get_mut_value(upper) {
             Some(v) => v.add_remote(config, key, value),
             None => {
                 /* Create new part type cache and add it to the local cache */
                 let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                new_cache.add_remote(config, key, &new_part);
+                let ipn = match new_cache.add_remote(config, key, value) {
+                    Some(v) => v,
+                    None => return None
+                };
                 if !self.add(upper, &new_cache) {
                     return None;
                 }
                 else {
-                    return Some(new_part.ipn)
+                    return Some(ipn)
                 }
             }
         }

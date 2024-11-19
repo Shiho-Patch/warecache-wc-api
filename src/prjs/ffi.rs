@@ -127,7 +127,7 @@ pub extern "C" fn prj_get_name( ptr: *mut *mut prjs::Prj, name: *mut *mut c_char
 
     let len = prj_ref.name.len();
     unsafe {
-        *name = std::ffi::CString::new(prj_ref.name.clone()).unwrap().into_raw();
+        *name = ffi_string::string_to_cchar(prj_ref.name.clone());
     }
     return len;
 }
@@ -147,7 +147,7 @@ pub extern "C" fn prj_get_pn( ptr: *mut *mut prjs::Prj, pn: *mut *mut c_char ) -
 
     let len = prj_ref.pn.len();
     unsafe {
-        *pn = std::ffi::CString::new(prj_ref.pn.clone()).unwrap().into_raw();
+        *pn = ffi_string::string_to_cchar(prj_ref.pn.clone());
     }
     return len;
 
@@ -256,7 +256,7 @@ pub extern "C" fn prj_get_latest_version_name( ptr: *mut *mut prjs::Prj, version
     };
     let len = vername.len();
     unsafe {
-        *version = std::ffi::CString::new(vername).unwrap().into_raw();
+        *version = ffi_string::string_to_cchar(vername);
     }
     return len;
 
@@ -281,10 +281,10 @@ pub extern "C" fn prj_get_version_len( ptr: *mut *mut prjs::Prj) -> usize {
 }
 
 #[no_mangle]
-pub extern "C" fn prj_get_version_names( ptr: *mut *mut prjs::Prj, len: *mut usize  ) -> *mut *mut c_char {
+pub extern "C" fn prj_get_version_names( ptr: *mut *mut prjs::Prj, names: *mut *mut *mut c_char ) -> usize{
     unsafe {
-        if ptr.is_null() || (*ptr).is_null() || len.is_null() {
-            return ptr::null_mut();
+        if ptr.is_null() || (*ptr).is_null() || names.is_null() {
+            return 0;
         }
     }
 
@@ -298,10 +298,10 @@ pub extern "C" fn prj_get_version_names( ptr: *mut *mut prjs::Prj, len: *mut usi
     let retval = ffi_string::string_vec_to_cchar_ptr(versions);
 
     unsafe {
-        *len = retval.1;
+        *names = retval.0;
     }
 
-    return retval.0;
+    return retval.1;
 
 }
 
@@ -330,7 +330,7 @@ pub extern "C" fn prj_get_version_subprjs_len( ptr: *mut *mut prjs::Prj, version
 }
 
 #[no_mangle]
-pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, version: *const c_char, mut ipns: *mut *mut u64 ) -> usize {
+pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, version: *const c_char, ipns: *mut *mut u64 ) -> usize {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() || version.is_null() || ipns.is_null() {
             return 0;
@@ -344,17 +344,19 @@ pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, versio
     
     let version_string = ffi_string::const_cchar_to_string(version);
 
-    let mut ipns_vec = match prj_ref.get_all_subprj_ipns(&version_string) {
+    let ipns_vec = match prj_ref.get_all_subprj_ipns(&version_string) {
         Some(v) => v,
         None => {
             return 0;
         }
     };
 
-    ipns_vec.shrink_to_fit();
-    let len = ipns_vec.len();
-    ipns = Box::into_raw(Box::new(ipns_vec.as_mut_ptr()));
-    return len;
+    let retval = ffi_string::vec_to_ptr(ipns_vec);
+    unsafe {
+        *ipns = retval.0;
+    }
+
+    return retval.1;
 
 }
 
@@ -624,12 +626,11 @@ pub extern "C" fn prj_get_version_boms_len( ptr: *mut *mut prjs::Prj, version: *
 }
 
 #[no_mangle]
-pub extern "C" fn prj_get_version_boms( ptr: *mut *mut prjs::Prj, version: *const c_char) -> *mut *mut u64 {
+pub extern "C" fn prj_get_version_boms( ptr: *mut *mut prjs::Prj, version: *const c_char, boms: *mut *mut u64) -> usize  {
     unsafe {
-        if ptr.is_null() || (*ptr).is_null() || version.is_null() { // || len.is_null() {
-            return ptr::null_mut();
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() || boms.is_null() {
+            return 0;
         }
-
     }
 
     let prj_ref: &mut prjs::Prj;
@@ -639,20 +640,19 @@ pub extern "C" fn prj_get_version_boms( ptr: *mut *mut prjs::Prj, version: *cons
     
     let version_string = ffi_string::const_cchar_to_string(version);
 
-    let mut ipns = match prj_ref.get_all_bom_ipns(&version_string) {
+    let ipns = match prj_ref.get_all_bom_ipns(&version_string) {
         Some(v) => v,
         None => {
-            //unsafe { *len = 0 };
-            return ptr::null_mut();
+            return 0;
         }
     };
 
-    ipns.shrink_to_fit();
+    let retval = ffi_string::vec_to_ptr(ipns);
 
-    // unsafe {
-    //     *len = ipns.len()
-    // }
+    unsafe {
+        *boms = retval.0;
+    }
 
-    return Box::into_raw(Box::new(ipns.as_mut_ptr()));
+    return retval.1;
 
 }

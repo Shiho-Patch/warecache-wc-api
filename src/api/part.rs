@@ -118,9 +118,9 @@ pub fn get_all( config: &config::Config, ptype: &str ) -> Result<Vec<parts::Part
                     /* Able to get the new IPN; add to part and return */
                     match response.json::<Vec<parts::Part>>() {
                         Ok(v) => {
-                            if v[0].ptype != ptype {
-                                return Err(format!("Incorrect part type received! Received ptype: {}, expected: {}", v[0].ptype, ptype));
-                            }
+                            // if v[0].ptype != ptype {
+                            //     return Err(format!("Incorrect part type received! Received ptype: {}, expected: {}", v[0].ptype, ptype));
+                            // }
                             return Ok(v);
                         }
                         Err(e) => {

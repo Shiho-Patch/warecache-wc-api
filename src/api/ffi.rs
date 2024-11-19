@@ -21,12 +21,14 @@ pub extern "C" fn api_check_server( config_ptr: *const config::ConfigFfi) -> boo
 
 #[cfg(test)]
 mod tests{
+    use server::health_check;
+
     use super::*;
 
     #[test]
     fn api_health_check() {
         let config = config::mock_config();
-        
+        assert!( health_check(&config.into()).unwrap() );
     }
 
 }

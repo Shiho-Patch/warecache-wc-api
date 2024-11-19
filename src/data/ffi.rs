@@ -80,7 +80,7 @@ pub extern "C" fn cache_get_part_type_names( ptr: *mut *mut data::DataCache, pty
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *const c_char, mut ipns: *mut *mut u64 ) -> usize {
+pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipns: *mut *mut u64 ) -> usize {
     if ptr.is_null() || ptype.is_null() || ipns.is_null(){
         return 0;
     }
@@ -88,56 +88,65 @@ pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *c
     let metadata = get_cache_metadata( ptr ).unwrap();
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    let mut part_ipns = match  metadata.parts.get(&ptype_str) {
+    let part_ipns = match  metadata.parts.get(&ptype_str) {
         Some(v) => v.clone(),
         None => return 0
     };
-    part_ipns.shrink_to_fit();
-    ipns = Box::into_raw(Box::new(part_ipns.as_mut_ptr()));
-    return part_ipns.len();
+
+    let retval = ffi_string::vec_to_ptr::<u64>(part_ipns);
+
+    unsafe{
+        *ipns = retval.0;
+    }
+
+    return retval.1;
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::DataCache, mut ipns: *mut *mut u64 ) -> usize {
+pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::DataCache, ipns: *mut *mut u64 ) -> usize {
+    if ptr.is_null() || ipns.is_null(){
+        return 0;
+    }
+    
+    let metadata = get_cache_metadata( ptr ).unwrap();
+    let retval = ffi_string::vec_to_ptr::<u64>(metadata.boms);
+    unsafe{
+        *ipns = retval.0;
+    }
+
+    return retval.1;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::DataCache, ipns: *mut *mut u64 ) -> usize {
     if ptr.is_null() || ipns.is_null(){
         return 0;
     }
     
     let metadata = get_cache_metadata( ptr ).unwrap();
 
-    let mut bom_ipns = metadata.boms.clone();
-    bom_ipns.shrink_to_fit();
-    ipns = Box::into_raw(Box::new(bom_ipns.as_mut_ptr()));
-    return bom_ipns.len();
+    let retval = ffi_string::vec_to_ptr::<u64>(metadata.prjs);
+    unsafe{
+        *ipns = retval.0;
+    }
+
+    return retval.1;
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::DataCache, mut ipns: *mut *mut u64 ) -> usize {
-    if ptr.is_null() || ipns.is_null(){
+pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::DataCache, names: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || names.is_null(){
         return 0;
     }
     
     let metadata = get_cache_metadata( ptr ).unwrap();
-
-    let mut prj_ipns = metadata.prjs.clone();
-    prj_ipns.shrink_to_fit();
-    ipns = Box::into_raw(Box::new(prj_ipns.as_mut_ptr()));
-    return prj_ipns.len();
-}
-
-#[no_mangle]
-pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::DataCache, mut ptypes: *mut *mut c_char ) -> usize {
-    if ptr.is_null() || ptypes.is_null(){
-        return 0;
+    let inv_names = metadata.part_types.iter().map(|p| p.clone() ).collect();
+    let retval = ffi_string::string_vec_to_cchar_ptr(inv_names);
+    unsafe {
+        *names = retval.0;
     }
-    
-    let metadata = get_cache_metadata( ptr ).unwrap();
 
-    let mut inv_names:Vec<*mut c_char> = metadata.invs.iter().map(|p| std::ffi::CString::new(p.clone()).unwrap().into_raw() ).collect();
-    inv_names.shrink_to_fit();
-    
-    ptypes = inv_names.as_mut_ptr();
-    return inv_names.len();
+    return retval.1;
 }
 
 
@@ -399,9 +408,9 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, mut prjs: *mut *mut *mut prjs::Prj, len: *mut usize ) -> bool {
+pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, prjs: *mut *mut *mut prjs::Prj) -> usize {
     if ptr.is_null() || prjs.is_null() {
-        return false;
+        return 0;
     }
 
     let cache_ref: &mut data::DataCache;
@@ -409,36 +418,34 @@ pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, mu
         cache_ref = &mut **ptr;
     }
 
-    let mut tmp_vec: Vec<prjs::Prj> = cache_ref.prj.get_toplevel_prjs();
-    tmp_vec.shrink_to_fit();
-    unsafe {
-        *len = tmp_vec.len();
+    let tmp_vec: Vec<prjs::Prj> = cache_ref.prj.get_toplevel_prjs();
+    let retval = ffi_string::vec_to_dptr::<prjs::Prj>(tmp_vec);
+
+    unsafe{
+        *prjs = retval.0;
     }
-    /* Save the vector to an outside pointer */
-    prjs = Box::into_raw(Box::new(Box::into_raw(Box::new(tmp_vec.as_mut_ptr()))));
     
-    return true;
+    return retval.1;
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_all_toplevel_prj_ipns( ptr: *mut *mut data::DataCache, mut prjs: *mut *mut u64, len: *mut usize ) -> bool {
+pub extern "C" fn cache_get_all_toplevel_prj_ipns( ptr: *mut *mut data::DataCache, prjs: *mut *mut u64) -> usize {
     if ptr.is_null() || prjs.is_null() {
-        return false;
+        return 0;
     }
 
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
     }
+    let tmp_vec: Vec<u64> = cache_ref.prj.get_toplevel_ipns();
+    let retval = ffi_string::vec_to_ptr(tmp_vec);
 
-    let mut tmp_vec: Vec<u64> = cache_ref.prj.get_toplevel_ipns();
-    tmp_vec.shrink_to_fit();
-    unsafe {
-        *len = tmp_vec.len();
-    }
     /* Save the vector to an outside pointer */
-    prjs = Box::into_raw(Box::new(tmp_vec.as_mut_ptr()));    
-    return true;
+    unsafe{
+        *prjs = retval.0;
+    }
+    return retval.1;
 }
 
 #[no_mangle]
@@ -1082,6 +1089,8 @@ pub extern "C" fn cache_is_selected_inv_container( ptr: *mut *mut data::DataCach
 
 #[cfg(test)]
 mod tests{
+    use boms::mock_bom;
+    use invs::mock_inv;
     use super::*;
 
     fn setup_cache() -> data::DataCache {
@@ -1093,6 +1102,19 @@ mod tests{
         return data::DataCache::new(mock_config, maxprjs, maxboms, maxinvs, maxptypes);
     }
 
+    fn setup_full_cache() -> data::DataCache {
+        let mut cache = setup_cache();
+        let part = parts::mock_part();
+        let bom = mock_bom();
+        let prj = prjs::mock_prj();
+        let inv = mock_inv();
+        cache.part_type.add_inner(&String::from("opamp"), &part.ipn, &part);
+        cache.bom.add(&bom.ipn, &bom);
+        cache.prj.add(&prj.ipn, &prj);
+        cache.inv.add(&inv.name, &inv);
+        return cache;
+    }
+
     #[test]
     fn part_type_tests(){
         let maxparts = 10;
@@ -1101,7 +1123,7 @@ mod tests{
         let mut dc = setup_cache();
 
         /* Add new part type and check it is present */
-        let ptype_test_name = String::from("Opamps");
+        let ptype_test_name = String::from("opamp");
         dc.part_type.new_ptype(&ptype_test_name, Some(maxparts));
 
         /* Check that the part type exists, should not be any parts there */
@@ -1157,18 +1179,18 @@ mod tests{
     //     assert!(dc.prj.is_empty());
 
     //     /* Add project */
-    //     dc.add_prj(mock.clone());
+    //     dc.prj.add( &mock.ipn, &mock.clone());
         
     //     /* Check that project was added */
     //     assert!(!(dc.prj.is_empty()));
-    //     assert!(dc.prj.contains_key(&mock.ipn));
+    //     assert!(dc.prj.exists(&mock.ipn));
 
     //     /* Get project from cache and compare */
-    //     let dut = dc.get_prj(mock.ipn);
-    //     assert_eq!(dut, mock);
+    //     let dut = dc.prj.get_value(&mock.ipn).unwrap();
+    //     assert_eq!(dut, &mock);
 
     //     /* Remove project from cache */
-    //     dc.rm_prj(mock.ipn);
+    //     dc.prj.rm(&mock.ipn);
 
     //     /* Ensure that nothing remains */
     //     assert!(dc.prj.is_empty());
@@ -1185,18 +1207,18 @@ mod tests{
     //     assert!(dc.bom.is_empty());
 
     //     /* Add project */
-    //     dc.add_bom(mock.clone());
+    //     dc.bom.add( &mock.ipn, &mock.clone());
         
     //     /* Check that project was added */
     //     assert!(!(dc.bom.is_empty()));
-    //     assert!(dc.bom.contains_key(&mock.ipn));
+    //     assert!(dc.bom.exists(&mock.ipn));
 
     //     /* Get project from cache and compare */
-    //     let dut = dc.get_bom(mock.ipn);
-    //     assert_eq!(dut, mock);
+    //     let dut = dc.bom.get_value(&mock.ipn).unwrap();
+    //     assert_eq!(dut, &mock);
 
     //     /* Remove project from cache */
-    //     dc.rm_bom(mock.ipn);
+    //     dc.bom.rm(&mock.ipn);
 
     //     /* Ensure that nothing remains */
     //     assert!(dc.bom.is_empty());
@@ -1213,22 +1235,67 @@ mod tests{
     //     assert!(dc.inv.is_empty());
 
     //     /* Add project */
-    //     dc.add_inv(mock.clone());
+    //     dc.inv.add( &mock.name, &mock.clone());
         
     //     /* Check that project was added */
     //     assert!(!(dc.inv.is_empty()));
-    //     assert!(dc.inv.contains_key(&mock.name));
+    //     assert!(dc.inv.exists(&mock.name));
 
     //     /* Get project from cache and compare */
-    //     let dut = dc.get_inv(&mock.name);
-    //     assert_eq!(dut, mock);
+    //     let dut = dc.inv.get_value(&mock.name).unwrap();
+    //     assert_eq!(dut, &mock);
 
     //     /* Remove project from cache */
-    //     dc.rm_inv(&mock.name);
+    //     dc.inv.rm(&mock.name);
 
     //     /* Ensure that nothing remains */
     //     assert!(dc.inv.is_empty());
 
     // }
+
+    #[test]
+    fn metadata_ffi(){
+        let dc = setup_full_cache();
+
+        /* Convert cache into pointer to use for ffi */
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+
+        let metadata = get_cache_metadata(dc_ptr).unwrap();
+        
+        assert_eq!( metadata.part_types.len(), 1);
+        assert_eq!( metadata.parts.len(), 1);
+        assert_eq!( metadata.parts["opamp"].len(), 1);
+        assert_eq!( metadata.boms.len(), 1);
+        assert_eq!( metadata.prjs.len(), 1);
+
+    }
+
+    #[test]
+    fn metadata_parts_ffi(){
+        let dc = setup_full_cache();
+
+        /* Convert cache into pointer to use for ffi */
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+
+        let metadata = get_cache_metadata(dc_ptr).unwrap();
+        let ptype = "opamp";
+        assert_eq!( metadata.part_types.len(), 1);
+        assert_eq!( metadata.parts.len(), 1);
+        assert_eq!( metadata.parts[ptype].len(), 1);
+        assert_eq!( metadata.boms.len(), 1);
+        assert_eq!( metadata.prjs.len(), 1);
+        /* Test getting data from each field */
+        
+        let part_ipns: *mut *mut u64 = Box::into_raw(Box::new( Box::into_raw( Box::new( 64)) ));
+        let nipns = cache_get_part_ipns(dc_ptr, ffi_string::string_to_cchar(ptype.to_string()), part_ipns);
+
+        assert_eq!(nipns, 1);
+        assert!(!part_ipns.is_null());
+        unsafe {
+            assert!(! (*part_ipns).is_null() );
+            assert_eq!( 100, **part_ipns);
+        }
+
+    }
 
 }

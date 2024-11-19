@@ -368,6 +368,15 @@ impl Prj {
         }
     }
 
+    pub fn get_version_names( self: &Self ) -> Option<Vec<String>> {
+        let version_names: Vec<String> = self.versions.iter().map(|v| v.version.clone() ).collect();
+        if version_names.len() == 0 {
+            return None;
+        }
+        else {
+            return Some(version_names);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
