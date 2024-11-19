@@ -14,7 +14,7 @@ use super::{NestedCache, RemoteConnection, RemoteInner};
 
 #[no_mangle]
 pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usize, maxboms: usize, maxinv: usize, maxptypes: usize ) -> *mut *mut data::DataCache {
-    let unwrapped_config = match api::config::convert_config(config.clone()) {
+    let unwrapped_config = match api::config::convert_config(config) {
         Some(c) => c,
         None => return ptr::null_mut()
     };
@@ -41,8 +41,7 @@ pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
         return false;
     }
     unsafe {
-        let data = Box::from_raw(ptr);
-        let _ = Box::from_raw(*data);
+        let _ = Box::from_raw(ptr);
     }
     return true;
 }

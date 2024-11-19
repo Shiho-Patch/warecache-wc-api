@@ -9,7 +9,7 @@ pub fn health_check(config: &config::Config) -> Result<bool, String > {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    match response.text() {
+                    match response.json::<String>() {
                         Ok(v) => {
                             return Ok(v == "Health check good");
                         }
@@ -32,4 +32,20 @@ pub fn health_check(config: &config::Config) -> Result<bool, String > {
             return Err(retval);
         }
     }
+}
+
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    #[test]
+    fn api_health_check() {
+        let config = config::mock_config();
+        let retval = health_check(&config);
+
+        assert!(retval.is_ok());
+        assert!(retval.unwrap());
+    }
+
 }
