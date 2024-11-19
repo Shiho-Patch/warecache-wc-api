@@ -2,6 +2,7 @@
 
 use std::{ffi::c_char, ptr};
 
+use crate::api::config;
 use crate::parts;
 use crate::boms;
 use crate::prjs;
@@ -44,6 +45,24 @@ pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
         let _ = Box::from_raw(ptr);
     }
     return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_config( ptr: *mut *mut data::DataCache) -> *mut config::ConfigFfi {
+    if ptr.is_null(){
+        return ptr::null_mut();
+    }
+
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let config: config::ConfigFfi = cache_ref.config.clone().into();
+    let config_ptr = Box::into_raw(Box::new(config));
+    // std::mem::forget(config);
+    return config_ptr;
 }
 
 fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> Option<data::MetaData> {
