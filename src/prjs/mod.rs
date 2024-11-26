@@ -3,6 +3,7 @@
 
 pub mod ffi;
 
+use crate::data::search::FuzzySearch;
 use std::hash::Hash;
 use std::fmt::Display;
 use std:: time::SystemTime;
@@ -409,6 +410,35 @@ impl Into<NewPrj> for Prj {
         }
     }
 }
+
+struct SearchPrjVersion<'a>(&'a str);
+
+impl<'a> From<&'a str> for SearchPrjVersion<'a> {
+    fn from(value: &'a str) -> Self {
+        SearchPrjVersion {
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for SearchPrjVersion<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+/// Search for bom version inside bom
+impl FuzzySearch<SearchPrjVersion<'_>, PrjVersion> for Prj {
+    fn search( self: &Self, query: &SearchPrjVersion ) -> Vec<PrjVersion> {
+        self.versions.iter()
+            .filter(|x| x.version.contains(&query.0) )
+            .map(|x| x.clone())
+            .collect::<Vec<PrjVersion>>()
+    }
+}
+
+
+
 
 /// Create a mock project for testing
 pub fn mock_prj() -> Prj{

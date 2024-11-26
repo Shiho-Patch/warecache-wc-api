@@ -11,6 +11,7 @@ use crate::data;
 use crate::api;
 use crate::ffi_string;
 
+use super::FuzzySearch;
 use super::{NestedCache, RemoteConnection, RemoteInner};
 
 #[no_mangle]
@@ -1105,6 +1106,187 @@ pub extern "C" fn cache_is_selected_inv_container( ptr: *mut *mut data::DataCach
 
     return cache_ref.selections.is_container_selected(&name_str, loc_ipn, container_ipn);
 }
+
+
+/// Use Query string to search for part based off of MPN
+#[no_mangle]
+pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, ptype: *const c_char, query: *const c_char, parts: *mut *mut *mut parts::Part ) -> usize {
+    if ptr.is_null() || ptype.is_null() || query.is_null() || parts.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let query_str = ffi_string::const_cchar_to_string(query);
+
+    let part_vec = match cache_ref.part_type.get_value(&ptype_str) {
+        Some(v) => {
+            v.search(&query_str)
+        }
+        None => return 0
+    };
+
+    let retval = ffi_string::vec_to_dptr(part_vec);
+    unsafe {
+        *parts = retval.0;
+    }
+    return retval.1;
+}
+
+/// Use Query string to search for part type
+#[no_mangle]
+pub extern "C" fn cache_search_ptype( ptr: *mut *mut data::DataCache, query: *const c_char, ptypes: *mut *mut *mut c_char) -> usize {
+    if ptr.is_null() || query.is_null() || ptypes.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+
+    let ptype_vec = cache_ref.part_type
+                        .search(&query_str)
+                        .iter()
+                        .map(|x| x.ptype.clone() )
+                        .collect();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(ptype_vec);
+    unsafe {
+        *ptypes = retval.0;
+    }
+    return retval.1;
+}
+
+/// Use Query string to search for project by name
+#[no_mangle]
+pub extern "C" fn cache_search_project_name( ptr: *mut *mut data::DataCache, query: *const c_char, prjs: *mut *mut *mut c_char) -> usize {
+    if ptr.is_null() || query.is_null() || prjs.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+    let query_name: data::prjcache::PrjName = query_str.as_str().into();
+
+
+    let prj_vec = cache_ref.prj
+                        .search(&query_name)
+                        .iter()
+                        .map(|x| x.name.clone() )
+                        .collect();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(prj_vec);
+    unsafe {
+        *prjs = retval.0;
+    }
+    return retval.1;
+}
+
+/// Use Query string to search for project by part number (given part number, not ipn)
+#[no_mangle]
+pub extern "C" fn cache_search_project_pn( ptr: *mut *mut data::DataCache, query: *const c_char, prjs: *mut *mut *mut c_char) -> usize {
+    if ptr.is_null() || query.is_null() || prjs.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+    let query_pn: data::prjcache::PrjName = query_str.as_str().into();
+
+
+    let ptype_vec = cache_ref.prj
+                        .search(&query_pn)
+                        .iter()
+                        .map(|x| x.pn.clone() )
+                        .collect();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(ptype_vec);
+    unsafe {
+        *prjs = retval.0;
+    }
+    return retval.1;
+}
+
+/// Get project ipn from name
+#[no_mangle]
+pub extern "C" fn cache_get_prj_ipn_from_name( ptr: *mut *mut data::DataCache, query: *const c_char) -> u64 {
+    if ptr.is_null() || query.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+
+    match cache_ref.prj.iter().find(|x| x.value.name == query_str ) {
+        Some(v) => v.value.ipn,
+        None => 0
+    }
+}
+
+
+
+/// Use Query string to search for bom by name
+#[no_mangle]
+pub extern "C" fn cache_search_bom_name( ptr: *mut *mut data::DataCache, query: *const c_char, boms: *mut *mut *mut c_char) -> usize {
+    if ptr.is_null() || query.is_null() || boms.is_null() {
+        return 0;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+
+    let prj_vec = cache_ref.bom
+                        .search(&query_str)
+                        .iter()
+                        .map(|x| x.name.clone() )
+                        .collect();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(prj_vec);
+    unsafe {
+        *boms = retval.0;
+    }
+    return retval.1;
+}
+
+
+/// Update local cache from remote data
+#[no_mangle]
+pub extern "C" fn cache_update_local( ptr: *mut *mut data::DataCache ) {
+    if ptr.is_null() {
+        return;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.update_local();
+}
+
 
 #[cfg(test)]
 mod tests{

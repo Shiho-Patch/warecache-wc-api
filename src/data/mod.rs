@@ -7,6 +7,9 @@ use crate::api;
 pub mod cache;
 use cache::*;
 
+pub mod search;
+use search::*;
+
 use std::collections::HashMap;
 //use std::sync::{Arc, RwLock};
 //use foyer::{Cache, CacheBuilder};
@@ -248,6 +251,16 @@ impl DataCache {
         else {
             /* Server connection failed */
             return false;
+        }
+    }
+
+    pub fn update_local( self: &mut Self ){
+        for part_type in self.part_type.keys() {
+            let nparts = self.part_type.len_inner(&part_type);
+            for pre_ipn in [0..nparts].iter().enumerate() {
+                let ipn: u64 = (pre_ipn.0 as u64) + 1;
+                self.part_type.update_local_inner(&self.config, &part_type, &ipn);
+            }
         }
     }
 

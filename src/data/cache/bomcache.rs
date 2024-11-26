@@ -1,4 +1,5 @@
 use crate::boms;
+use crate::data::FuzzySearch;
 use super::cache::{self, RemoteConnection};
 use crate::api;
 
@@ -176,5 +177,15 @@ impl BomCache {
 
         return self.edit(key, &updated_bom);
 
+    }
+}
+
+/// Search for bom in the cache with 
+impl FuzzySearch<str, boms::Bom> for BomCache {
+    fn search( self: &Self, query: &str ) -> Vec<boms::Bom> {
+        self.values().iter()
+            .filter(|x| x.name.contains(query))
+            .map(|x| x.clone())
+            .collect::<Vec<boms::Bom>>()
     }
 }

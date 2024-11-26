@@ -1,4 +1,5 @@
 use crate::parts;
+use crate::data::FuzzySearch;
 use super::cache;
 use crate::api;
 
@@ -11,11 +12,12 @@ impl cache::IntoItem<u64> for parts::Part {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Ord, PartialOrd, Eq)]
 pub struct PartCache{
     data: cache::Cache<u64, parts::Part>,
-    ptype: String,
+    pub ptype: String,
 }
+
 
 impl PartCache {
     pub fn new(ptype: &str, init_size: Option<usize>) -> Self {
@@ -159,5 +161,14 @@ impl cache::RemoteConnection<u64, parts::Part> for PartCache {
             Err(_) => return false
         }
     }
+}
 
+
+impl FuzzySearch<str, parts::Part> for PartCache {
+    fn search( self: &Self, query: &str ) -> Vec<parts::Part> {
+        self.values().iter()
+            .filter(|x| x.mpn.contains(query) )
+            .map(|x| x.clone())
+            .collect::<Vec<parts::Part>>()
+    }
 }

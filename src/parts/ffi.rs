@@ -185,7 +185,7 @@ pub extern "C" fn part_get_mfg( ptr: *mut *mut parts::Part) -> *mut *mut c_char 
     unsafe{
         part_ref = &mut **ptr;
     }
-    return ffi_string::string_to_cchar_ptr(part_ref.mpn.clone());
+    return ffi_string::string_to_cchar_ptr(part_ref.mfg.clone());
 }
 
 /// Set mfg for part
@@ -296,7 +296,7 @@ pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, keys: *mut *mu
         part_ref = &mut **ptr;
     }
 
-    let key_strings = part_ref.get_all_info();
+    let key_strings = part_ref.get_all_info_keys();
 
     let retval = ffi_string::string_vec_to_cchar_ptr(key_strings);
     unsafe {

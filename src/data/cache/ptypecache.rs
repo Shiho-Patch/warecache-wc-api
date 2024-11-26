@@ -1,9 +1,12 @@
 #![allow(unused_variables)]
 
+use crate::data::FuzzySearch;
 use super::{cache, partcache, RemoteConnection};
 use cache::IntoItem;
 use crate::api;
 use crate::parts;
+
+
 
 impl cache::IntoItem<String> for partcache::PartCache {
     fn into_item(&self) -> cache::Item<String, Self> {
@@ -13,7 +16,6 @@ impl cache::IntoItem<String> for partcache::PartCache {
         }
     }
 }
-
 
 #[derive(Debug, Clone)]
 pub struct PartTypes(cache::Cache<String, partcache::PartCache>);
@@ -420,5 +422,31 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
             Some(v) => v.values(),
             None => Vec::new()
         }        
+    }
+
+    fn search_inner( self: &Self, upper: &String, query: &str ) -> Option<Vec<parts::Part>> {
+        match self.get_value(upper) {
+            Some(v) => {
+                Some(v.search(query))
+            },
+            None => None
+        }
+    }
+
+    fn search_all_inner( self: &Self, query: &str ) -> Vec<parts::Part> {
+        let mut parts: Vec<parts::Part> = Vec::new();
+        for ptype in self.values() {
+            parts.append( &mut ptype.search(query).clone() );
+        }
+        return parts;
+    }
+}
+
+impl FuzzySearch<str, partcache::PartCache> for PartTypes {
+    fn search( self: &Self, query: &str ) -> Vec<partcache::PartCache> {
+        self.iter()
+            .filter(|x| x.key.contains(query) )
+            .map(|x| x.value.clone())
+            .collect::<Vec<partcache::PartCache>>()
     }
 }

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+// use crate::data::search;
 use crate::api::config;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,7 +27,7 @@ pub trait IntoItem<K> {
     fn into_item(&self) -> Item<K, Self> where Self: Sized;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cache<K: PartialEq + Clone, V: Clone> {
     data: Vec<Item<K, V>>,
     selected: Option<K>,
@@ -323,6 +324,13 @@ pub trait NestedCache<UK, K, V> {
 
     /// Return a mutable iterator of all the items in the inner cache
     fn iter_mut_inner( self: &mut Self, upper: &UK) -> Option<std::slice::IterMut<'_, Item<K, V>>>;
+
+    /// Search inside specific inner
+    fn search_inner( self: &Self, upper: &UK, query: &str ) -> Option<Vec<V>>;
+
+    /// Search inside all inner cache
+    fn search_all_inner( self: &Self, query: &str ) -> Vec<V>;
+    
 }
 
 pub trait RemoteInner<UK, K, V> {

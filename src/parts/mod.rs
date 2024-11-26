@@ -3,6 +3,7 @@
 
 pub mod ffi;
 
+use crate::data::search::FuzzySearch;
 use serde::{Serialize, Deserialize};
 use std::collections::HashMap;
 use serde_with::serde_as;
@@ -10,7 +11,7 @@ use serde_json;
 use rust_decimal::prelude::*;
 
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
 #[serde(rename_all = "camelCase")]
  pub struct Info {
     #[serde(rename = "$key$")]
@@ -26,7 +27,9 @@ pub struct Price {
     pub q: u64                     /* Quantity to reach price break */
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl Eq for Price {}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Dist {
     //pub name: String,                   /* Name of Distributor*/
@@ -80,7 +83,7 @@ impl Dist {
 
  }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Inv {
     pub id: u64,
@@ -88,7 +91,7 @@ pub struct Inv {
 //    pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
 #[repr(u64)]
 #[serde(rename_all = "camelCase")]
 pub enum PartStatus {
@@ -158,7 +161,7 @@ impl NewPart {
 
 
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Eq)]
 #[serde(rename_all = "camelCase")]
 #[serde_as]
 
@@ -186,6 +189,19 @@ pub struct Part {
     //#[serde_as(as = "serde_with::VecSkipError<Inv>")]
     pub inv: Vec<Inv>           /* Inventory Locations */
 }
+
+impl PartialOrd for Part {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.ipn.partial_cmp(&other.ipn)
+    }
+}
+
+impl Ord for Part {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.ipn.cmp(&other.ipn)
+    }
+}
+
 
 impl From<NewPart> for Part {
     fn from(p: NewPart) -> Self {
@@ -217,6 +233,57 @@ impl Into<NewPart> for Part {
     }
 }
 
+struct SearchPartInfoKey<'a>(&'a str);
+
+impl<'a> From<&'a str> for SearchPartInfoKey<'a> {
+    fn from(value: &'a str) -> Self {
+        SearchPartInfoKey {
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for SearchPartInfoKey<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+/// Search for specific part info field in part
+impl FuzzySearch<SearchPartInfoKey<'_>, Info> for Part {
+    fn search( self: &Self, query: &SearchPartInfoKey<'_> ) -> Vec<Info> {
+        self.get_all_info().iter()
+            .filter(|x| x.key.contains(&query.0))
+            .map(|x| x.clone())
+            .collect()
+    }
+}
+
+struct SearchPartInfoValue<'a>(&'a str);
+
+impl<'a> From<&'a str> for SearchPartInfoValue<'a> {
+    fn from(value: &'a str) -> Self {
+        SearchPartInfoValue {
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for SearchPartInfoValue<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+/// Search for specific part info value in part
+impl FuzzySearch<SearchPartInfoValue<'_>, Info> for Part {
+    fn search( self: &Self, query: &SearchPartInfoValue<'_> ) -> Vec<Info> {
+        self.get_all_info().iter()
+            .filter(|x| x.val.contains(&query.0))
+            .map(|x| x.clone())
+            .collect()
+    }
+}
 
 
 impl Part{
@@ -264,7 +331,19 @@ impl Part{
         self.info.remove( k );
     }
 
-    pub fn get_all_info( self: &mut Self ) -> Vec<String>{
+    pub fn get_all_info( self: &Self ) -> Vec<Info>{
+        let mut all: Vec<Info> = Vec::new();
+        for info in self.info.iter() {
+            let i = Info {
+                key:  info.0.clone(),
+                val: info.1.clone()
+            };
+            all.push( i );
+        }
+        return all;
+    }
+
+    pub fn get_all_info_keys( self: &mut Self ) -> Vec<String>{
         let mut all: Vec<String> = Vec::new();
         for info in self.info.keys() {
             all.push( info.clone() );
@@ -304,6 +383,43 @@ impl Part{
         self.add_dist(name, dist);
     }
 
+    pub fn get_best_pb_distname( self: &Self, q: u64) -> Option<String> {
+        if self.dist.len() > 0 {
+            let mut pb_vec = Vec::new();
+            for dist in self.dist.iter() {
+                pb_vec.push(  ((dist.0),  {
+                    Decimal::from_f64(dist.1.calc_price_break(q))
+                }) )
+            }
+            match pb_vec.iter().min_by_key( |x| x.1 ){
+                Some(v) => Some(v.0.clone()),
+                None => None
+            }
+        }
+        else {
+            None
+        }
+    }
+
+    pub fn get_best_pb( self: &Self, q: u64) -> Option<f64> {
+        if self.dist.len() > 0 {
+            let mut pb_vec = Vec::new();
+            for dist in self.dist.iter() {
+                pb_vec.push(  ((dist.0),  {
+                    Decimal::from_f64(dist.1.calc_price_break(q))
+                }) )
+            }
+            match pb_vec.iter().min_by_key( |x| x.1 ){
+                Some(v) => {
+                    Some(Decimal::to_f64(&v.1.unwrap()).unwrap())
+                },
+                None => None
+            }
+        }
+        else {
+            None
+        }
+    }
 }
 
 /// Only used for creating a mock part to use for testing

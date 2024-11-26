@@ -2,8 +2,8 @@
 #![allow(unused_braces)]
 
 pub mod ffi;
-
-use std:: time::SystemTime;
+use crate::data::search::FuzzySearch;
+use std::time::SystemTime;
 use serde::{Serialize, Deserialize};
 use serde_json;
 
@@ -203,5 +203,31 @@ impl Into<NewBom> for Bom {
             name: self.name,
             versions: self.versions
         }
+    }
+}
+
+struct SearchBomVersion<'a>(&'a str);
+
+impl<'a> From<&'a str> for SearchBomVersion<'a> {
+    fn from(value: &'a str) -> Self {
+        SearchBomVersion {
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for SearchBomVersion<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+/// Search for bom version inside bom
+impl FuzzySearch<SearchBomVersion<'_>, BomVersion> for Bom {
+    fn search( self: &Self, query: &SearchBomVersion ) -> Vec<BomVersion> {
+        self.versions.iter()
+            .filter(|x| x.version.contains(&query.0) )
+            .map(|x| x.clone())
+            .collect::<Vec<BomVersion>>()
     }
 }

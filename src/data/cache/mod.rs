@@ -15,5 +15,5 @@ pub use cache::{
     Cache, 
     RemoteConnection,
     NestedCache,
-    RemoteInner
+    RemoteInner,
 };

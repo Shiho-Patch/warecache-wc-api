@@ -1,4 +1,5 @@
 use crate::prjs;
+use crate::data::FuzzySearch;
 use super::cache::{self, RemoteConnection};
 use crate::api;
 
@@ -230,3 +231,84 @@ impl PrjCache {
     }
 
 }
+
+
+/// Search field structs 
+/// 
+
+pub struct PrjName<'a>(&'a str);
+
+impl<'a> From<&'a str> for PrjName<'a> {
+    fn from(value: &'a str) -> Self {
+        PrjName{
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for PrjName<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+
+pub struct PrjPn<'a>(&'a str);
+impl<'a> From<&'a str> for PrjPn<'a> {
+    fn from(value: &'a str) -> Self {
+        PrjPn{
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for PrjPn<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+// pub struct PrjVersion<'a>(&'a str);
+// impl<'a> From<&'a str> for PrjVersion<'a> {
+//     fn from(value: &'a str) -> Self {
+//         PrjVersion{
+//             0: &value
+//         }
+//     }
+// }
+
+// impl<'a> Into<&'a str> for PrjVersion<'a> {
+//     fn into(self) -> &'a str {
+//         self.0
+//     }
+// }
+
+/// Search for project name
+impl FuzzySearch<PrjName<'_>, prjs::Prj> for PrjCache {
+    fn search( self: &Self, query: &PrjName ) -> Vec<prjs::Prj> {
+        self.values().iter()
+            .filter(|x| x.name.contains(&query.0))
+            .map(|x| x.clone())
+            .collect::<Vec<prjs::Prj>>()
+    }
+}
+
+/// Search for project part number
+impl FuzzySearch<PrjPn<'_>, prjs::Prj> for PrjCache {
+    fn search( self: &Self, query: &PrjPn ) -> Vec<prjs::Prj> {
+        self.values().iter()
+            .filter(|x| x.pn.contains(&query.0))
+            .map(|x| x.clone())
+            .collect::<Vec<prjs::Prj>>()
+    }
+}
+
+// /// Search for project version
+// impl FuzzySearch<PrjVersion<'_>, prjs::Prj> for PrjCache {
+//     fn search( self: &Self, query: &PrjVersion ) -> Vec<prjs::Prj> {
+//         self.values().iter()
+//             .filter(|x| x.name.contains(&query.0))
+//             .map(|x| x.clone())
+//             .collect::<Vec<prjs::Prj>>()
+//     }
+// }
