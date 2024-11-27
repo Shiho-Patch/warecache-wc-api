@@ -2,8 +2,8 @@
 #![allow(unused_braces)]
 
 pub mod ffi;
-
-use std:: time::SystemTime;
+use crate::data::search::FuzzySearch;
+use std::time::SystemTime;
 use serde::{Serialize, Deserialize};
 use serde_json;
 
@@ -152,8 +152,18 @@ impl Bom {
         self.versions.retain( |x| x.version != ver );   
     }
 
-    pub fn get_ver( self: &mut Self, ver: &str) -> BomVersion {
-        return self.versions.iter().find( |v| v.version == ver).unwrap().clone();
+    pub fn get_ver( self: &mut Self, ver: &str) -> Option<&mut BomVersion> {
+        self.versions.iter_mut().find( |v| v.version == ver)
+    }
+
+    pub fn get_version_names( self: &Self ) -> Option<Vec<String>> {
+        let version_names: Vec<String> = self.versions.iter().map(|v| v.version.clone() ).collect();
+        if version_names.len() == 0 {
+            return None;
+        }
+        else {
+            return Some(version_names);
+        }
     }
 
 }
@@ -184,5 +194,40 @@ impl From<NewBom> for Bom {
         else {
             Bom::new( 0, &b.name, None )
         }
+    }
+}
+
+impl Into<NewBom> for Bom {
+    fn into(self) -> NewBom {
+        NewBom {
+            name: self.name,
+            versions: self.versions
+        }
+    }
+}
+
+struct SearchBomVersion<'a>(&'a str);
+
+impl<'a> From<&'a str> for SearchBomVersion<'a> {
+    fn from(value: &'a str) -> Self {
+        SearchBomVersion {
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for SearchBomVersion<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+/// Search for bom version inside bom
+impl FuzzySearch<SearchBomVersion<'_>, BomVersion> for Bom {
+    fn search( self: &Self, query: &SearchBomVersion ) -> Vec<BomVersion> {
+        self.versions.iter()
+            .filter(|x| x.version.contains(&query.0) )
+            .map(|x| x.clone())
+            .collect::<Vec<BomVersion>>()
     }
 }

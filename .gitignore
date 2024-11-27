@@ -3,3 +3,5 @@
 /target
 *.h
 wc-api-test
+wc-api-test.exe
+build

@@ -128,25 +128,32 @@ bool test_json_parsing(void) {
 
 /* Create data cache */
 int main(void) {
+	ConfigFfi cfg = {
+		.https = false,
+		.base_url = "localhost",
+		.port = 8118,
+		.version = "v1"
+	};
 
     if (!test_json_parsing()){
         printf("Json Test parsing failed\n");
         return -1;
     }
 
-    DataCache **dc = new_cache(1, 1, 1, 1);
+    DataCache **dc = new_cache( &cfg, 1, 1, 1, 1);
     Part **reference_part = mock_part();
     char *ptype = "opamp";
 
     /* Add part to cache */
-    if ( !cache_add_part( dc, ptype, reference_part ) ){
+	uint64_t new_ipn = cache_add_part( dc, ptype, reference_part );
+    if ( !new_ipn ){
         printf("Was not able to add part to cache\n");
         return -1;
     }
 
     /* Get part from cache */
 
-    Part **dut = cache_get_part(dc, ptype, 0);
+    Part **dut = cache_get_part(dc, ptype, new_ipn);
     if( dut == NULL ){
         printf("Could not get part from cache\n");
         return -1;

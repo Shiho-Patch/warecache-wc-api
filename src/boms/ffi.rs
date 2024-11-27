@@ -101,7 +101,6 @@ pub extern "C" fn bom_new_version( ptr: *mut *mut boms::Bom, version: *const c_c
         if version.is_null() {
             return false;
         }
-
     }
 
     let bom_ref: &mut boms::Bom;
@@ -170,7 +169,10 @@ pub extern "C" fn bom_version_add_item(ptr: *mut *mut boms::Bom, version: *const
     };
 
     /* Find the specific version, and add the item to it */
-    bom_ref.get_ver(&ver_string).add_item(item);
+    match bom_ref.get_ver(&ver_string){
+        Some(v) => v.add_item(item),
+        None => return false
+    };
     
 
     return true;
@@ -208,7 +210,10 @@ pub extern "C" fn bom_version_edit_item(ptr: *mut *mut boms::Bom, version: *cons
     };
 
     /* Find the specific version, and add the item to it */
-    bom_ref.get_ver(&ver_string).edit_item(item);
+    match bom_ref.get_ver(&ver_string){
+        Some(v) => v.edit_item(item),
+        None => return false
+    };
     
 
     return true;
@@ -240,11 +245,92 @@ pub extern "C" fn bom_version_rm_item(ptr: *mut *mut boms::Bom, version: *const 
     }
 
     /* Find the specific version, and add the item to it */
-    bom_ref.get_ver(&ver_string).rm_item(ffi_string::const_cchar_to_string(ptype).as_str(), ipn);
-    
+    match bom_ref.get_ver(&ver_string) {
+        Some(v) => v.rm_item(ffi_string::const_cchar_to_string(ptype).as_str(), ipn),
+        None => return false
+    }
 
     return true;
 
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_version_names(ptr: *mut *mut boms::Bom, versions: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || versions.is_null() {
+        return 0;
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    let version_names = match bom_ref.get_version_names() {
+        Some(v) => v,
+        None => return 0
+    };
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(version_names);
+
+    unsafe {
+        *versions = retval.0;
+    }
+    return retval.1;
+
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_time_created( ptr: *mut *mut boms::Bom ) -> u64 {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    return bom_ref.time_created;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_time_mod( ptr: *mut *mut boms::Bom ) -> u64 {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    return bom_ref.time_mod;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_version_time_created( ptr: *mut *mut boms::Bom, version: *const c_char ) -> u64 {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() {
+            return 0;
+        }
+    }
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    let ver = match bom_ref.get_ver(&ver_string) {
+        Some(v) => v,
+        None => return 0
+    };
+
+    return ver.time_created;
 }
 
 #[cfg(test)]

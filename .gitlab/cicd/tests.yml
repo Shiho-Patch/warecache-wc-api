@@ -90,17 +90,17 @@ test:setup:
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
   script:
-#    - echo "WCD_GENERAL_DEBUG=true" > test.env
-#    - echo "WCD_API_ADDRESS='0.0.0.0'" >> test.env
-#    - echo "WCD_API_PORT=8118" >> test.env
-#    - echo "WCD_USERDB_ADDRESS='${POSTGRES_ADDR}'" >> test.env
-#    - echo "WCD_USERDB_PORT='${POSTGRES_PORT}'" >> test.env
-#    - echo "WCD_USERDB_DB='${POSTGRES_DB}'" >> test.env
-#    - echo "WCD_USERBD_USER='${POSTGRES_USER}'" >> test.env
-#    - echo "WCD_USERBD_PASS='${POSTGRES_PASSWORD}'" >> test.env
-#    - echo "WCD_LOG_OUTPUT='std'" >> test.env
-#    - echo "WCD_LOG_LEVEL='debug'" >> test.env
-#    - RUSTFLAGS='--cfg cicd' cargo test --no-run
+    - echo "WCD_GENERAL_DEBUG=true" > test.env
+    - echo "WCD_API_ADDRESS='0.0.0.0'" >> test.env
+    - echo "WCD_API_PORT=8118" >> test.env
+    - echo "WCD_USERDB_ADDRESS='${POSTGRES_ADDR}'" >> test.env
+    - echo "WCD_USERDB_PORT='${POSTGRES_PORT}'" >> test.env
+    - echo "WCD_USERDB_DB='${POSTGRES_DB}'" >> test.env
+    - echo "WCD_USERBD_USER='${POSTGRES_USER}'" >> test.env
+    - echo "WCD_USERBD_PASS='${POSTGRES_PASSWORD}'" >> test.env
+    - echo "WCD_LOG_OUTPUT='std'" >> test.env
+    - echo "WCD_LOG_LEVEL='debug'" >> test.env
+    - RUSTFLAGS='--cfg cicd' cargo test --no-run
     - cargo install junitify
   cache:
     policy: pull-push
@@ -111,17 +111,8 @@ test:setup:
       changes:
         - src/*.rs
         - src/**/*.rs
-#        - api/src/*.rs
-#        - api/src/Cargo.toml
-#        - db/src/*.rs
-#        - db/src/Cargo.toml
-#        - userdb/src/*.rs
-#        - userdb/src/Cargo.toml
-#        - email/src/*.rs
-#        - email/src/Cargo.toml
         - Cargo.lock
         - Cargo.toml
-#        - Dockerfile
         - .gitlab/cicd/tests.yml
   artifacts:
     reports:
@@ -134,10 +125,12 @@ test:setup:
   image: $RUST_NIGHTLY_IMAGE
   tags: 
     - docker
-#  services:
-#  #  - redis/redis-stack:7.2.0-v0
-#    - name: postgres:16-alpine
-#      alias: postgres
+  services:
+    - redis/redis-stack:7.2.0-v0
+    - name: postgres:16-alpine
+      alias: postgres
+    - name: gitlab.slant.tech:5050/engineering/products/warecache/software/server-rust/warecache:nightly
+      alias: warecached
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
     - apt-get update -yqq
@@ -151,14 +144,14 @@ test:setup:
 
   variables:
     FF_NETWORK_PER_BUILD: 1
-#    CI_DEBUG_SERVICES: "true"
-#    POSTGRES_DB: wc_test
-#    POSTGRES_ADDR: postgres
-#    POSTGRES_PORT: 5432
-#    POSTGRES_USER: warecached
-#    POSTGRES_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
-#    POSTGRES_HOST_AUTH_METHOD: trust
-#    BACKEND_POSTGRES_HOST: "postgres"
+    CI_DEBUG_SERVICES: "true"
+    POSTGRES_DB: wc_test
+    POSTGRES_ADDR: postgres
+    POSTGRES_PORT: 5432
+    POSTGRES_USER: warecached
+    POSTGRES_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
+    POSTGRES_HOST_AUTH_METHOD: trust
+    BACKEND_POSTGRES_HOST: "postgres"
 
 test:
   extends: .test_common

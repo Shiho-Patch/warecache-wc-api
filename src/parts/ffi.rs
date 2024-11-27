@@ -185,7 +185,7 @@ pub extern "C" fn part_get_mfg( ptr: *mut *mut parts::Part) -> *mut *mut c_char 
     unsafe{
         part_ref = &mut **ptr;
     }
-    return ffi_string::string_to_cchar_ptr(part_ref.mpn.clone());
+    return ffi_string::string_to_cchar_ptr(part_ref.mfg.clone());
 }
 
 /// Set mfg for part
@@ -296,7 +296,7 @@ pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, keys: *mut *mu
         part_ref = &mut **ptr;
     }
 
-    let key_strings = part_ref.get_all_info();
+    let key_strings = part_ref.get_all_info_keys();
 
     let retval = ffi_string::string_vec_to_cchar_ptr(key_strings);
     unsafe {
@@ -500,9 +500,9 @@ pub extern "C" fn part_get_dist_pb_len( ptr: *mut *mut parts::Part, dist_name: *
 
 /// Get array of distributor price break quantities
 #[no_mangle]
-pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_name: *const c_char) -> *mut *mut u64 {
-    if ptr.is_null() {
-        return ptr::null_mut();
+pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_name: *const c_char, q: *mut *mut u64) -> usize {
+    if ptr.is_null() || q.is_null() {
+        return 0;
     }
     
     let part_ref: &mut parts::Part;
@@ -512,11 +512,15 @@ pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_n
     let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
     let dist = match part_ref.dist.get(&dist_name_str) {
         Some(v) => v.clone(),
-        None => return ptr::null_mut()
+        None => return 0
     };
-    let mut pb_prices: Vec<u64> = dist.price.iter().map(|p| p.q ).collect();
-    pb_prices.shrink_to_fit();
-    return Box::into_raw(Box::new(pb_prices.as_mut_ptr()));
+    let pb_prices: Vec<u64> = dist.price.iter().map(|p| p.q ).collect();
+
+    let retval = ffi_string::vec_to_ptr::<u64>(pb_prices);
+    unsafe {
+        *q = retval.0;
+    }
+    return retval.1;
 
 }
 

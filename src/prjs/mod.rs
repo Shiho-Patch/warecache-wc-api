@@ -3,6 +3,7 @@
 
 pub mod ffi;
 
+use crate::data::search::FuzzySearch;
 use std::hash::Hash;
 use std::fmt::Display;
 use std:: time::SystemTime;
@@ -368,6 +369,15 @@ impl Prj {
         }
     }
 
+    pub fn get_version_names( self: &Self ) -> Option<Vec<String>> {
+        let version_names: Vec<String> = self.versions.iter().map(|v| v.version.clone() ).collect();
+        if version_names.len() == 0 {
+            return None;
+        }
+        else {
+            return Some(version_names);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -389,6 +399,46 @@ impl From<NewPrj> for Prj {
         }
     }
 }
+
+impl Into<NewPrj> for Prj {
+    fn into(self) -> NewPrj {
+        NewPrj {
+            name: self.name,
+            pn: self.pn,
+            time_created: self.time_created,
+            versions: self.versions
+        }
+    }
+}
+
+struct SearchPrjVersion<'a>(&'a str);
+
+impl<'a> From<&'a str> for SearchPrjVersion<'a> {
+    fn from(value: &'a str) -> Self {
+        SearchPrjVersion {
+            0: &value
+        }
+    }
+}
+
+impl<'a> Into<&'a str> for SearchPrjVersion<'a> {
+    fn into(self) -> &'a str {
+        self.0
+    }
+}
+
+/// Search for bom version inside bom
+impl FuzzySearch<SearchPrjVersion<'_>, PrjVersion> for Prj {
+    fn search( self: &Self, query: &SearchPrjVersion ) -> Vec<PrjVersion> {
+        self.versions.iter()
+            .filter(|x| x.version.contains(&query.0) )
+            .map(|x| x.clone())
+            .collect::<Vec<PrjVersion>>()
+    }
+}
+
+
+
 
 /// Create a mock project for testing
 pub fn mock_prj() -> Prj{

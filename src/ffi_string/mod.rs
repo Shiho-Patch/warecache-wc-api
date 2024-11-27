@@ -24,13 +24,13 @@ pub extern "C" fn free_string_vec( ptr: *mut *mut c_char, len: usize ) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn free_u64_vec( ptr: *mut *mut u64, len: usize ) -> bool {
+pub extern "C" fn free_u64_vec( ptr: *mut u64, len: usize ) -> bool {
     if ptr.is_null(){
         return false;
     }
     unsafe {
-        let data = Box::from_raw(ptr);
-        let _ = Vec::from_raw_parts(*data, len, len);
+        //let data = Box::from_raw(ptr);
+        let _ = Vec::from_raw_parts(ptr, len, len);
     }
     return true;
 }
@@ -83,6 +83,67 @@ pub fn string_vec_to_cchar_ptr( vector: Vec<String> ) -> (*mut *mut c_char, usiz
     let len = cstr_vec.len();
     std::mem::forget(cstr_vec);
     return (cstr_ptr, len);
+}
+
+/// Convert rust Vec<u64> to pointer array
+pub fn u64_vec_to_ptr( vector: Vec<u64> ) -> (*mut u64, usize) {
+    let mut copy = vector.clone();
+    copy.sort();
+
+    copy.shrink_to_fit();
+    let ptr = copy.as_mut_ptr();
+    let len = copy.len();
+    std::mem::forget(copy);
+    return (ptr, len);
+}
+
+/// Convert vector to pointer array
+pub fn vec_to_ptr<T>( vector: Vec<T> ) -> (*mut T, usize) where T: Clone + std::cmp::Ord {
+    let mut copy = vector.clone();
+    copy.sort();
+
+    copy.shrink_to_fit();
+    let ptr = copy.as_mut_ptr();
+    let len = copy.len();
+    std::mem::forget(copy);
+    return (ptr, len);
+
+
+    /* alternative option, if needed for writing directly instead of copying pointer */
+    // part_ipns.shrink_to_fit();
+    // let len = part_ipns.len();
+    // unsafe {
+    //     for (idx, ipn) in part_ipns.iter().enumerate() {
+    //         ptr::write((*ipns).add(idx), *ipn);
+    //     }
+    // }
+
+}
+
+/// Convert vector to double pointer array
+pub fn vec_to_dptr<T>( vector: Vec<T> ) -> (*mut *mut T, usize) where T: Clone + std::cmp::Ord {
+    let mut copy = vector.clone();
+    copy.sort();
+
+    let mut ptr_vec: Vec<*mut T> = copy.iter().map(|x| Box::into_raw(Box::new(x.clone()))).collect();
+
+
+    ptr_vec.shrink_to_fit();
+    let ptr = ptr_vec.as_mut_ptr();
+    let len = ptr_vec.len();
+    std::mem::forget(ptr_vec);
+    return (ptr, len);
+
+
+    /* alternative option, if needed for writing directly instead of copying pointer */
+    // part_ipns.shrink_to_fit();
+    // let len = part_ipns.len();
+    // unsafe {
+    //     for (idx, ipn) in part_ipns.iter().enumerate() {
+    //         ptr::write((*ipns).add(idx), *ipn);
+    //     }
+    // }
+
 }
 
 

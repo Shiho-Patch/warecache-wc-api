@@ -1,23 +1,23 @@
 /* Data store, cache, and access for system */
-use crate::parts;
-use crate::boms;
-use crate::prjs;
+
+pub mod ffi;
 use crate::invs;
+use crate::api;
+
+pub mod cache;
+use cache::*;
+
+pub mod search;
+use search::*;
 
 use std::collections::HashMap;
 //use std::sync::{Arc, RwLock};
 //use foyer::{Cache, CacheBuilder};
 //use tree_ds::prelude::*;
-pub mod ffi;
-pub mod cache;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 
 pub struct Selections{
-    /// Part type, with ipn
-    pub part: Option<(String, u64)>,
-    pub prj: Option<u64>,
-    pub bom: Option<u64>,
     /// Inventory with inv name, location, and container ipn
     pub inv: Option<(String, u64, u64)>,
 }
@@ -25,61 +25,11 @@ pub struct Selections{
 impl Selections {
     pub fn new() -> Self {
         Self {
-            part: None,
-            prj: None,
-            bom: None,
             inv: None,
         }
     }
-    pub fn unselect_all(self: &mut Self) {
-        self.part = None;
-        self.prj = None;
-        self.bom = None;
+    pub fn clear(self: &mut Self) {
         self.inv = None;
-    }
-
-    pub fn is_part_type_selected(self: &mut Self, ptype: &str) -> bool {
-        match &self.part {
-            Some(v) => {
-                return v.0 == ptype.to_string();
-            },
-            None => {
-                return false;
-            }
-        }
-    }
-
-    pub fn is_part_selected(self: &mut Self, ptype: &str, ipn: u64 ) -> bool {
-        match &self.part {
-            Some(v) => {
-                return (v.0 == ptype.to_string()) && (v.1 == ipn);
-            },
-            None => {
-                return false;
-            }
-        }
-    }
-
-    pub fn is_bom_selected(self: &mut Self, ipn: u64 ) -> bool {
-        match self.bom {
-            Some(v) => {
-                return v == ipn;
-            },
-            None => {
-                return false;
-            }
-        }
-    }
-
-    pub fn is_prj_selected(self: &mut Self, ipn: u64 ) -> bool {
-        match self.prj {
-            Some(v) => {
-                return v == ipn;
-            },
-            None => {
-                return false;
-            }
-        }
     }
 
     pub fn is_inv_selected(self: &mut Self, name: &str) -> bool {
@@ -132,17 +82,17 @@ pub struct MetaData {
 
 impl From<DataCache> for MetaData {
     fn from(cache: DataCache) -> Self {
-        let part_types = cache.get_all_part_types();
+        let part_types = cache.part_type.keys();
         let mut parts = HashMap::new();
         for ptype in &part_types {
-            parts.insert( ptype.clone(), cache.get_all_part_ipns(ptype.as_str()).unwrap() );
+            parts.insert( ptype.clone(), cache.part_type.get_value(ptype).unwrap().keys() );
         }
         Self {
             part_types: part_types,
-            boms: cache.get_all_bom_ipns(),
-            prjs: cache.get_all_prj_ipns(),
+            boms: cache.bom.keys(),
+            prjs: cache.prj.keys(),
             parts: parts,
-            invs: cache.get_all_inv_names(),
+            invs: cache.inv.keys(),
         }
     }
 }
@@ -180,351 +130,160 @@ impl From<DataCache> for MetaData {
 //     }
 // }
 
-#[derive(Debug, Clone)]
-pub struct PartType {
-    name: String,
-    parts: cache::Cache<u64, parts::Part>,
-}
 
-impl PartType {
-    pub fn new( name: &str ) -> Self {
-        Self {
-            name: name.to_string(),
-            parts: cache::Cache::new(None)
-        }
-    }
+// #[derive(Debug, Clone)]
+// pub struct PartType {
+//     name: String,
+//     parts: cache::Cache<u64, parts::Part>,
+// }
 
-    pub fn add_part( self: &mut Self, part: &parts::Part ) {
-        let _ =self.parts.add(part.ipn, part.clone());
-    }
+// impl PartType {
+//     pub fn new( name: &str ) -> Self {
+//         Self {
+//             name: name.to_string(),
+//             parts: cache::Cache::new(None)
+//         }
+//     }
 
-    pub fn rm_part( self: &mut Self, ipn: u64 ) {
-        let _ =self.parts.rm(ipn);
-    }
+//     pub fn add_part( self: &mut Self, part: &parts::Part ) {
+//         let _ =self.parts.add(&part.ipn, part);
+//     }
+//     pub fn add_part_vec( self: &mut Self, parts: &Vec<parts::Part> ) {
+//         /* Convert part vector into item vector for cache */
+//         let mut item_vec = Vec::new();
+//         for p in parts {
+//             item_vec.push( p.into_item() );
+//         }
 
-    pub fn get_part( self: &Self, ipn: u64) -> Option<parts::Part> {
-        match self.parts.get(ipn) {
-            Some(v) => Some(v.value.clone()),
-            None => None
-        }
-    }
+//         self.parts.add_vec_item(&item_vec);
 
-    pub fn edit_part( self: &mut Self, ipn: u64, p: &parts::Part) -> bool {
-        self.parts.edit(ipn, p.clone())
-    }
+//     }
 
-    pub fn get_all_ipns( self: &Self ) -> Vec<u64> {
-        self.parts.keys()
-    }
+//     pub fn rm_part( self: &mut Self, ipn: u64 ) {
+//         let _ =self.parts.rm(&ipn);
+//     }
 
-    pub fn is_empty( self: &Self) -> bool {
-        return self.parts.is_empty();
-    }
+//     pub fn get_part( self: &Self, ipn: u64) -> Option<parts::Part> {
+//         match self.parts.get(&ipn) {
+//             Some(v) => Some(v.value.clone()),
+//             None => None
+//         }
+//     }
 
-    pub fn len( self: &Self ) -> usize {
-        return self.parts.len();
-    }
+//     pub fn edit_part( self: &mut Self, ipn: u64, p: &parts::Part) -> bool {
+//         self.parts.edit(&ipn, p)
+//     }
 
-    pub fn contains_key( self: &Self, ipn: u64) -> bool {
-        return self.parts.check_exists(ipn);
-    }
-}
+//     pub fn get_all_ipns( self: &Self ) -> Vec<u64> {
+//         self.parts.keys()
+//     }
+
+//     pub fn is_empty( self: &Self) -> bool {
+//         return self.parts.is_empty();
+//     }
+
+//     pub fn len( self: &Self ) -> usize {
+//         return self.parts.len();
+//     }
+
+//     pub fn contains_key( self: &Self, ipn: u64) -> bool {
+//         return self.parts.exists(&ipn);
+//     }
+// }
 
 
 #[derive(Debug, Clone)]
 pub struct DataCache {
-    pub part_type: Vec<PartType>,
-    pub prj: HashMap<u64, prjs::Prj>,
-    pub bom: HashMap<u64, boms::Bom>,
-    pub inv: HashMap<String, invs::Inv>,
+    config: api::config::Config,
+    pub part_type: PartTypes,
+    pub prj: PrjCache,
+    pub bom: BomCache,
+    pub inv: InvCache,
     pub selections: Selections
 }
 
 impl DataCache {
-    /// Initialize Data Cache
-    pub fn new( maxprjs: usize, maxboms: usize, maxinvs: usize, maxptypes: usize  ) -> Self {
-        let mut prj_map: HashMap<u64, prjs::Prj> = HashMap::new();
-        let mut bom_map: HashMap<u64, boms::Bom> = HashMap::new();
-        let mut inv_map: HashMap<String, invs::Inv> = HashMap::new();
-        //let mut part_map: HashMap<String, HashMap<u64, parts::Part>> = HashMap::new();
-        let mut part_map = Vec::new();
-
-
-        /* Preallocate */
-        prj_map.reserve(maxprjs);
-        bom_map.reserve(maxboms);
-        inv_map.reserve(maxinvs);
-        part_map.reserve(maxptypes);
+    /// Create new Data Cache
+    pub fn new( config: api::config::Config, maxprjs: usize, maxboms: usize, maxinvs: usize, maxptypes: usize  ) -> Self {
+        let prj_map =  PrjCache::new(Some(maxprjs));
+        let bom_map = BomCache::new(Some(maxboms));
+        let inv_map= InvCache::new(Some(maxinvs));
+        let part_map = PartTypes::new(Some(maxptypes));
 
         Self{
+            config: config,
             part_type: part_map,
             prj: prj_map,
             bom: bom_map,
             inv: inv_map,
             selections: Selections::new(),
-            // part_type: HashMap::new(),
-            // prj: CacheBuilder::new(maxprjs).build(),
-            // bom: CacheBuilder::new(maxboms).build(),
-            // inv: CacheBuilder::new(maxinv).build(),
         }
     }
-    pub fn add_part_type( self: &mut Self, name: &str, maxparts: usize ) {
-        //let new_cache = PartCache::new(name, maxparts);
-        //self.part_type.insert( name.to_string(), new_cache);
-        let map: cache::Cache<u64, parts::Part> = cache::Cache::new(Some(maxparts));
-        let part_type = PartType{
-            name: name.to_string(),
-            parts: map
+
+    /// Clear the cache for parts, boms, projects, and inventory
+    pub fn clear( self: &mut Self) {
+        self.part_type.clear();
+        self.bom.clear();
+        self.prj.clear();
+        self.inv.clear();
+        self.selections.clear();
+    }
+
+    /// Initialize cache if the remote server is available
+    pub fn init( self: &mut Self ) -> bool {
+        let server_connected =  match api::server::health_check(&self.config) {
+            Ok(v) => v,
+            Err(_) => return false,
         };
-        self.part_type.push(part_type);
-    }
+        if server_connected {
+            /* Can get data from server; overwrite all current data */
+            
+            /* Ensure all existing data is cleared */
+            self.clear();
 
-    pub fn rm_part_type( self: &mut Self, name: &str ) {
-        self.part_type.retain( |x| x.name != name );        
-    }
+            self.part_type.init_remote(&self.config);
+            self.bom.init_remote(&self.config);
+            self.prj.init_remote(&self.config);
+            //self.inv.init_remote(&self.config);
 
-    pub fn part_type_exists( self: &mut Self, name: &str) -> bool {
-        match self.part_type.iter().find(|x| x.name == name) {
-            Some(_) => true,
-            None => false
+            return true;
+        }
+        else {
+            /* Server connection failed */
+            return false;
         }
     }
 
-    pub fn get_part_type( self: &Self, name: &str ) -> Option<PartType> { 
-        match self.part_type.iter().find(|x| x.name == name) {
-            Some(v) => Some(v.clone()),
-            None => None
-        }
-    }
-
-    pub fn get_part_type_mut( self: &mut Self, name: &str ) -> Option<&mut PartType> { 
-        self.part_type.iter_mut().find(|x| x.name == name)
-    }
-
-    pub fn get_all_part_types( self: &Self ) -> Vec<String> {
-        self.part_type.iter().map(|x| x.name.to_string() ).collect()
-    }
-
-    pub fn get_part_type_selection( self: &Self) -> Option<String> {
-        match &self.selections.part {
-            Some(v) => return Some(v.0.clone()),
-            None => None
-        }
-    }
-
-    pub fn get_part_selection( self: &Self) -> Option<parts::Part> {
-        match &self.selections.part {
-            Some(v) => {
-                self.get_part(&v.0, v.1)
-            },
-            None => None
-        }
-    }
-
-
-    pub fn add_prj( self: &mut Self, prj: prjs::Prj ) {
-        self.prj.insert(prj.ipn, prj);
-    }
-
-    /// Get project from the cache 
-    pub fn get_prj( self: &Self, ipn: u64 ) -> prjs::Prj {
-        // self.prj.get(&ipn).unwrap().value().clone()
-        self.prj.get(&ipn).unwrap().clone()
-    }
-
-    pub fn get_all_prj( self: &Self ) -> Vec<prjs::Prj> {
-        let mut all: Vec<prjs::Prj> = Vec::new();
-        for prj in self.prj.iter() {
-            all.push(prj.1.clone());
-        }
-        return all;
-    }
-
-    pub fn get_all_prj_ipns( self: &Self) -> Vec<u64> {
-        return self.prj.values().into_iter().map(|x| x.ipn).collect();
-    }
-
-    pub fn get_toplevel_ipns( self: &Self ) -> Vec<u64> {
-        let mut top_ipns: Vec<u64> = Vec::new();
-        let mut subprj_ipns: Vec<u64> = Vec::new();
-
-        /* Add all ipns that are subprojects to array */
-        for ipn in self.prj.keys() {
-            if !subprj_ipns.contains(ipn) {
-                subprj_ipns.push(*ipn);
+    pub fn update_local( self: &mut Self ){
+        for part_type in self.part_type.keys() {
+            let nparts = self.part_type.len_inner(&part_type);
+            for pre_ipn in [0..nparts].iter().enumerate() {
+                let ipn: u64 = (pre_ipn.0 as u64) + 1;
+                self.part_type.update_local_inner(&self.config, &part_type, &ipn);
             }
         }
-
-        for prj in self.prj.values() {
-            /* Retrieve the latest version */
-            let latest = match prj.versions.last(){
-                Some(v) => v,
-                None => return top_ipns
-            };
-
-            /* If there are no subprojects, it can't be a  */
-            if !latest.subprjs.is_empty() {
-                
-                /* Check if project is a subproject of other projects */
-                if !subprj_ipns.contains(&prj.ipn) {
-                    top_ipns.push(prj.ipn);
-                }
-            }
-        }
-        return top_ipns;
     }
 
-
-    pub fn get_all_toplevel_prj( self: &Self ) -> Vec<prjs::Prj> {
-        let mut all: Vec<prjs::Prj> = Vec::new();
-        let top_ipns = Self::get_toplevel_ipns(self);
-
-        for ipn in top_ipns {
-            all.push(self.prj.get(&ipn).unwrap().clone());
-        }
-
-        return all;
+    pub fn clear_selections( self: &mut Self) {
+        self.selections.clear();
+        self.part_type.unselect_all();
+        self.bom.unselect();
+        self.prj.unselect();
     }
-
-    pub fn rm_prj( self: &mut Self, ipn: u64 ) {
-        self.prj.remove(&ipn);
-    }
-
-    pub fn get_prj_selection( self: &Self) -> Option<prjs::Prj> {
-        match self.selections.prj {
-            Some(v) => {
-                Some(self.get_prj(v))
-            },
-            None => None
-        }
-    }
-
-    pub fn add_bom( self: &mut Self, bom: boms::Bom ) {
-        self.bom.insert(bom.ipn, bom);
-    }
-
-    /// Get bom from cache
-    pub fn get_bom( self: &Self, ipn: u64 ) -> boms::Bom {
-        // self.bom.get(&ipn).unwrap().value().clone()
-        self.bom.get(&ipn).unwrap().clone()
-    }
-
-    pub fn rm_bom( self: &mut Self, ipn: u64 ) {
-        self.bom.remove(&ipn);
-    }
-
-    pub fn get_all_bom_ipns( self: &Self) -> Vec<u64> {
-        return self.bom.values().into_iter().map(|x| x.ipn).collect();
-    }
-
-    pub fn add_part( self: &mut Self, ptype: &str, part: &parts::Part ) {
-        /* Part type already exists, don't need to create */
-        match self.part_type.iter_mut().find(|x| x.name == ptype ) {
-            Some(v) => {
-                v.add_part(part);
-            },
-            None => {
-                self.add_part_type(ptype, 10);
-                self.part_type.iter_mut().find(|x| x.name == ptype ).unwrap().add_part(part);
-            }
-        }
-
-        // match self.part_type.get_mut(ptype) {
-        //     Some(v) => {
-        //         v.insert(part.ipn, part_clone);
-        //         assert!(v.contains_key(&part.ipn));
-        //     },
-        //     None => {
-        //         let mut new_ptype = HashMap::new();
-        //         new_ptype.insert(1, part_clone);
-        //         assert!(new_ptype.contains_key(&part.ipn));
-        //         let _ = self.part_type.insert(ptype.to_string(), new_ptype );
-        //     }
-        // };
-    }
-
-    /// Get part from cache
-    pub fn get_part( self: &Self, ptype: &str, ipn: u64 ) -> Option<parts::Part> {
-        match self.get_part_type(ptype) {
-            Some(v) => {
-                match v.get_part(ipn) {
-                    Some(p) => {
-                        Some(p.clone())
-                    },
-                    None => None
-                }
-            },
-            None => None
-        }
-    }
-
-    pub fn get_bom_selection( self: &Self) -> Option<boms::Bom> {
-        match self.selections.bom {
-            Some(v) => {
-                Some(self.get_bom(v))
-            },
-            None => None
-        }
-    }
-
-    pub fn rm_part( self: &mut Self, ptype: &str, ipn: u64 ) -> bool {
-        match self.get_part_type_mut(ptype) {
-            Some(v) => {
-                v.rm_part(ipn);
-                return true;
-            },
-            None => return false
-        }
-    }
-
-    pub fn get_all_part_ipns( self: &Self, ptype: &str) -> Option<Vec<u64>> {
-        match self.get_part_type(ptype) {
-            Some(v) => Some(v.get_all_ipns()),
-            None => None
-        }
-    }
-
-    pub fn add_inv( self: &mut Self, inv: invs::Inv ) {
-        self.inv.insert(inv.name.to_string(), inv);
-    }
-
-    /// Get inventory from cache
-    pub fn get_inv( self: &Self, name: &str ) -> invs::Inv {
-        self.inv.get(name).unwrap().clone()
-    }
-
-    /// Get inventory location from cache
-    pub fn get_location( self: &mut Self, inv_name: &str, loc_ipn: u64 ) -> invs::Location {
-        self.inv.get_mut(inv_name).unwrap().get_location(loc_ipn)
-    }
-
-    /// Get inventory container from cache
-    pub fn get_container( self: &mut Self, inv_name: &str, loc_ipn: u64, container_ipn: u64 ) -> invs::Container {
-        self.inv.get_mut(inv_name).unwrap().get_location(loc_ipn).get_container(container_ipn).clone()
-    }
-
-    pub fn rm_inv( self: &mut Self, name: &str ) {
-        self.inv.remove(name);
-    }
-
-    pub fn get_all_inv_names( self: &Self) -> Vec<String> {
-        return self.inv.values().into_iter().map(|x| x.name.clone()).collect();
-    }
-
 
     pub fn get_inv_selection( self: &Self) -> Option<invs::Inv> {
         match &self.selections.inv {
             Some(v) => {
-                Some(self.get_inv(&v.0))
+                self.inv.get_value(&v.0).cloned()
             },
             None => None
         }
     }
 
-    pub fn get_loc_selection( self: &mut Self) -> Option<invs::Location> {
+    pub fn get_loc_selection( self: &Self) -> Option<invs::Location> {
         match self.selections.inv.clone() {
             Some(v) => {
-                Some(self.get_location(&v.0, v.1).clone())
+                self.inv.get_location(&v.0, v.1).clone()
             },
             None => None
         }
@@ -533,28 +292,31 @@ impl DataCache {
     pub fn get_container_selection( self: &mut Self) -> Option<invs::Container> {
         match self.selections.inv.clone() {
             Some(v) => {
-                Some(self.get_container(&v.0, v.1, v.2).clone())
+                self.inv.get_container(&v.0, v.1, v.2).clone()
             },
             None => None
         }
     }
-
-
-    
-
-
 }
+
+
 
 
 
 #[cfg(test)]
 mod tests{
+    use crate::parts;
+    use crate::boms;
+    use crate::prjs;
+
+
     fn setup_cache() -> DataCache {
+        let mock_config = api::config::mock_config();
         let maxprjs = 10;
         let maxboms = 10;
         let maxinvs = 10;
         let maxptypes = 10;
-        return DataCache::new(maxprjs, maxboms, maxinvs, maxptypes);
+        return DataCache::new(mock_config, maxprjs, maxboms, maxinvs, maxptypes);
     }
 
     use super::*;
@@ -566,32 +328,32 @@ mod tests{
         let mut dc = setup_cache();
 
         /* Add new part type and check it is present */
-        let ptype_test_name = "Opamps";
-        dc.add_part_type(ptype_test_name, maxparts);
+        let ptype_test_name = String::from("Opamps");
+        dc.part_type.new_ptype(&ptype_test_name, Some(maxparts));
 
         /* Check that the part type exists, should not be any parts there */
-        assert!( dc.part_type_exists(ptype_test_name) );
-        assert!( dc.get_part_type(ptype_test_name).unwrap().is_empty() );
+        assert!( dc.part_type.exists(&ptype_test_name) );
+        assert!( dc.part_type.get_value(&ptype_test_name).unwrap().is_empty() );
 
         let mock = parts::mock_part();
         let mock_ipn = mock.ipn;
         /* Add mock part */
-        dc.add_part(ptype_test_name, &mock.clone());
+        dc.part_type.add_inner(&ptype_test_name, &mock_ipn, &mock.clone());
 
         /* Should now contain the part */
-        assert!( !(dc.get_part_type(ptype_test_name).unwrap().is_empty()) );
-        assert!( dc.get_part_type(ptype_test_name).unwrap().contains_key(mock_ipn) );
+        assert!( !(dc.part_type.is_empty_inner(&ptype_test_name)) );
+        assert!( dc.part_type.exists_inner(&ptype_test_name, &mock_ipn) );
 
         /* Get part back from cache */
-        let part_dut = dc.get_part(ptype_test_name, mock_ipn).unwrap();
-        assert_eq!(mock, part_dut);
+        let part_dut = dc.part_type.get_value_inner(&ptype_test_name, &mock_ipn).unwrap();
+        assert_eq!(mock, *part_dut);
 
         /* Delete part */
-        dc.rm_part(ptype_test_name, mock_ipn);
+        dc.part_type.rm_inner(&ptype_test_name, &mock_ipn);
 
         /* Should no longer have any parts in the cache */
-        assert_eq!(dc.get_part_type(ptype_test_name).unwrap().len(), 0);
-        assert!((dc.get_part_type(ptype_test_name).unwrap().is_empty()) );
+        assert_eq!(dc.part_type.len_inner(&ptype_test_name), 0);
+        assert!((dc.part_type.is_empty_inner(&ptype_test_name)) );
   
     }
 
@@ -605,18 +367,18 @@ mod tests{
         assert!(dc.prj.is_empty());
 
         /* Add project */
-        dc.add_prj(mock.clone());
+        dc.prj.add( &mock.ipn, &mock.clone());
         
         /* Check that project was added */
         assert!(!(dc.prj.is_empty()));
-        assert!(dc.prj.contains_key(&mock.ipn));
+        assert!(dc.prj.exists(&mock.ipn));
 
         /* Get project from cache and compare */
-        let dut = dc.get_prj(mock.ipn);
-        assert_eq!(dut, mock);
+        let dut = dc.prj.get_value(&mock.ipn).unwrap();
+        assert_eq!(*dut, mock);
 
         /* Remove project from cache */
-        dc.rm_prj(mock.ipn);
+        dc.prj.rm(&mock.ipn);
 
         /* Ensure that nothing remains */
         assert!(dc.prj.is_empty());
@@ -633,18 +395,18 @@ mod tests{
         assert!(dc.bom.is_empty());
 
         /* Add project */
-        dc.add_bom(mock.clone());
+        dc.bom.add( &mock.ipn, &mock.clone());
         
         /* Check that project was added */
         assert!(!(dc.bom.is_empty()));
-        assert!(dc.bom.contains_key(&mock.ipn));
+        assert!(dc.bom.exists(&mock.ipn));
 
         /* Get project from cache and compare */
-        let dut = dc.get_bom(mock.ipn);
-        assert_eq!(dut, mock);
+        let dut = dc.bom.get_value(&mock.ipn).unwrap();
+        assert_eq!(*dut, mock);
 
         /* Remove project from cache */
-        dc.rm_bom(mock.ipn);
+        dc.bom.rm(&mock.ipn);
 
         /* Ensure that nothing remains */
         assert!(dc.bom.is_empty());
@@ -661,21 +423,27 @@ mod tests{
         assert!(dc.inv.is_empty());
 
         /* Add project */
-        dc.add_inv(mock.clone());
+        dc.inv.add( &mock.name, &mock.clone());
         
         /* Check that project was added */
         assert!(!(dc.inv.is_empty()));
-        assert!(dc.inv.contains_key(&mock.name));
+        assert!(dc.inv.exists(&mock.name));
 
         /* Get project from cache and compare */
-        let dut = dc.get_inv(&mock.name);
-        assert_eq!(dut, mock);
+        let dut = dc.inv.get_value(&mock.name).unwrap();
+        assert_eq!(*dut, mock);
 
         /* Remove project from cache */
-        dc.rm_inv(&mock.name);
+        dc.inv.rm(&mock.name);
 
         /* Ensure that nothing remains */
         assert!(dc.inv.is_empty());
+    }
+
+    #[test]
+    fn init_test() {
+        let mut dc = setup_cache();
+        dc.init();
 
     }
 }
