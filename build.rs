@@ -24,6 +24,10 @@ fn c_libhdr() {
   let config = cbindgen::Config::from_file("cbindgen.toml")
         .expect("Unable to find cbindgen.toml configuration file");
 
+      cbindgen::generate_with_config(&crate_dir, config.clone())
+        .expect("Unable to generate bindings")
+        .write_to_file(crate_dir.join("wc-api.h"));   
+
   cbindgen::generate_with_config(&crate_dir, config)
         .expect("Unable to generate bindings")
         .write_to_file(&outfile);    
@@ -40,6 +44,10 @@ fn cpp_libhdr() {
 	.join("wc-api-cpp.h")
 	.display()
 	.to_string();
+
+  cbindgen::generate_with_config(&crate_dir, config.clone())
+        .expect("Unable to generate bindings")
+        .write_to_file(crate_dir.join("wc-api-cpp.h"));    
 
   cbindgen::generate_with_config(&crate_dir, config)
         .expect("Unable to generate bindings")

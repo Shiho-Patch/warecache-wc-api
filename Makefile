@@ -139,11 +139,21 @@ CXXOPTIONS  += -std=gnu++17
 CXXOPTIONS += $(OPTIONS)
 
 # Rust library
+
+ifeq ($(OS), Windows)
+WC_API_LIB_DIR.DEBUG = ./target/x86_64-pc-windows-gnu/debug
+WC_API_LIB_DIR.RELEASE = ./target/x86_64-pc-windows-gnu/release
+WC_API_LIB_DIR = ${WC_API_LIB_DIR.${BUILD}} 
+WC_API_LIB.DEBUG = $(WC_API_LIB_DIR.DEBUG)/wc_api.dll
+WC_API_LIB.RELEASE = $(WC_API_LIB_DIR.RELEASE)/wc_api.dll
+else ifeq ($(OS), Linux)
 WC_API_LIB_DIR.DEBUG = ./target/debug
 WC_API_LIB_DIR.RELEASE = ./target/release
 WC_API_LIB_DIR = ${WC_API_LIB_DIR.${BUILD}} 
 WC_API_LIB.DEBUG = $(WC_API_LIB_DIR.DEBUG)/libwc_api.so
 WC_API_LIB.RELEASE = $(WC_API_LIB_DIR.RELEASE)/libwc_api.so
+endif
+
 WC_API_LIB = ${WC_API_LIB.${BUILD}} 
 
 #Include Directories
@@ -154,7 +164,7 @@ INC	+= -I./include
 ifeq ($(OS), Windows)
 LDFLAGS += -lmsvcrt
 LDFLAGS += -L/usr/x86_64-w64-mingw32/lib -L/usr/x86_64-w64-mingw32/bin -L$(LIB_INSTALL_DIR)/lib 
-LIBS     = /usr/x86_64-w64-mingw32/lib/libws2_32.a
+LIBS     = /usr/x86_64-w64-mingw32/lib/libws2_32.a 
 else
 ifeq ($(OS), web)
 LDFLAGS += -lc
@@ -219,9 +229,21 @@ RUSTSRC 	+= $(wildcard $(SRC_DIR)/invs/*.rs)
 
 ifeq ($(OS), Windows)
 all: $(PRGNAME) 
-$(PRGNAME): $(COBJ) $(CXXOBJ) $(LIBS)
+$(PRGNAME): $(COBJ) $(CXXOBJ) $(WC_API_LIB) $(LIBS) 
 	@echo "Linking $@"
 	$(CXX) -static $(CXXFLAGS) $(LDFLAGS) $^ -o $@
+
+$(WC_API_LIB.DEBUG): $(RUSTSRC)
+	cargo build --target x86_64-pc-windows-gnu
+
+$(WC_API_LIB.RELEASE): $(RUSTSRC)
+	cargo build -r --target x86_64-pc-windows-gnu
+
+run: $(PRGNAME) wc-api.h
+	cp $(WC_API_LIB) $(HOME)/.wine/drive_c/windows/system32
+	wine ./$(PRGNAME)
+#	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) wine ./$(PRGNAME)
+
 endif
 
 ifeq ($(OS), web)
@@ -243,6 +265,16 @@ all: $(PRGNAME)
 $(PRGNAME): $(COBJ) $(CXXOBJ) $(LIBS) $(RUSTSRC)
 	-@echo "Linking $@"
 	-@$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+
+$(WC_API_LIB.DEBUG): $(RUSTSRC)
+	cargo build
+
+$(WC_API_LIB.RELEASE): $(RUSTSRC)
+	cargo build -r
+
+run: $(PRGNAME) wc-api.h
+	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) ./$(PRGNAME)
+
 endif	
 
 valgrind: memcheck leakcheck
@@ -256,19 +288,13 @@ leakcheck: $(PRGNAME)
 	mv ./valgrind.log ./leakcheck.log
 
 
-run: $(PRGNAME) wc-api.h
-	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) ./$(PRGNAME)
+#run: $(PRGNAME) wc-api.h
+#	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) ./$(PRGNAME)
 
 gdb: $(PRGNAME) wc-api.h
 	env LD_LIBRARY_PATH=$(WC_API_LIB_DIR) LD_PRELOAD=$(WC_API_LIB) gdb ./$(PRGNAME)
 
 wc-api.h: $(WC_API_LIB.${BUILD})
-
-$(WC_API_LIB.DEBUG): $(RUSTSRC)
-	cargo build
-
-$(WC_API_LIB.RELEASE): $(RUSTSRC)
-	cargo build -r
 
 %.d: %.c
 	@$(CC) $(CFLAGS) $< -MM -MT $(@:.d=.o) >$@
@@ -291,5 +317,6 @@ clean:
 	-@rm -rf ./release
 	-@rm -f ./*.log
 	-@rm -f ./xtleak*
+	-@cargo clean
 
 -include $(CDEP) $(CXXDEP)

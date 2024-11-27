@@ -28,7 +28,7 @@ build:dev:
   artifacts:
     name: "library-dev-so"
     paths:
-      - ./target/debug/libwc_api_lib.so
+      - ./target/debug/libwc_api.so
 
 build:release:
   image: $BUILD_IMAGE
@@ -58,4 +58,4 @@ build:release:
   artifacts:
     name: "library-release-so"
     paths:
-      - ./target/release/libwc_api_lib.so
+      - ./target/release/libwc_api.so
