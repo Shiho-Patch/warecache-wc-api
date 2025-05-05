@@ -6,7 +6,9 @@ use crate::api::config;
 use crate::parts;
 use crate::boms;
 use crate::prjs;
-use crate::invs;
+use crate::sensors;
+use crate::containers;
+// use crate::invs;
 use crate::data;
 use crate::api;
 use crate::ffi_string;
@@ -53,7 +55,6 @@ pub extern "C" fn cache_get_config( ptr: *mut *mut data::DataCache) -> *mut conf
     if ptr.is_null(){
         return ptr::null_mut();
     }
-
 
     let cache_ref: &mut data::DataCache;
     unsafe{
@@ -555,89 +556,6 @@ pub extern "C" fn cache_prj_len( ptr: *mut *mut data::DataCache ) -> usize {
 }
 
 #[no_mangle]
-pub extern "C" fn cache_add_inv( ptr: *mut *mut data::DataCache, inv: *mut *mut invs::Inv ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-
-    if inv.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let inv_ref: &mut invs::Inv;
-    unsafe{
-        inv_ref = &mut **inv;
-    }
-
-    cache_ref.inv.add( &inv_ref.name, &inv_ref.clone());
-    
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn cache_rm_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        if (*ptr).is_null() {
-            return false;
-        }
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    cache_ref.inv.rm(&name_str);
-    
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn cache_get_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> *mut *mut invs::Inv {
-    let inv: invs::Inv;
-
-    if ptr.is_null() {
-        return ptr::null_mut();
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    inv = match cache_ref.inv.get_value(&name_str) {
-        Some(v) => v.clone(),
-        None => return ptr::null_mut()
-    };
-    
-    return Box::into_raw(Box::new(Box::into_raw(Box::new(inv))));
-}
-
-#[no_mangle]
-pub extern "C" fn cache_inv_len( ptr: *mut *mut data::DataCache ) -> usize {
-    if ptr.is_null() {
-        return 0;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    return cache_ref.inv.len();
-}
-
-#[no_mangle]
 pub extern "C" fn cache_unselect_all( ptr: *mut *mut data::DataCache) -> bool {
     if ptr.is_null() {
         return false;
@@ -928,186 +846,6 @@ pub extern "C" fn cache_get_selected_prj( ptr: *mut *mut data::DataCache) -> *mu
     }
 }
 
-#[no_mangle]
-pub extern "C" fn cache_select_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
-    if ptr.is_null() || name.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    cache_ref.selections.inv = Some( (name_str, 0, 0) );
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn cache_unselect_inv( ptr: *mut *mut data::DataCache ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    cache_ref.selections.inv = None;
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn cache_is_selected_inv( ptr: *mut *mut data::DataCache, name: *const c_char ) -> bool {
-    if ptr.is_null() || name.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    return cache_ref.selections.is_inv_selected(&name_str);
-}
-
-#[no_mangle]
-pub extern "C" fn cache_get_selected_inv( ptr: *mut *mut data::DataCache) -> *mut *mut invs::Inv {
-    if ptr.is_null() {
-        return ptr::null_mut();
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    match cache_ref.get_inv_selection() {
-        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v)))),
-        None => return ptr::null_mut()
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn cache_select_inv_loc( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64 ) -> bool {
-    if ptr.is_null() || name.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    cache_ref.selections.inv = Some( (name_str, loc_ipn, 0) );
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn cache_unselect_inv_loc( ptr: *mut *mut data::DataCache ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-    match cache_ref.get_inv_selection(){
-        Some(v) => {
-            cache_ref.selections.inv = Some( (v.name, 0, 0));
-            return true;
-        },
-        None => {
-            return false;
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn cache_is_selected_inv_loc( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64 ) -> bool {
-    if ptr.is_null() || name.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    return cache_ref.selections.is_location_selected(&name_str, loc_ipn);
-}
-
-#[no_mangle]
-pub extern "C" fn cache_select_inv_container( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64, container_ipn: u64 ) -> bool {
-    if ptr.is_null() || name.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    cache_ref.selections.inv = Some( (name_str, loc_ipn, container_ipn) );
-    return true;
-}
-
-pub extern "C" fn cache_unselect_inv_container( ptr: *mut *mut data::DataCache ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let loc_ipn = match cache_ref.get_loc_selection() {
-        Some(v) => v.id,
-        None => {
-            return false;
-        }
-    };
-    match cache_ref.get_inv_selection(){
-        Some(v) => {
-            cache_ref.selections.inv = Some( (v.name, loc_ipn, 0));
-            return true;
-        },
-        None => {
-            return false;
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn cache_is_selected_inv_container( ptr: *mut *mut data::DataCache, name: *const c_char, loc_ipn: u64, container_ipn: u64 ) -> bool {
-    if ptr.is_null() || name.is_null() {
-        return false;
-    }
-    
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let name_str = ffi_string::const_cchar_to_string(name);
-
-    return cache_ref.selections.is_container_selected(&name_str, loc_ipn, container_ipn);
-}
-
-
 /// Use Query string to search for part based off of MPN
 #[no_mangle]
 pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, ptype: *const c_char, query: *const c_char, parts: *mut *mut *mut parts::Part ) -> usize {
@@ -1287,11 +1025,166 @@ pub extern "C" fn cache_update_local( ptr: *mut *mut data::DataCache ) {
     cache_ref.update_local();
 }
 
+#[no_mangle]
+pub extern "C" fn cache_get_container( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *mut containers::Container {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.container.get_value(&ipn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        None => return ptr::null_mut()
+    }
+
+}
+
+// pub extern "C" fn cache_get_container_for_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_str );
+
+#[no_mangle]
+pub extern "C" fn cache_container_get_sensor( ptr: *mut *mut data::DataCache, container_ipn: u64, xpos: u16, ypos: u16 ) -> *mut *mut sensors::Sensor {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let pos =  containers::ContainerPos {
+        x: xpos,
+        y: ypos
+    };
+
+    let container = match cache_ref.container.get_value(&container_ipn) {
+        Some(c) => c,
+        None => return ptr::null_mut()
+    };
+
+    let sensor_ipn = match container.sensors.get(&pos) {
+        Some(v) => {
+            match v {
+                Some(ipn) => ipn,
+                None => return ptr::null_mut()
+            }
+        },
+        None => return ptr::null_mut()
+    };
+
+    match cache_ref.sensor.get_from_ipn(*sensor_ipn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        None => return ptr::null_mut()
+    }
+
+}
+
+
+#[no_mangle]
+pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_char ) -> *mut *mut sensors::Sensor {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let sn_str = ffi_string::const_cchar_to_string(sn);
+
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    match cache_ref.sensor.get_value(&sn_str) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn: *mut c_char, ptype: *mut c_char, part_ipn: u64, quantity: u64) -> bool {
+    if ptr.is_null() {
+        return false;
+    }    
+
+    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let ptype_str = ffi_string::cchar_to_string(ptype);
+
+
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.sensor.register(&cache_ref.config, &serial_num_str, &ptype_str, part_ipn, Some(quantity))
+
+}
+
+#[no_mangle]
+pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> bool {
+    if ptr.is_null() {
+        return false;
+    }    
+
+    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.sensor.unregister(&cache_ref.config, &serial_num_str)
+
+}
+
+#[no_mangle]
+pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> *mut *mut parts::Part {
+    if ptr.is_null() {
+        return return ptr::null_mut();
+    }    
+
+    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let sensor = match cache_ref.sensor.get(&serial_num_str) {
+        Some(v) => v.value.clone(),
+        None => return ptr::null_mut()
+    };
+
+    let ptype = sensor.part_type;
+    let part_ipn = sensor.part_ipn;
+
+
+        /* Check if it exists in the local cache */
+    if !cache_ref.part_type.exists_inner(&ptype, &part_ipn) {
+        /* Try to get from remote */
+        if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &part_ipn) {
+            /* Couldn't get the part from the remote, it doesn't exist */
+            return ptr::null_mut()
+        }
+    }
+
+    /* Whether or not the cache was updated properly from the remote, try and get the new part */
+    match cache_ref.part_type.get_value_inner(&ptype, &part_ipn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        /* Something weird happened, just return a null pointer */
+        None => return ptr::null_mut()
+    }
+}
+
+
+
 
 #[cfg(test)]
 mod tests{
     use boms::mock_bom;
-    use invs::mock_inv;
+    // use sensors::mock_sensor;
     use super::*;
 
     fn setup_cache() -> data::DataCache {
@@ -1308,11 +1201,9 @@ mod tests{
         let part = parts::mock_part();
         let bom = mock_bom();
         let prj = prjs::mock_prj();
-        let inv = mock_inv();
         cache.part_type.add_inner(&String::from("opamp"), &part.ipn, &part);
         cache.bom.add(&bom.ipn, &bom);
         cache.prj.add(&prj.ipn, &prj);
-        cache.inv.add(&inv.name, &inv);
         return cache;
     }
 

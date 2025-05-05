@@ -1,7 +1,8 @@
 pub mod parts;
 pub mod prjs;
 pub mod boms;
-pub mod invs;
+pub mod sensors;
+pub mod containers;
 pub mod ffi_string;
 pub mod data;
 pub mod api;

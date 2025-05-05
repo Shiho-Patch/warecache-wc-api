@@ -1,8 +1,8 @@
 /* Data store, cache, and access for system */
 
 pub mod ffi;
-use crate::invs;
-use crate::api;
+use crate::api::{self, container};
+use crate::{sensors, containers};
 
 pub mod cache;
 use cache::*;
@@ -76,8 +76,10 @@ pub struct MetaData {
     pub prjs: Vec<u64>,
     /// All part IPNs
     pub parts: HashMap<String, Vec<u64>>,
-    /// All inventories
-    pub invs: Vec<String>,
+    /// All sensors
+    pub sensors: Vec<String>,
+    /// All containers
+    pub containers: Vec<u64>
 }
 
 impl From<DataCache> for MetaData {
@@ -92,7 +94,8 @@ impl From<DataCache> for MetaData {
             boms: cache.bom.keys(),
             prjs: cache.prj.keys(),
             parts: parts,
-            invs: cache.inv.keys(),
+            sensors: cache.sensor.keys(),
+            containers: cache.container.keys()
         }
     }
 }
@@ -198,7 +201,8 @@ pub struct DataCache {
     pub part_type: PartTypes,
     pub prj: PrjCache,
     pub bom: BomCache,
-    pub inv: InvCache,
+    pub sensor: SensorCache,
+    pub container: ContainerCache,
     pub selections: Selections
 }
 
@@ -207,7 +211,10 @@ impl DataCache {
     pub fn new( config: api::config::Config, maxprjs: usize, maxboms: usize, maxinvs: usize, maxptypes: usize  ) -> Self {
         let prj_map =  PrjCache::new(Some(maxprjs));
         let bom_map = BomCache::new(Some(maxboms));
-        let inv_map= InvCache::new(Some(maxinvs));
+        let sensor_map= SensorCache::new(Some(128));
+        let container_map= ContainerCache::new(Some(8));
+
+
         let part_map = PartTypes::new(Some(maxptypes));
 
         Self{
@@ -215,7 +222,8 @@ impl DataCache {
             part_type: part_map,
             prj: prj_map,
             bom: bom_map,
-            inv: inv_map,
+            sensor: sensor_map,
+            container: container_map,
             selections: Selections::new(),
         }
     }
@@ -225,7 +233,8 @@ impl DataCache {
         self.part_type.clear();
         self.bom.clear();
         self.prj.clear();
-        self.inv.clear();
+        self.sensor.clear();
+        self.container.clear();
         self.selections.clear();
     }
 
@@ -271,30 +280,36 @@ impl DataCache {
         self.prj.unselect();
     }
 
-    pub fn get_inv_selection( self: &Self) -> Option<invs::Inv> {
-        match &self.selections.inv {
-            Some(v) => {
-                self.inv.get_value(&v.0).cloned()
-            },
-            None => None
+    pub fn get_container_for_sensor( self: &Self, sn: &str) -> Option<(containers::Container, containers::ContainerPos)> {
+        /* Check that sensor exists */
+        if self.sensor.exists(&sn.to_string()) {
+            let sensor_ipn = self.sensor.get(&sn.to_string()).unwrap().value.ipn;
+            let cvec = self.container.iter()
+                .filter( |c| c.value.search_sensor(sensor_ipn).is_some())
+                .map( |x| (x.value.clone(), x.value.search_sensor(sensor_ipn).unwrap().clone()))
+                .collect::<Vec<(containers::Container, containers::ContainerPos)>>();
+            if cvec.len() == 1 {
+                return Some(cvec[0].clone());
+            }
+            else {
+                return None;
+            }
+        }
+        else {
+            return None;
         }
     }
 
-    pub fn get_loc_selection( self: &Self) -> Option<invs::Location> {
-        match self.selections.inv.clone() {
-            Some(v) => {
-                self.inv.get_location(&v.0, v.1).clone()
-            },
-            None => None
+    pub fn get_all_sensors_for_part( self: &Self, ptype: &str, ipn: u64 ) -> Vec<sensors::Sensor> {
+        /* Check that part type exists, and that part exists */
+        if self.part_type.exists(&ptype.to_string()) && self.part_type.exists_inner(&ptype.to_string(), &ipn) {
+            self.sensor.iter()
+                .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
+                .map(|x| x.value.clone())
+                .collect::<Vec<sensors::Sensor>>()
         }
-    }
-
-    pub fn get_container_selection( self: &mut Self) -> Option<invs::Container> {
-        match self.selections.inv.clone() {
-            Some(v) => {
-                self.inv.get_container(&v.0, v.1, v.2).clone()
-            },
-            None => None
+        else {
+            return vec![];
         }
     }
 }
@@ -411,33 +426,6 @@ mod tests{
         /* Ensure that nothing remains */
         assert!(dc.bom.is_empty());
 
-    }
-
-    #[test]
-    fn inv_tests(){
-        /* Setup data cache */
-        let mut dc = setup_cache();
-        let mock = invs::mock_inv();
-
-        /* Ensure no projects in cache */
-        assert!(dc.inv.is_empty());
-
-        /* Add project */
-        dc.inv.add( &mock.name, &mock.clone());
-        
-        /* Check that project was added */
-        assert!(!(dc.inv.is_empty()));
-        assert!(dc.inv.exists(&mock.name));
-
-        /* Get project from cache and compare */
-        let dut = dc.inv.get_value(&mock.name).unwrap();
-        assert_eq!(*dut, mock);
-
-        /* Remove project from cache */
-        dc.inv.rm(&mock.name);
-
-        /* Ensure that nothing remains */
-        assert!(dc.inv.is_empty());
     }
 
     #[test]

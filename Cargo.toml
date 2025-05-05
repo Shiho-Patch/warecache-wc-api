@@ -17,7 +17,7 @@ serde_repr = "0.1.19"
 serde_with = "3.11.0"
 uom = "0.36.0"
 tree-ds = "0.1"
-chrono = "0.4.38"
+chrono = { version = "0.4.38", features = ["serde"] }
 reqwest = { version = "0.12.9", features = ["json", "blocking"] }
 
 [build-dependencies]
