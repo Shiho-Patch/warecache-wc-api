@@ -51,3 +51,37 @@ pub extern "C" fn sensor_get_quantity(ptr: *mut *mut sensors::Sensor) -> u64 {
     return sensor_ref.quantity;    
 }
 
+#[no_mangle]
+pub extern "C" fn sensor_get_last_updated( ptr: *mut *mut sensors::Sensor) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }    
+
+    let sensor_ref: &mut sensors::Sensor;
+    unsafe {
+        sensor_ref = &mut **ptr;
+    }
+
+    match sensor_ref.last_updated {
+        Some(v) => {
+            v.timestamp()
+        },
+        None => {
+            0
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sensor_get_first_registered( ptr: *mut *mut sensors::Sensor) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }    
+
+    let sensor_ref: &mut sensors::Sensor;
+    unsafe {
+        sensor_ref = &mut **ptr;
+    }
+
+    return sensor_ref.first_registered.timestamp();
+}

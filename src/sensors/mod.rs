@@ -15,7 +15,7 @@ pub struct SensorPartRegister {
 }
 
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Sensor {
     pub ipn: u64,
@@ -27,6 +27,18 @@ pub struct Sensor {
     pub part_ipn: u64,
     pub first_registered: DateTime<Utc>,
     pub last_updated: Option<DateTime<Utc>>
+}
+
+impl PartialOrd for Sensor {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.ipn.partial_cmp(&other.ipn)
+    }
+}
+
+impl Ord for Sensor {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.ipn.cmp(&other.ipn)
+    }
 }
 
 impl Sensor{

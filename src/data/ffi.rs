@@ -1083,6 +1083,42 @@ pub extern "C" fn cache_container_get_sensor( ptr: *mut *mut data::DataCache, co
 
 }
 
+#[no_mangle]
+pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCache, container_ipn: u64, sensors: *mut *mut *mut sensors::Sensor ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let container = match cache_ref.container.get_value(&container_ipn) {
+        Some(c) => c,
+        None => return 0
+    };
+
+    let mut sensor_vec: Vec<sensors::Sensor> = vec![];
+    for sensor in container.sensors.iter() {
+        if sensor.1.is_some() {
+            let ipn = sensor.1.unwrap();
+
+            match cache_ref.sensor.get_from_ipn(ipn) {
+                Some(v) => sensor_vec.push(v.clone()),
+                None => return 0
+            }
+        }
+    }
+    let sensor_ptr = ffi_string::vec_to_dptr::<sensors::Sensor>(sensor_vec);
+    let nsensors = sensor_ptr.1;
+    unsafe {
+        *sensors = sensor_ptr.0;
+    }
+
+    return nsensors;
+}
+
 
 #[no_mangle]
 pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_char ) -> *mut *mut sensors::Sensor {
@@ -1143,7 +1179,7 @@ pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, 
 #[no_mangle]
 pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> *mut *mut parts::Part {
     if ptr.is_null() {
-        return return ptr::null_mut();
+        return ptr::null_mut();
     }    
 
     let serial_num_str = ffi_string::cchar_to_string(sn);
@@ -1178,6 +1214,41 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
     }
 }
 
+/// Get all sensors for a given part. Returns the number of sensors found, and stores the array in "sensors"
+#[no_mangle]
+pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, ptype: *mut c_char, ipn: u64, sensors: *mut *mut *mut sensors::Sensor) -> usize {
+    if ptr.is_null() || ptype.is_null() {
+        return 0;
+    }    
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype = ffi_string::cchar_to_string(ptype);
+
+
+        /* Check if it exists in the local cache */
+    if !cache_ref.part_type.exists_inner(&ptype, &ipn) {
+        /* Try to get from remote */
+        if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &ipn) {
+            /* Couldn't get the part from the remote, it doesn't exist */
+            return 0;
+        }
+    }
+
+    let vec_sensors = cache_ref.get_all_sensors_for_part(&ptype, ipn);
+
+    let sensor_ptr = ffi_string::vec_to_dptr::<sensors::Sensor>(vec_sensors);
+    let nsensors = sensor_ptr.1;
+    unsafe {
+        *sensors = sensor_ptr.0;
+    }
+
+    return nsensors;
+
+}
 
 
 

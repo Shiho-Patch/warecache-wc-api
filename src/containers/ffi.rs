@@ -22,3 +22,64 @@ pub extern "C" fn free_container( ptr: *mut *mut containers::Container) -> bool 
     return true;
 }
 
+#[no_mangle]
+pub extern "C" fn container_get_dimension_x( ptr: *mut *mut containers::Container) -> u16 {
+    if ptr.is_null() {
+        return u16::MAX;
+    }
+
+    let container_ref: &mut containers::Container;
+    unsafe {
+        container_ref = &mut **ptr;
+    }
+    return container_ref.xmax;
+}
+
+#[no_mangle]
+pub extern "C" fn container_get_dimension_y( ptr: *mut *mut containers::Container) -> u16 {
+    if ptr.is_null() {
+        return u16::MAX;
+    }
+
+    let container_ref: &mut containers::Container;
+    unsafe {
+        container_ref = &mut **ptr;
+    }
+    return container_ref.ymax;
+}
+
+#[no_mangle]
+pub extern "C" fn container_get_serial( ptr: *mut *mut containers::Container, sn: *mut *mut c_char) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let container_ref: &mut containers::Container;
+    unsafe {
+        container_ref = &mut **ptr;
+    }
+    let serial = container_ref.sn.clone();
+    let length = serial.len();
+    let cstring = ffi_string::string_to_cchar(serial);
+    if sn.is_null() {
+        return 0;
+    }
+    unsafe {
+        *sn = cstring;
+    }
+    return length;
+}
+
+#[no_mangle]
+pub extern "C" fn container_get_ipn( ptr: *mut *mut containers::Container) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let container_ref: &mut containers::Container;
+    unsafe {
+        container_ref = &mut **ptr;
+    }
+    return container_ref.ipn;
+
+}
