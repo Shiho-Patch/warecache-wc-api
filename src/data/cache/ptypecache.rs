@@ -1,6 +1,7 @@
 #![allow(unused_variables)]
 
 use crate::data::FuzzySearch;
+use super::NestedCache;
 use super::{cache, partcache, RemoteConnection};
 use cache::IntoItem;
 use crate::api;
@@ -50,6 +51,24 @@ impl PartTypes {
         for ptype in self.iter_mut() {
             ptype.value.unselect()
         }
+    }
+
+    pub fn find_ipn_from_mpn( self: &Self, name: &str, mpn: &str ) -> Option<u64> {
+        match self.search_inner(&(name.to_string()), mpn) {
+            Some(parts) => {
+                let mut ipn = None;
+                for p in parts.iter() {
+                    if p.mpn == mpn {
+                        ipn = Some(p.ipn);
+                        break;
+                    }
+                }
+
+                return ipn;
+            },
+            None => return None
+        }
+        
     }
 }
 

@@ -19,6 +19,7 @@ uom = "0.36.0"
 tree-ds = "0.1"
 chrono = { version = "0.4.38", features = ["serde"] }
 reqwest = { version = "0.12.9", features = ["json", "blocking"] }
+serde_json_any_key = "2.0.0"
 
 [build-dependencies]
 cbindgen = "0.16"

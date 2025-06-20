@@ -271,6 +271,9 @@ impl DataCache {
                 self.part_type.update_local_inner(&self.config, &part_type, &ipn);
             }
         }
+
+        self.container.refresh_all(&self.config);
+        self.sensor.refresh_all(&self.config);
     }
 
     pub fn clear_selections( self: &mut Self) {

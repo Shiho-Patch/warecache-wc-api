@@ -2,7 +2,7 @@ use chrono::{TimeZone, Utc};
 use std::collections::HashMap;
 use serde::{Serialize, Deserialize};
 use serde_json;
-
+use serde_json_any_key::*;
 use super::sensors::*;
 pub mod ffi;
 
@@ -13,18 +13,31 @@ pub mod ffi;
 pub struct ContainerPos {
     pub x: u16,
     pub y: u16, 
-    // pub sensor: Sensor
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Container {
     pub ipn: u64,
     pub sn: String,
     pub xmax: u16,
     pub ymax: u16,
+    #[serde(deserialize_with = "any_key_map::deserialize")]
+    #[serde(serialize_with = "any_key_map::serialize")]
     pub sensors: HashMap<ContainerPos, Option<u64>>
     // pub sensors: HashMap<ContainerPos, Option<Sensor>>
+}
+
+impl PartialOrd for Container {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.ipn.partial_cmp(&other.ipn)
+    }
+}
+
+impl Ord for Container {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.ipn.cmp(&other.ipn)
+    }
 }
 
 impl Container {

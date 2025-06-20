@@ -124,6 +124,39 @@ pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *c
 }
 
 #[no_mangle]
+pub extern "C" fn cache_get_part_mpns( ptr: *mut *mut data::DataCache, ptype: *const c_char, mpns: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || ptype.is_null() || mpns.is_null(){
+        return 0;
+    }
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+    
+    let metadata = get_cache_metadata( ptr ).unwrap();
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let part_ipns = match  metadata.parts.get(&ptype_str) {
+        Some(v) => v.clone(),
+        None => return 0
+    };
+
+    let part_mpns = part_ipns.iter()
+        .map( |ipn|  {
+        cache_ref.part_type.get_value_inner(&ptype_str, &ipn).unwrap().mpn.clone()
+    }).collect();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(part_mpns);
+
+    unsafe{
+        *mpns = retval.0;
+    }
+
+    return retval.1;
+}
+
+
+#[no_mangle]
 pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::DataCache, ipns: *mut *mut u64 ) -> usize {
     if ptr.is_null() || ipns.is_null(){
         return 0;
@@ -317,6 +350,31 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
     }
 
 }
+
+
+#[no_mangle]
+pub extern "C" fn cache_get_part_from_mpn( ptr: *mut *mut data::DataCache, ptype: *const c_char, mpn: *const c_char ) -> *mut *mut parts::Part {
+
+    if ptr.is_null() || ptype.is_null() {
+        return ptr::null_mut();
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let mpn_str = ffi_string::const_cchar_to_string(mpn);
+
+
+    /* Search for parts  */
+    match cache_ref.part_type.find_ipn_from_mpn(&ptype_str, &mpn_str) {
+        Some(ipn) => cache_get_part(ptr, ptype, ipn),
+        None => ptr::null_mut()
+    }
+}
+
 
 #[no_mangle]
 pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut boms::Bom ) -> bool {
@@ -1043,6 +1101,77 @@ pub extern "C" fn cache_get_container( ptr: *mut *mut data::DataCache, ipn: u64 
 
 }
 
+#[no_mangle]
+pub extern "C" fn cache_get_container_ipns( ptr: *mut *mut data::DataCache, container_sns: *mut *mut u64 ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let metadata = get_cache_metadata( ptr ).unwrap();
+    let ipns = metadata.containers.iter().map(|c| c.clone()).collect();
+
+    let retval = ffi_string::u64_vec_to_ptr(ipns);
+
+    unsafe {
+        *container_sns = retval.0;
+    }
+    return retval.1;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_container_serials( ptr: *mut *mut data::DataCache, container_sns: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let serials = cache_ref.container.iter().map(|c| c.value.sn.clone()).collect();
+    let retval = ffi_string::string_vec_to_cchar_ptr(serials);
+    unsafe {
+        *container_sns = retval.0;
+    }
+    return retval.1;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, container_sns: *mut *mut *mut containers::Container ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let containers = cache_ref.container.iter().map(|c| c.value.clone()).collect();
+    let retval = ffi_string::vec_to_dptr::<containers::Container>(containers);
+    unsafe {
+        *container_sns = retval.0;
+    }
+    return retval.1;
+}
+
+
+#[no_mangle]
+pub extern "C" fn cache_get_num_container( ptr: *mut *mut data::DataCache ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.container.len();
+
+}
+
 // pub extern "C" fn cache_get_container_for_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_str );
 
 #[no_mangle]
@@ -1119,6 +1248,71 @@ pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCach
     return nsensors;
 }
 
+#[no_mangle]
+pub extern "C" fn cache_select_container( ptr: *mut *mut data::DataCache, ipn: u64  ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.container.select(&ipn)
+}
+
+#[no_mangle]
+pub extern "C" fn cache_unselect_container( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.container.unselect();
+    return true;
+
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_selected_container( ptr: *mut *mut data::DataCache ) -> *mut *mut containers::Container {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ipn = match cache_ref.container.get_selected() {
+        Some(v) => v,
+        None => return ptr::null_mut()
+    };
+
+    match cache_ref.container.get_value(&ipn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        None => return ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_selected_container( ptr: *mut *mut data::DataCache, ipn: u64) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.container.is_selected(&ipn);    
+}
 
 #[no_mangle]
 pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_char ) -> *mut *mut sensors::Sensor {
@@ -1141,13 +1335,13 @@ pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_c
 }
 
 #[no_mangle]
-pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn: *mut c_char, ptype: *mut c_char, part_ipn: u64, quantity: u64) -> bool {
+pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn: *mut c_char, ptype: *const c_char, part_ipn: u64, quantity: u64) -> bool {
     if ptr.is_null() {
         return false;
     }    
 
     let serial_num_str = ffi_string::cchar_to_string(sn);
-    let ptype_str = ffi_string::cchar_to_string(ptype);
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
 
 
 
@@ -1155,8 +1349,13 @@ pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn
     unsafe{
         cache_ref = &mut **ptr;
     }
+    std::mem::forget(sn);
 
-    cache_ref.sensor.register(&cache_ref.config, &serial_num_str, &ptype_str, part_ipn, Some(quantity))
+    let retval = cache_ref.sensor.register(&cache_ref.config, &serial_num_str, &ptype_str, part_ipn, Some(quantity));
+    std::mem::forget(serial_num_str);
+    std::mem::forget(ptype_str);
+
+    return retval;
 
 }
 
@@ -1172,17 +1371,25 @@ pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, 
         cache_ref = &mut **ptr;
     }
 
-    cache_ref.sensor.unregister(&cache_ref.config, &serial_num_str)
+    std::mem::forget(sn);
+    let retval = cache_ref.sensor.unregister(&cache_ref.config, &serial_num_str);
+    std::mem::forget(serial_num_str);
+
+    return retval;
+
 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> *mut *mut parts::Part {
-    if ptr.is_null() {
+// pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> *mut *mut parts::Part {
+pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mut *mut c_char) -> *mut *mut parts::Part {
+
+    if ptr.is_null() || sn.is_null() {
         return ptr::null_mut();
     }    
 
-    let serial_num_str = ffi_string::cchar_to_string(sn);
+    // let serial_num_str = ffi_string::cchar_to_string(sn);
+    let serial_num_str = ffi_string::cchar_ptr_to_string(sn);
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
@@ -1196,8 +1403,11 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
     let ptype = sensor.part_type;
     let part_ipn = sensor.part_ipn;
 
+    if ptype == "" || part_ipn == 0 {
+        return ptr::null_mut();
+    }
 
-        /* Check if it exists in the local cache */
+    /* Check if it exists in the local cache */
     if !cache_ref.part_type.exists_inner(&ptype, &part_ipn) {
         /* Try to get from remote */
         if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &part_ipn) {
