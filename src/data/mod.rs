@@ -2,7 +2,7 @@
 
 pub mod ffi;
 use crate::api::{self, container};
-use crate::{sensors, containers};
+use crate::{sensors, containers, prjs, boms};
 
 pub mod cache;
 use cache::*;
@@ -246,7 +246,7 @@ impl DataCache {
         };
         if server_connected {
             /* Can get data from server; overwrite all current data */
-            
+
             /* Ensure all existing data is cleared */
             self.clear();
 
@@ -315,6 +315,68 @@ impl DataCache {
             return vec![];
         }
     }
+
+    pub fn get_part_all_sensor_quantity( self: &Self, ptype: &str, ipn: u64) -> Option<u64> {
+        /* Check that part type exists, and that part exists */
+        if self.part_type.exists(&ptype.to_string()) && self.part_type.exists_inner(&ptype.to_string(), &ipn) {
+            Some(self.sensor.iter()
+                .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
+                .map(|x| x.value.quantity )
+                .sum())
+        }
+        else {
+            return None;
+        }
+    }
+    pub fn get_boms_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<boms::Bom> {
+        /* Check that project exists first */
+        let mut prj = match self.prj.get_value(&prj_ipn) {
+            Some(p) => p.clone(),
+            None => return vec![]
+        };
+
+        let bom_ipns = match prj.get_ver(ver) {
+            Some(mut version) => version.get_all_bom_ipns(),
+            None => return vec![]
+        };
+
+        /* Now that we have the IPNs, can convert to bom structs by looking them up in the cache */
+        let mut boms: Vec<boms::Bom> = vec![];
+
+        for ipn in bom_ipns {
+            match self.bom.get_value(&ipn) {
+                Some(v) => boms.push(v.clone()),
+                None => return vec![] /* Bom error, just don't return anything */
+            }
+        }
+
+        return boms;
+    }
+
+    pub fn get_bom_names_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<String> {
+        /* Check that project exists first */
+        let mut prj = match self.prj.get_value(&prj_ipn) {
+            Some(p) => p.clone(),
+            None => return vec![]
+        };
+
+        let bom_ipns = match prj.get_ver(ver) {
+            Some(mut version) => version.get_all_bom_ipns(),
+            None => return vec![]
+        };
+
+        /* Now that we have the IPNs, can convert to bom structs by looking them up in the cache */
+        let mut names: Vec<String> = vec![];
+
+        for ipn in bom_ipns {
+            match self.bom.get_value(&ipn) {
+                Some(v) => names.push(v.name.clone()),
+                None => return vec![] /* Bom error, just don't return anything */
+            }
+        }
+
+        return names;
+    }
 }
 
 
@@ -372,7 +434,7 @@ mod tests{
         /* Should no longer have any parts in the cache */
         assert_eq!(dc.part_type.len_inner(&ptype_test_name), 0);
         assert!((dc.part_type.is_empty_inner(&ptype_test_name)) );
-  
+
     }
 
     #[test]
@@ -386,7 +448,7 @@ mod tests{
 
         /* Add project */
         dc.prj.add( &mock.ipn, &mock.clone());
-        
+
         /* Check that project was added */
         assert!(!(dc.prj.is_empty()));
         assert!(dc.prj.exists(&mock.ipn));
@@ -414,7 +476,7 @@ mod tests{
 
         /* Add project */
         dc.bom.add( &mock.ipn, &mock.clone());
-        
+
         /* Check that project was added */
         assert!(!(dc.bom.is_empty()));
         assert!(dc.bom.exists(&mock.ipn));

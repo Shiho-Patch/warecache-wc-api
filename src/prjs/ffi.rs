@@ -85,7 +85,7 @@ pub extern "C" fn prj_to_json( ptr: *mut *mut prjs::Prj, string: *mut *mut c_cha
     }
     let cstring = std::ffi::CString::new(tmp_string).unwrap();
 
-    
+
     let length = cstring.as_bytes_with_nul().len();
 
     if string.is_null() {
@@ -154,6 +154,24 @@ pub extern "C" fn prj_get_pn( ptr: *mut *mut prjs::Prj, pn: *mut *mut c_char ) -
 }
 
 #[no_mangle]
+pub extern "C" fn prj_get_ipn( ptr: *mut *mut prjs::Prj) -> u64 {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return 0;
+        }
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **ptr;
+    }
+
+    return prj_ref.ipn;
+
+}
+
+
+#[no_mangle]
 pub extern "C" fn prj_get_time_created( ptr: *mut *mut prjs::Prj ) -> u64 {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
@@ -188,7 +206,7 @@ pub extern "C" fn prj_get_time_mod( ptr: *mut *mut prjs::Prj ) -> u64 {
 
 
 #[no_mangle]
-pub extern "C" fn prj_add_version( ptr: *mut *mut prjs::Prj, 
+pub extern "C" fn prj_add_version( ptr: *mut *mut prjs::Prj,
     version: *const c_char, author: *const c_char ) -> bool {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
@@ -204,7 +222,7 @@ pub extern "C" fn prj_add_version( ptr: *mut *mut prjs::Prj,
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
     let author_string = ffi_string::const_cchar_to_string(author);
 
@@ -230,7 +248,7 @@ pub extern "C" fn prj_rm_version( ptr: *mut *mut prjs::Prj, version: *const c_ch
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     prj_ref.rm_ver(&version_string);
@@ -319,7 +337,7 @@ pub extern "C" fn prj_get_version_subprjs_len( ptr: *mut *mut prjs::Prj, version
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     match prj_ref.get_ver(&version_string) {
@@ -341,7 +359,7 @@ pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, versio
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     let ipns_vec = match prj_ref.get_all_subprj_ipns(&version_string) {
@@ -431,7 +449,7 @@ pub extern "C" fn prj_version_edit_subprj(ptr: *mut *mut prjs::Prj, prj_version:
     else {
         return false;
     }
-    
+
 }
 
 
@@ -475,7 +493,7 @@ pub extern "C" fn prj_get_version_author( ptr: *mut *mut prjs::Prj, version: *co
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     let author_string = match prj_ref.get_ver(&version_string) {
@@ -597,7 +615,7 @@ pub extern "C" fn prj_version_edit_bom(ptr: *mut *mut prjs::Prj, prj_version: *c
     else {
         return false;
     }
-    
+
 }
 
 
@@ -615,7 +633,7 @@ pub extern "C" fn prj_get_version_boms_len( ptr: *mut *mut prjs::Prj, version: *
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     match prj_ref.get_ver(&version_string) {
@@ -637,7 +655,7 @@ pub extern "C" fn prj_get_version_boms( ptr: *mut *mut prjs::Prj, version: *cons
     unsafe{
         prj_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     let ipns = match prj_ref.get_all_bom_ipns(&version_string) {

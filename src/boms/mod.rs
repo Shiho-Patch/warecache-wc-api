@@ -8,7 +8,7 @@ use serde::{Serialize, Deserialize};
 use serde_json;
 
 //#[repr(C)]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bom {
     pub name: String,
@@ -19,7 +19,7 @@ pub struct Bom {
 }
 
 /// cbindgen:rename="BomVersion"
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(rename = "BomVersion")]
 pub struct BomVersion {
@@ -28,7 +28,7 @@ pub struct BomVersion {
     pub items: Vec<Item>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     #[serde(rename = "type")]
@@ -41,8 +41,8 @@ impl BomVersion {
     pub fn new( ver: &str ) -> Self {
         let current_time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
 
-        Self { 
-            version: ver.to_string(), 
+        Self {
+            version: ver.to_string(),
             items: Vec::new(),
             time_created: current_time,
         }
@@ -67,7 +67,7 @@ impl BomVersion {
     }
 
     pub fn rm_item( &mut self, ptype: &str, ipn: u64) {
-        self.items.retain( |x| (x.ipn != ipn)&&(x.type_field != ptype) );        
+        self.items.retain( |x| (x.ipn != ipn)&&(x.type_field != ptype) );
     }
 
     pub fn get_total_items( &self ) -> usize {
@@ -149,11 +149,25 @@ impl Bom {
 
         /* Update the modified time */
         self.time_mod = current_time;
-        self.versions.retain( |x| x.version != ver );   
+        self.versions.retain( |x| x.version != ver );
     }
 
     pub fn get_ver( self: &mut Self, ver: &str) -> Option<&mut BomVersion> {
         self.versions.iter_mut().find( |v| v.version == ver)
+    }
+
+    pub fn get_latest_ver( self: &mut Self ) -> Option<BomVersion> {
+        match self.versions.iter().max_by_key(|v| v.time_created ) {
+            Some(v) => Some(v.clone()),
+            None => None
+        }
+    }
+
+    pub fn get_latest_ver_name( self: &mut Self ) -> Option<String> {
+        match self.versions.iter().max_by_key(|v| v.time_created ) {
+            Some(v) => Some(v.version.clone()),
+            None => None
+        }
     }
 
     pub fn get_version_names( self: &Self ) -> Option<Vec<String>> {

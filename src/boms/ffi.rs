@@ -5,10 +5,10 @@ use crate::ffi_string;
 
 // #[no_mangle]
 // pub extern "C" fn new_bom_version(version: *mut c_char ) -> *mut *mut boms::BomVersion {
-    
+
 //     let version_string = ffi_string::cchar_to_string(version);
 //     let bom_version_data = boms::BomVersion::new( version_string.as_str() );
-    
+
 //     return Box::into_raw(Box::new(Box::into_raw(Box::new(bom_version_data))));
 // }
 
@@ -63,7 +63,7 @@ pub extern "C" fn bom_to_json( ptr: *mut *mut boms::Bom, string: *mut *mut c_cha
     }
     let cstring = std::ffi::CString::new(tmp_string).unwrap();
 
-    
+
     let length = cstring.as_bytes_with_nul().len();
 
     if string.is_null() {
@@ -107,7 +107,7 @@ pub extern "C" fn bom_new_version( ptr: *mut *mut boms::Bom, version: *const c_c
     unsafe{
         bom_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
     let bom_version = boms::BomVersion::new( version_string.as_str() );
 
@@ -131,7 +131,7 @@ pub extern "C" fn bom_rm_version( ptr: *mut *mut boms::Bom, version: *const c_ch
     unsafe{
         bom_ref = &mut **ptr;
     }
-    
+
     let version_string = ffi_string::const_cchar_to_string(version);
 
     bom_ref.rm_ver(&version_string);
@@ -173,7 +173,7 @@ pub extern "C" fn bom_version_add_item(ptr: *mut *mut boms::Bom, version: *const
         Some(v) => v.add_item(item),
         None => return false
     };
-    
+
 
     return true;
 
@@ -214,7 +214,7 @@ pub extern "C" fn bom_version_edit_item(ptr: *mut *mut boms::Bom, version: *cons
         Some(v) => v.edit_item(item),
         None => return false
     };
-    
+
 
     return true;
 
@@ -251,6 +251,49 @@ pub extern "C" fn bom_version_rm_item(ptr: *mut *mut boms::Bom, version: *const 
     }
 
     return true;
+
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_latest_version_name( ptr: *mut *mut boms::Bom, version: *mut *mut c_char ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    let vername = match bom_ref.get_latest_ver_name() {
+        Some(v) => v,
+        None => return 0
+    };
+    let len = vername.len();
+    unsafe {
+        *version = ffi_string::string_to_cchar(vername);
+    }
+    return len;
+
+}
+
+
+#[no_mangle]
+pub extern "C" fn bom_get_version_len( ptr: *mut *mut boms::Bom) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    bom_ref.versions.len()
 
 }
 

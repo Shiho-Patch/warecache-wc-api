@@ -1038,7 +1038,60 @@ pub extern "C" fn cache_get_prj_ipn_from_name( ptr: *mut *mut data::DataCache, q
     }
 }
 
+/// Get all Boms from project version
+#[no_mangle]
+pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ipn: u64, version: *mut c_char, boms: *mut *mut *mut boms::Bom ) -> usize {
+    if ptr.is_null() || version.is_null() {
+        return 0;
+    }
 
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ver_str = ffi_string::const_cchar_to_string(version);
+
+    let bom_vec = cache_ref.get_boms_for_prj_version(ipn, &ver_str);
+
+    let ffi_boms = ffi_string::vec_to_dptr(bom_vec);
+
+    unsafe {
+        *boms = ffi_boms.0;
+    }
+
+    std::mem::drop(version);
+
+    return ffi_boms.1;
+
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *mut c_char, boms: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || version.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ver_str = ffi_string::const_cchar_to_string(version);
+
+    let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
+
+    let ffi_boms = ffi_string::string_vec_to_cchar_ptr(bom_vec);
+
+    unsafe {
+        *boms = ffi_boms.0;
+    }
+
+    std::mem::drop(version);
+
+    return ffi_boms.1;
+
+}
 
 /// Use Query string to search for bom by name
 #[no_mangle]
@@ -1582,6 +1635,45 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
     }
 
     return nsensors;
+
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataCache, ptype: *mut c_char, ipn: u64, quantity: *mut u64) -> bool {
+    if ptr.is_null() || ptype.is_null() || quantity.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype = ffi_string::cchar_to_string(ptype);
+
+
+        /* Check if it exists in the local cache */
+    if !cache_ref.part_type.exists_inner(&ptype, &ipn) {
+        /* Try to get from remote */
+        if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &ipn) {
+            /* Couldn't get the part from the remote, it doesn't exist */
+            return false;
+        }
+    }
+
+    let result = match cache_ref.get_part_all_sensor_quantity(&ptype, ipn) {
+        Some(q) => {
+            unsafe {
+                *quantity = q;
+                true
+            }
+        },
+        None => {
+            false
+        }
+    };
+    std::mem::forget(ptype);
+    return result;
 
 }
 
