@@ -17,12 +17,12 @@ use super::FuzzySearch;
 use super::{NestedCache, RemoteConnection, RemoteInner};
 
 #[no_mangle]
-pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usize, maxboms: usize, maxinv: usize, maxptypes: usize ) -> *mut *mut data::DataCache {
+pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usize, maxboms: usize, maxptypes: usize ) -> *mut *mut data::DataCache {
     let unwrapped_config = match api::config::convert_config(config) {
         Some(c) => c,
         None => return ptr::null_mut()
     };
-    return Box::into_raw(Box::new(Box::into_raw(Box::new(data::DataCache::new(unwrapped_config, maxprjs, maxboms, maxinv, maxptypes)))));
+    return Box::into_raw(Box::new(Box::into_raw(Box::new(data::DataCache::new(unwrapped_config, maxprjs, maxboms, maxptypes)))));
 }
 
 #[no_mangle]
@@ -1689,9 +1689,8 @@ mod tests{
         let mock_config = api::config::mock_config();
         let maxprjs = 10;
         let maxboms = 10;
-        let maxinvs = 10;
         let maxptypes = 10;
-        return data::DataCache::new(mock_config, maxprjs, maxboms, maxinvs, maxptypes);
+        return data::DataCache::new(mock_config, maxprjs, maxboms, maxptypes);
     }
 
     fn setup_full_cache() -> data::DataCache {

@@ -1,6 +1,7 @@
 /* Data store, cache, and access for system */
 
 pub mod ffi;
+
 use crate::api::{self, container};
 use crate::{sensors, containers, prjs, boms};
 
@@ -9,6 +10,8 @@ use cache::*;
 
 pub mod search;
 use search::*;
+
+pub mod import;
 
 use std::collections::HashMap;
 //use std::sync::{Arc, RwLock};
@@ -208,7 +211,7 @@ pub struct DataCache {
 
 impl DataCache {
     /// Create new Data Cache
-    pub fn new( config: api::config::Config, maxprjs: usize, maxboms: usize, maxinvs: usize, maxptypes: usize  ) -> Self {
+    pub fn new( config: api::config::Config, maxprjs: usize, maxboms: usize, maxptypes: usize  ) -> Self {
         let prj_map =  PrjCache::new(Some(maxprjs));
         let bom_map = BomCache::new(Some(maxboms));
         let sensor_map= SensorCache::new(Some(128));
@@ -394,9 +397,8 @@ mod tests{
         let mock_config = api::config::mock_config();
         let maxprjs = 10;
         let maxboms = 10;
-        let maxinvs = 10;
         let maxptypes = 10;
-        return DataCache::new(mock_config, maxprjs, maxboms, maxinvs, maxptypes);
+        return DataCache::new(mock_config, maxprjs, maxboms, maxptypes);
     }
 
     use super::*;

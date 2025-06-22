@@ -78,7 +78,7 @@ impl Dist {
     }
 
     pub fn rm_price( self: &mut Self, q: u64) {
-        self.price.retain( |x| x.q != q );        
+        self.price.retain( |x| x.q != q );
     }
 
  }
@@ -101,6 +101,18 @@ pub enum PartStatus {
     LastTimeBuy,
     Obsolete,
     MaxStatus
+}
+
+impl From<String> for PartStatus {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "Production" => PartStatus::Prod,
+            "NRND" => PartStatus::Nrnd,
+            "Obsolete" => PartStatus::Obsolete,
+            "Last Time Buy" => PartStatus::LastTimeBuy,
+            _ => PartStatus::Unknown
+        }
+    }
 }
 
 impl From<u64> for PartStatus {
@@ -303,11 +315,11 @@ impl Part{
         return serde_json::to_string( &vector ).unwrap();
     }
 
-    pub fn new( ipn: u64, 
-                q: u64, 
-                status: PartStatus, 
-                ptype: String, 
-                mfg: String, 
+    pub fn new( ipn: u64,
+                q: u64,
+                status: PartStatus,
+                ptype: String,
+                mfg: String,
                 mpn: String,
               ) -> Self {
         Self {
@@ -356,7 +368,7 @@ impl Part{
     }
 
     pub fn rm_dist( self: &mut Self, dist: &str) {
-        self.info.remove( dist );     
+        self.info.remove( dist );
     }
 
     pub fn add_inv( self: &mut Self, inv: Inv ) {
@@ -364,7 +376,7 @@ impl Part{
     }
 
     pub fn rm_inv( self: &mut Self, loc: u64) {
-        self.inv.retain( |x| x.id != loc );        
+        self.inv.retain( |x| x.id != loc );
     }
 
     pub fn add_dist_price( self: &mut Self, name: &str, price: f64, q: u64 ) {
