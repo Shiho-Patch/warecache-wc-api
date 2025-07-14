@@ -129,6 +129,15 @@ impl SensorCache {
         }
     }
 
+    pub fn reset( self: &mut Self, config: &api::config::Config, sn: &str) -> bool {
+        match api::sensor::reset(config, sn) {
+            Ok(v) => {
+                self.edit(&v.serial, &v)
+            },
+            Err(_) => false
+        }
+    }
+
     pub fn get_from_ipn( self: &Self, ipn: u64) -> Option<sensors::Sensor> {
         let vec = self.iter()
             .filter(|x| x.value.ipn == ipn )

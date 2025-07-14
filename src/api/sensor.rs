@@ -106,7 +106,7 @@ pub fn register(config: &config::Config, sn: &str, ptype: &str, part_ipn: u64, q
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
-    match client.put(uri)
+    match client.post(uri)
         .json::<sensors::SensorPartRegister>(&part)
         .send() {
 
@@ -148,7 +148,8 @@ pub fn unregister(config: &config::Config, sn: &str) -> Result<sensors::Sensor, 
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
+    match client.put(uri)
+        .json::<str>(sn)
         .send() {
 
         Ok(response) => {
@@ -184,6 +185,49 @@ pub fn unregister(config: &config::Config, sn: &str) -> Result<sensors::Sensor, 
         }
     };
 }
+
+pub fn reset(config: &config::Config, sn: &str) -> Result<sensors::Sensor, String> {
+
+    let api_call = format!("sensors/{}", sn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.delete(uri)
+        .send() {
+
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::CREATED => {
+                    match response.json::<sensors::Sensor>() {
+                        Ok(v) => {
+                            return Ok(v)
+                        },
+                        Err(e) => {
+                            let string = format!("Error parsing json: {:?}", e);
+                            return Err(string);
+                        }
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => {
+                    return Err(String::from("Client sent incorrect data"));
+                },
+                reqwest::StatusCode::FORBIDDEN => {
+                    return Err(String::from("Client user is not allowed to register sensors"));
+                },
+                reqwest::StatusCode::CONFLICT => {
+                    return Err(String::from("Sensor may exist, but was not able to be edited"));
+                },
+                _ => {
+                    return Err(String::from("Unexpected error response from server"));
+                }
+            }
+        },
+        Err(e) => {
+            let retval = format!("Error with connecting to server: {}", e.to_string());
+            return Err(retval);
+        }
+    };
+}
+
 
 pub fn check_exists( config: &config::Config, sn: &str) -> bool {
     match get(config, sn) {

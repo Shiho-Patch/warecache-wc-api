@@ -1554,8 +1554,25 @@ pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, 
     std::mem::forget(serial_num_str);
 
     return retval;
+}
 
+#[no_mangle]
+pub extern "C" fn cache_sensor_reset( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
 
+    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    std::mem::forget(sn);
+    let retval = cache_ref.sensor.reset(&cache_ref.config, &serial_num_str);
+    std::mem::forget(serial_num_str);
+
+    return retval;
 }
 
 #[no_mangle]
