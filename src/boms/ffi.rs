@@ -90,6 +90,44 @@ pub extern "C" fn bom_from_json( json: *mut *mut c_char ) -> *mut *mut boms::Bom
     }
 }
 
+#[no_mangle]
+pub extern "C" fn bom_get_name( ptr: *mut *mut boms::Bom, name: *mut *mut c_char ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || name.is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    let len = bom_ref.name.len();
+    let name_string = ffi_string::string_to_cchar(bom_ref.name.clone());
+    unsafe {
+        *name = name_string;
+    }
+    return len;
+
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_ipn( ptr: *mut *mut boms::Bom) -> u64 {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    return bom_ref.ipn;
+
+}
 
 
 #[no_mangle]

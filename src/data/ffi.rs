@@ -188,6 +188,27 @@ pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::DataCache, ipns: *mut
 }
 
 #[no_mangle]
+pub extern "C" fn cache_get_all_prj_names( ptr: *mut *mut data::DataCache, names: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || names.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let prj_names = cache_ref.prj.values().iter().map(|x| x.name.clone()).collect();
+    let retval = ffi_string::string_vec_to_cchar_ptr(prj_names);
+
+    unsafe{
+        *names = retval.0;
+    }
+
+    return retval.1;
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::DataCache, names: *mut *mut *mut c_char ) -> usize {
     if ptr.is_null() || names.is_null(){
         return 0;
@@ -1002,7 +1023,7 @@ pub extern "C" fn cache_search_project_pn( ptr: *mut *mut data::DataCache, query
     }
 
     let query_str = ffi_string::const_cchar_to_string(query);
-    let query_pn: data::prjcache::PrjName = query_str.as_str().into();
+    let query_pn: data::prjcache::PrjPn = query_str.as_str().into();
 
 
     let ptype_vec = cache_ref.prj
