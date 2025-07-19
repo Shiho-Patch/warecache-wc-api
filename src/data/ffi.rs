@@ -398,13 +398,13 @@ pub extern "C" fn cache_get_part_from_mpn( ptr: *mut *mut data::DataCache, ptype
 
 
 #[no_mangle]
-pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut boms::Bom ) -> bool {
+pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut boms::Bom ) -> u64 {
     if ptr.is_null() {
-        return false;
+        return 0;
     }
 
     if bom.is_null() {
-        return false;
+        return 0;
     }
 
     let cache_ref: &mut data::DataCache;
@@ -417,9 +417,11 @@ pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut 
         bom_ref = &mut **bom;
     }
 
-    cache_ref.bom.add_remote( &cache_ref.config, &bom_ref.ipn, &bom_ref.clone());
+    match cache_ref.bom.add_remote( &cache_ref.config, &bom_ref.ipn, &bom_ref.clone()){
+        Some(v) => v,
+        None => 0
+    }
 
-    return true;
 }
 
 #[no_mangle]
@@ -505,6 +507,34 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
     cache_ref.prj.add_remote( &cache_ref.config,  &prj_ref.ipn, &prj_ref.clone());
 
     return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_edit_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    if prj.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **prj;
+    }
+
+    if !cache_ref.prj.edit(&prj_ref.ipn, &prj_ref) {
+        return false;
+    }
+
+    return cache_ref.prj.edit_remote( &cache_ref.config,  &prj_ref.ipn);
+
 }
 
 #[no_mangle]
