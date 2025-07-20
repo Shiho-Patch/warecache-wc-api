@@ -181,6 +181,28 @@ pub extern "C" fn bom_rm_version( ptr: *mut *mut boms::Bom, version: *const c_ch
 }
 
 #[no_mangle]
+pub extern "C" fn bom_version_item_len(ptr: *mut *mut boms::Bom, version: *const c_char) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() {
+            return 0;
+        }
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    match bom_ref.get_ver(&ver_string) {
+        Some(bver) => bver.items.len(),
+        None => 0
+    }
+
+}
+
+#[no_mangle]
 pub extern "C" fn bom_version_add_item(ptr: *mut *mut boms::Bom, version: *const c_char,  ptype: *const c_char, ipn: u64, q: u64) -> bool {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
@@ -259,6 +281,37 @@ pub extern "C" fn bom_version_edit_item(ptr: *mut *mut boms::Bom, version: *cons
 
 
     return true;
+
+}
+
+#[no_mangle]
+pub extern "C" fn bom_version_get_item(ptr: *mut *mut boms::Bom, version: *const c_char,  idx: usize) -> *mut *mut boms::Item {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+
+        if version.is_null() {
+            return ptr::null_mut();
+        }
+
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    /* Find the specific version, and add the item to it */
+    let item = match bom_ref.get_ver(&ver_string) {
+        Some(v) => v.get_item_from_idx(idx),
+        None => return ptr::null_mut()
+
+    };
+
+    return Box::into_raw(Box::new(Box::into_raw(Box::new(item.clone()))));
 
 }
 
@@ -416,6 +469,48 @@ pub extern "C" fn bom_get_version_time_created( ptr: *mut *mut boms::Bom, versio
     };
 
     return ver.time_created;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_item_get_ipn(ptr: *mut *mut boms::Item ) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe {
+        item_ref = &mut **ptr;
+    }
+    return item_ref.ipn;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_item_get_q(ptr: *mut *mut boms::Item ) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe {
+        item_ref = &mut **ptr;
+    }
+    return item_ref.q;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_item_get_ptype(ptr: *mut *mut boms::Item ) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe {
+        item_ref = &mut **ptr;
+    }
+    let ptype = item_ref.type_field.clone();
+
+    return ffi_string::string_to_cchar_ptr(ptype);
+
 }
 
 #[cfg(test)]

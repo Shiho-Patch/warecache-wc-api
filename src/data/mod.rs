@@ -3,7 +3,7 @@
 pub mod ffi;
 
 use crate::api::{self, container};
-use crate::{sensors, containers, prjs, boms};
+use crate::{sensors, containers, prjs, boms, parts};
 
 pub mod cache;
 use cache::*;
@@ -363,10 +363,12 @@ impl DataCache {
             None => return vec![]
         };
 
-        let bom_ipns = match prj.get_ver(ver) {
-            Some(mut version) => version.get_all_bom_ipns(),
+        let mut prj_ver= match prj.get_ver(ver) {
+            Some(mut version) => version,
             None => return vec![]
         };
+
+        let bom_ipns = prj_ver.get_all_bom_ipns();
 
         /* Now that we have the IPNs, can convert to bom structs by looking them up in the cache */
         let mut names: Vec<String> = vec![];
@@ -380,6 +382,28 @@ impl DataCache {
 
         return names;
     }
+
+    pub fn get_parts_from_bom(self: &Self, bom: &mut boms::Bom, version: &str) -> Vec<parts::Part> {
+        let bom_version = match bom.get_ver(version) {
+            Some(v) => v,
+            None => return vec![]
+        };
+
+        let mut parts = vec![];
+        for item in bom_version.items.iter() {
+            match self.part_type.get_value(&item.type_field ) {
+                Some(v) => {
+                    match v.get(&item.ipn) {
+                        Some(part) => parts.push(part.value.clone()),
+                        None => return vec![]
+                    }
+                },
+                None => return vec![]
+            }
+        }
+        return parts
+    }
+
 }
 
 

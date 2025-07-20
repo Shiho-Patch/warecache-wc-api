@@ -538,6 +538,38 @@ pub extern "C" fn cache_edit_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut
 }
 
 #[no_mangle]
+pub extern "C" fn cache_prj_add_version( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    if prj.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **prj;
+    }
+
+    let version_str= ffi_string::const_cchar_to_string(version);
+
+    let prjver = match prj_ref.get_ver(&version_str) {
+        Some(v) => v,
+        None => return false
+    };
+
+    cache_ref.prj.add_version_remote(&cache_ref.config, &prj_ref.ipn, &prjver)
+}
+
+
+
+#[no_mangle]
 pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, prjs: *mut *mut *mut prjs::Prj) -> usize {
     if ptr.is_null() || prjs.is_null() {
         return 0;
@@ -1144,6 +1176,42 @@ pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::Data
 
 }
 
+#[no_mangle]
+pub extern "C" fn cache_get_bom_from_prj_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *mut c_char, name: *const c_char ) -> *mut *mut boms::Bom  {
+    if ptr.is_null() || version.is_null() || name.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ver_str = ffi_string::const_cchar_to_string(version);
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+
+    let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
+
+    // /* Check for name in bom_vec */
+    // if bom_vec.contains(&name_str) {
+    //     return std::ptr::null_mut();
+    // }
+
+    std::mem::drop(version);
+    std::mem::drop(name);
+
+    let boms = cache_ref.bom.search(&name_str);
+
+    if boms.len() == 1 {
+        return Box::into_raw(Box::new(Box::into_raw(Box::new(boms[0].clone()))));
+    }
+    else {
+        return std::ptr::null_mut();
+    }
+
+}
+
 /// Use Query string to search for bom by name
 #[no_mangle]
 pub extern "C" fn cache_search_bom_name( ptr: *mut *mut data::DataCache, query: *const c_char, boms: *mut *mut *mut c_char) -> usize {
@@ -1171,6 +1239,84 @@ pub extern "C" fn cache_search_bom_name( ptr: *mut *mut data::DataCache, query: 
     return retval.1;
 }
 
+
+#[no_mangle]
+pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, parts: *mut *mut *mut parts::Part) -> usize {
+
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    /* Check if the BOM exists in the local cache; try to get from the remote if not found */
+    if !cache_ref.bom.exists(&ipn) {
+        /* Not found locally, get from remote */
+        if !cache_ref.bom.get_remote(&cache_ref.config, &ipn) {
+            /* Was not found on remote, doesn't exist */
+            return 0;
+        }
+    }
+
+    /* At this point, either the bom is already present in the cache or was updated from the remote */
+    let mut bom = match cache_ref.bom.get_value(&ipn) {
+        Some(v) => v.clone(),
+        /* Something weird happened, should have returned something at this point so just give a null pointer */
+        None => return 0
+    };
+
+    /* Convert each bom item into a part */
+    let part_vec = cache_ref.get_parts_from_bom(&mut bom, &ver_string);
+
+    let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
+    unsafe {
+        *parts = retval.0;
+    }
+    return retval.1;
+    
+}
+
+#[no_mangle]
+pub extern "C" fn cache_bom_line_to_part(ptr: *mut *mut data::DataCache, item: *mut *mut boms::Item) -> *mut *mut parts::Part {
+    if ptr.is_null() || item.is_null() {
+        return ptr::null_mut();
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe{
+        item_ref = &mut **item;
+    }
+
+    let ptype = item_ref.type_field.clone();
+    let ipn = item_ref.ipn;
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+
+    /* Check if it exists in the local cache */
+    if !cache_ref.part_type.exists_inner(&ptype, &ipn) {
+        /* Try to get from remote */
+        if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &ipn) {
+            /* Couldn't get the part from the remote, it doesn't exist */
+            return ptr::null_mut()
+        }
+    }
+
+    /* Whether or not the cache was updated properly from the remote, try and get the new part */
+    match cache_ref.part_type.get_value_inner(&ptype, &ipn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        /* Something weird happened, just return a null pointer */
+        None => return ptr::null_mut()
+    }
+}
 
 /// Update local cache from remote data
 #[no_mangle]
