@@ -27,7 +27,7 @@ pub extern "C" fn free_sensor( ptr: *mut *mut sensors::Sensor) -> bool {
 pub extern "C" fn sensor_get_serial( ptr: *mut *mut sensors::Sensor ) -> *mut *mut c_char {
     if ptr.is_null() {
         return ptr::null_mut();
-    }    
+    }
 
     let sensor_ref: &mut sensors::Sensor;
     unsafe {
@@ -41,21 +41,21 @@ pub extern "C" fn sensor_get_serial( ptr: *mut *mut sensors::Sensor ) -> *mut *m
 pub extern "C" fn sensor_get_quantity(ptr: *mut *mut sensors::Sensor) -> u64 {
     if ptr.is_null() {
         return u64::MAX;
-    }    
+    }
 
     let sensor_ref: &mut sensors::Sensor;
     unsafe {
         sensor_ref = &mut **ptr;
     }
 
-    return sensor_ref.quantity;    
+    return sensor_ref.quantity;
 }
 
 #[no_mangle]
 pub extern "C" fn sensor_get_last_updated( ptr: *mut *mut sensors::Sensor) -> i64 {
     if ptr.is_null() {
         return 0;
-    }    
+    }
 
     let sensor_ref: &mut sensors::Sensor;
     unsafe {
@@ -76,7 +76,7 @@ pub extern "C" fn sensor_get_last_updated( ptr: *mut *mut sensors::Sensor) -> i6
 pub extern "C" fn sensor_get_first_registered( ptr: *mut *mut sensors::Sensor) -> i64 {
     if ptr.is_null() {
         return 0;
-    }    
+    }
 
     let sensor_ref: &mut sensors::Sensor;
     unsafe {
@@ -84,4 +84,18 @@ pub extern "C" fn sensor_get_first_registered( ptr: *mut *mut sensors::Sensor) -
     }
 
     return sensor_ref.first_registered.timestamp();
+}
+
+#[no_mangle]
+pub extern "C" fn sensor_check_registered( ptr: *mut *mut sensors::Sensor) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    let sensor_ref: &mut sensors::Sensor;
+    unsafe {
+        sensor_ref = &mut **ptr;
+    }
+
+    return !(sensor_ref.part_type == "");
 }

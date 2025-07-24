@@ -3,7 +3,7 @@ use rust_decimal::prelude::*;
 use csv;
 use super::*;
 
-use crate::{boms, data::{cache::RemoteInner, DataCache}, parts, prjs};
+use crate::{data::{cache::RemoteInner, DataCache}, parts};
 
 
 fn parse_fields(ptype: &str, line_src: CsvLine) -> Result<parts::Part, String> {

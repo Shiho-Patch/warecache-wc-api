@@ -404,6 +404,24 @@ impl DataCache {
         return parts
     }
 
+    pub fn bom_line_to_part(self: &mut Self, line: &boms::Item) -> Option<parts::Part> {
+        /* Check if it exists in the local cache */
+        if !self.part_type.exists_inner(&line.type_field, &line.ipn) {
+            /* Try to get from remote */
+            if !self.part_type.get_remote_inner(&self.config, &line.type_field, &line.ipn) {
+                /* Couldn't get the part from the remote, it doesn't exist */
+                return None;
+            }
+        }
+
+        /* Whether or not the cache was updated properly from the remote, try and get the new part */
+        match self.part_type.get_value_inner(&line.type_field, &line.ipn) {
+            Some(v) => return Some(v.clone()),
+            /* Something weird happened, just return a null pointer */
+            None => return None
+        }
+    }
+
 }
 
 

@@ -1287,35 +1287,40 @@ pub extern "C" fn cache_bom_line_to_part(ptr: *mut *mut data::DataCache, item: *
         return ptr::null_mut();
     }
 
-    let item_ref: &mut boms::Item;
+    let item_ref: & boms::Item;
     unsafe{
-        item_ref = &mut **item;
+        item_ref = & **item;
     }
 
-    let ptype = item_ref.type_field.clone();
-    let ipn = item_ref.ipn;
+    // let ptype = item_ref.type_field.clone();
+    // let ipn = item_ref.ipn;
 
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
     }
 
-
-    /* Check if it exists in the local cache */
-    if !cache_ref.part_type.exists_inner(&ptype, &ipn) {
-        /* Try to get from remote */
-        if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &ipn) {
-            /* Couldn't get the part from the remote, it doesn't exist */
-            return ptr::null_mut()
-        }
+    match cache_ref.bom_line_to_part(item_ref) {
+        Some(v) => Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+        None => ptr::null_mut()
     }
 
-    /* Whether or not the cache was updated properly from the remote, try and get the new part */
-    match cache_ref.part_type.get_value_inner(&ptype, &ipn) {
-        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
-        /* Something weird happened, just return a null pointer */
-        None => return ptr::null_mut()
-    }
+
+    // /* Check if it exists in the local cache */
+    // if !cache_ref.part_type.exists_inner(&ptype, &ipn) {
+    //     /* Try to get from remote */
+    //     if !cache_ref.part_type.get_remote_inner(&cache_ref.config, &ptype, &ipn) {
+    //         /* Couldn't get the part from the remote, it doesn't exist */
+    //         return ptr::null_mut()
+    //     }
+    // }
+
+    // /* Whether or not the cache was updated properly from the remote, try and get the new part */
+    // match cache_ref.part_type.get_value_inner(&ptype, &ipn) {
+    //     Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+    //     /* Something weird happened, just return a null pointer */
+    //     None => return ptr::null_mut()
+    // }
 }
 
 /// Update local cache from remote data

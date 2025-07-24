@@ -2,6 +2,7 @@ use serde::{Serialize, Deserialize};
 use std::{collections::HashMap, str::FromStr};
 
 pub mod part_csv;
+pub mod bom_csv;
 pub mod ffi;
 
 /// Create csv line into hashmap
@@ -17,3 +18,7 @@ pub fn csv_to_hash(file: &str) -> Vec<CsvLine> {
     }
     return lines;
 }
+
+// pub trait CsvImport {
+//     fn import(cache: &mut DataCache, ptype: &str, file: &str) -> Self;
+// }

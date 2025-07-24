@@ -1,0 +1,156 @@
+use serde::{Serialize, Deserialize};
+use rust_decimal::prelude::*;
+use csv;
+use super::*;
+
+use crate::{boms, data::{cache::RemoteInner, RemoteConnection, search::FuzzySearch, DataCache}, parts};
+
+
+/// Parse csv line into bom item line
+fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, String> {
+
+    /* Required fields */
+    let mut mfg: String = "".into();
+    let mut mpn: String = "".into();
+    let mut ptype: String = "".into();
+    let mut quantity: u64 = 0;
+    let mut line = line_src.clone();
+
+
+    for (key, value) in line.clone().into_iter() {
+        match key.as_str() {
+            "MFG" => {
+                mfg = value;
+                line.remove(&key);
+            },
+            "MPN" => {
+                mpn = value;
+                line.remove(&key);
+            },
+            "Type" => {
+                ptype = value;
+                line.remove(&key);
+            },
+            "Quantity" => {
+                quantity = match value.parse() {
+                    Ok(v) => v,
+                    Err(e) => return Err(format!("Error: {}", e))
+                };
+                line.remove(&key);
+            },
+            _ => {}
+        }
+    }
+
+    if mfg == "" {
+        return Err("Missing Manufacturer Name".to_string())
+    } 
+    if (mpn == "") {
+        return Err("Missing Manufacturer Part Number".to_string())
+    }
+    if (ptype == "") {
+        return Err("Missing Part Type".to_string())
+    }  
+    if  (quantity == 0) {
+        return Err("Quantity set to zero".to_string())
+    }
+
+
+    /* Fields have been filled out, can continue */
+
+
+    /* Determine if part type exists */
+    if !cache.part_type.exists(&ptype) {
+        return Err(format!("Part type {} does not exist", ptype))
+    }
+
+    /* Check that part exists */
+    let ipn = match cache.part_type.find_ipn_from_mpn(&ptype, &mpn) {
+        Some(v) => v,
+        None => return Err(format!("Could not find part with part type, MPN: {} | {}", ptype, mpn))
+    };
+
+    Ok(
+        boms::Item {
+            type_field: ptype,
+            ipn: ipn,
+            q: quantity
+        }
+    )
+    
+}
+
+
+/// Create new bom from CSV import
+/// Rquires name and version to be specified
+pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &str) -> Result<u64, String> {
+
+    let bom_search = cache.bom.search(name);
+
+    if bom_search.len() == 1 {
+        /* BOM was found */
+    }
+    else if bom_search.len() == 0 {
+        /* BOM wasn't found, can create new one */
+    }
+    else {
+        /* Too many choices, return error */
+        return Err(format!("Cannot find the correct bom for name: {}", name))
+    }
+
+    let lines = super::csv_to_hash(file);
+    let mut bom_version = boms::BomVersion::new(version);
+
+    for line in lines.into_iter() {
+        let item = match parse_fields(&cache, line) {
+            Ok(v) => v,
+            Err(e) => return Err(e)
+        };
+
+        bom_version.add_item(item);
+
+    }
+
+    /* Create new BOM, with specified version */
+    let bom = boms::Bom::new(0, name, Some(vec![bom_version]));
+    let ipn = 0;
+    /* Add to cache */
+    match cache.bom.add_remote(&cache.config, &ipn, &bom) {
+        Some(v) => return Ok(v),
+        None => return Err("Could not add bom to cache".to_string())
+    }
+}
+
+/// Add new BOM version to existing BOM
+pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, file: &str) -> Result<(), String> {
+    /* Get bom from name */
+    let bom_search = cache.bom.search(name);
+    
+    if bom_search.len() != 1 {
+        return Err("Issue with finding specific bom to add version to".to_string())
+    }
+
+    let ipn = bom_search[0].ipn;
+
+    let lines = super::csv_to_hash(file);
+    let mut bom_version = boms::BomVersion::new(version);
+
+    for line in lines.into_iter() {
+        let item = match parse_fields(&cache, line) {
+            Ok(v) => v,
+            Err(e) => return Err(e)
+        };
+
+        bom_version.add_item(item);
+
+    }
+
+    /* Add to cache */
+    if cache.bom.add_version_remote(&cache.config, &ipn, &bom_version) {
+        return Ok(())
+    }
+    else {
+        return Err("Could not add bom to cache".to_string())
+    }
+
+}

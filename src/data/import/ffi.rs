@@ -28,3 +28,28 @@ pub extern "C" fn import_part_csv(ptr: *mut *mut data::DataCache, ptype: *mut c_
 
     return true;
 }
+
+#[no_mangle]
+pub extern "C" fn import_bom_csv(ptr: *mut *mut data::DataCache, name: *mut c_char, version: *mut c_char, file: *mut c_char ) -> bool {
+    if ptr.is_null() || file.is_null() || version.is_null() || name.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe {
+        cache_ref = &mut **ptr;
+    }
+
+    let file_str = ffi_string::const_cchar_to_string(file);
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let version_str = ffi_string::const_cchar_to_string(version);
+
+
+    let _ = super::bom_csv::import_csv_bom(cache_ref, &name_str, &version_str, &file_str);
+
+    /* Leaving commented out, unless needed */
+    // std::mem::drop(ptype_str);
+    // std::mem::drop(file_str);
+
+    return true;
+}
