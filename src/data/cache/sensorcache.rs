@@ -1,5 +1,8 @@
-use crate::sensors::{self, Sensor};
-use super::cache::{self, RemoteConnection};
+#![allow(unused_variables)]
+
+
+use crate::sensors::{self};
+use super::cache::{self};
 use crate::api;
 use crate::data::FuzzySearch;
 

@@ -1,9 +1,9 @@
-use serde::{Serialize, Deserialize};
-use rust_decimal::prelude::*;
-use csv;
+// use serde::{Serialize, Deserialize};
+// use rust_decimal::prelude::*;
+// use csv;
 use super::*;
 
-use crate::{boms, data::{cache::RemoteInner, RemoteConnection, search::FuzzySearch, DataCache}, parts};
+use crate::{boms, data::{RemoteConnection, search::FuzzySearch, DataCache}}; //, cache::RemoteInner}, parts};
 
 
 /// Parse csv line into bom item line
@@ -45,13 +45,13 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
     if mfg == "" {
         return Err("Missing Manufacturer Name".to_string())
     } 
-    if (mpn == "") {
+    if mpn == "" {
         return Err("Missing Manufacturer Part Number".to_string())
     }
-    if (ptype == "") {
+    if ptype == "" {
         return Err("Missing Part Type".to_string())
     }  
-    if  (quantity == 0) {
+    if quantity == 0 {
         return Err("Quantity set to zero".to_string())
     }
 

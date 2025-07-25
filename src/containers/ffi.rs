@@ -1,5 +1,5 @@
-use std::{ffi::c_char, ptr};
-use crate::{containers, sensors};
+use std::{ffi::c_char};
+use crate::containers;
 use crate::ffi_string;
 
 #[no_mangle]

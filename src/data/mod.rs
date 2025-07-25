@@ -2,8 +2,8 @@
 
 pub mod ffi;
 
-use crate::api::{self, container};
-use crate::{sensors, containers, prjs, boms, parts};
+use crate::api::{self};
+use crate::{sensors, containers, boms, parts}; // prjs};
 
 pub mod cache;
 use cache::*;
@@ -12,6 +12,8 @@ pub mod search;
 use search::*;
 
 pub mod import;
+
+pub mod analytics;
 
 use std::collections::HashMap;
 //use std::sync::{Arc, RwLock};
@@ -333,7 +335,7 @@ impl DataCache {
     }
     pub fn get_boms_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<boms::Bom> {
         /* Check that project exists first */
-        let mut prj = match self.prj.get_value(&prj_ipn) {
+        let prj = match self.prj.get_value(&prj_ipn) {
             Some(p) => p.clone(),
             None => return vec![]
         };
@@ -358,13 +360,13 @@ impl DataCache {
 
     pub fn get_bom_names_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<String> {
         /* Check that project exists first */
-        let mut prj = match self.prj.get_value(&prj_ipn) {
+        let prj = match self.prj.get_value(&prj_ipn) {
             Some(p) => p.clone(),
             None => return vec![]
         };
 
         let mut prj_ver= match prj.get_ver(ver) {
-            Some(mut version) => version,
+            Some(version) => version,
             None => return vec![]
         };
 
@@ -425,7 +427,28 @@ impl DataCache {
 }
 
 
+// pub fn consolidate_boms(value: prjs::PrjVersion, cache: &DataCache) -> Vec<boms::Item> {
+//     /* Convert subprojects into actual projects */
+//     let subprjs = prjs::PrjVersion::from_cache_vec(value.subprjs, cache);
 
+//     /* Get boms from subprojects */
+//     let mut boms: Vec<boms::BomVersion> = vec![];
+
+//     for sp in subprjs.into_iter() {
+//         let mut sp_bvec = boms::BomVersion::from_cache_vec(sp.boms, cache);
+//         let subprj_q = sp.
+//         sp_bvec.into_iter_mut().map(|x| x.)
+//         boms.extend(sp_bvec);
+//     }
+
+//     /*  */
+
+//     /* Consolidate Bom to vector array */
+//     let items: Vec<boms::Item> = vec![];
+
+//     return items;
+    
+// }
 
 
 #[cfg(test)]

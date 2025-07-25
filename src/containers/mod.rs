@@ -1,9 +1,9 @@
-use chrono::{TimeZone, Utc};
+// use chrono::{TimeZone, Utc};
 use std::collections::HashMap;
 use serde::{Serialize, Deserialize};
-use serde_json;
+// use serde_json;
 use serde_json_any_key::*;
-use super::sensors::*;
+// use super::sensors::*;
 pub mod ffi;
 
 
@@ -64,10 +64,10 @@ impl Container {
         };
 
         let current = self.sensors.get(&cpos).unwrap();
-        if (xpos > self.xmax || ypos > self.ymax ) {
+        if xpos > self.xmax || ypos > self.ymax {
             return Some(self);
         }
-        else if( current.is_none() ) {
+        else if current.is_none() {
             self.sensors.entry(cpos).and_modify(|e | {*e = Some(sensor)} );
         }
         else {

@@ -276,11 +276,8 @@ impl Prj {
         self.versions.retain( |x| x.version != ver );        
     }
 
-    pub fn get_ver( self: &mut Self, ver: &str) -> Option<PrjVersion> {
-        match self.versions.iter().find( |v| v.version == ver) {
-            Some(v) => Some(v.clone()),
-            None => None
-        }
+    pub fn get_ver( self: &Self, ver: &str) -> Option<PrjVersion> {
+        self.versions.iter().find( |v| v.version == ver).cloned()
     }
 
     pub fn get_ver_mut( self: &mut Self, ver: &str) -> Option<&mut PrjVersion> {

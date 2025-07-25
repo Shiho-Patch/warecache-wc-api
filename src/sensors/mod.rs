@@ -1,7 +1,5 @@
-use chrono::{DateTime, TimeZone, Utc};
-use std::collections::HashMap;
+use chrono::{DateTime, Utc}; //, TimeZone};
 use serde::{Serialize, Deserialize};
-use serde_json;
 
 pub mod ffi;
 

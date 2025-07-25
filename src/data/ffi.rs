@@ -1,4 +1,7 @@
 #![allow(unused_assignments)]
+#![allow(unused_variables)]
+#![allow(forgetting_copy_types)]
+
 
 use std::{ffi::c_char, ptr};
 
@@ -1143,7 +1146,8 @@ pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ip
         *boms = ffi_boms.0;
     }
 
-    std::mem::drop(version);
+    std::mem::forget(version);
+    let _ = version;
 
     return ffi_boms.1;
 
@@ -1170,7 +1174,8 @@ pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::Data
         *boms = ffi_boms.0;
     }
 
-    std::mem::drop(version);
+    std::mem::forget(version);
+    let _ = version;
 
     return ffi_boms.1;
 
@@ -1191,15 +1196,16 @@ pub extern "C" fn cache_get_bom_from_prj_version( ptr: *mut *mut data::DataCache
     let name_str = ffi_string::const_cchar_to_string(name);
 
 
-    let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
+    // TODO: Broken, need to figure out why there are issues with trying to find the correct BOM
+    // let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
 
     // /* Check for name in bom_vec */
     // if bom_vec.contains(&name_str) {
     //     return std::ptr::null_mut();
     // }
 
-    std::mem::drop(version);
-    std::mem::drop(name);
+    std::mem::forget(version);
+    std::mem::forget(name);
 
     let boms = cache_ref.bom.search(&name_str);
 

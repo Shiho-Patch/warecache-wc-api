@@ -152,7 +152,11 @@ impl Bom {
         self.versions.retain( |x| x.version != ver );
     }
 
-    pub fn get_ver( self: &mut Self, ver: &str) -> Option<&mut BomVersion> {
+    pub fn get_ver( self: &Self, ver: &str) -> Option<BomVersion> {
+        self.versions.iter().find( |v| v.version == ver).cloned()
+    }
+
+    pub fn get_ver_mut( self: &mut Self, ver: &str) -> Option<&mut BomVersion> {
         self.versions.iter_mut().find( |v| v.version == ver)
     }
 

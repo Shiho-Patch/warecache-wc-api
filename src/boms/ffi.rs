@@ -1,3 +1,5 @@
+#![allow(forgetting_copy_types)]
+
 use std::{ffi::c_char, ptr};
 use crate::boms;
 use crate::ffi_string;
@@ -233,7 +235,7 @@ pub extern "C" fn bom_version_add_item(ptr: *mut *mut boms::Bom, version: *const
     };
 
     /* Find the specific version, and add the item to it */
-    match bom_ref.get_ver(&ver_string){
+    match bom_ref.get_ver_mut(&ver_string){
         Some(v) => v.add_item(item),
         None => return false
     };
@@ -274,7 +276,7 @@ pub extern "C" fn bom_version_edit_item(ptr: *mut *mut boms::Bom, version: *cons
     };
 
     /* Find the specific version, and add the item to it */
-    match bom_ref.get_ver(&ver_string){
+    match bom_ref.get_ver_mut(&ver_string){
         Some(v) => v.edit_item(item),
         None => return false
     };
@@ -340,7 +342,7 @@ pub extern "C" fn bom_version_rm_item(ptr: *mut *mut boms::Bom, version: *const 
     }
 
     /* Find the specific version, and add the item to it */
-    match bom_ref.get_ver(&ver_string) {
+    match bom_ref.get_ver_mut(&ver_string) {
         Some(v) => v.rm_item(ffi_string::const_cchar_to_string(ptype).as_str(), ipn),
         None => return false
     }

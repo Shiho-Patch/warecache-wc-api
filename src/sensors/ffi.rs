@@ -1,7 +1,6 @@
 use std::{ffi::c_char, ptr};
 use crate::sensors;
 use crate::ffi_string;
-use crate::api::config;
 
 #[no_mangle]
 pub extern "C" fn new_sensor(sn: *mut c_char, quantity: u64) -> *mut *mut sensors::Sensor {
