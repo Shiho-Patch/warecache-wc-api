@@ -111,6 +111,80 @@ pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -
 
 }
 
+/// Get all parts of a specific part type with a certain lifecycle status
+pub fn get_ptype_parts_lifecycle(cache: &DataCache, ptype: &str, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
+    let part_type = match cache.part_type.get_value(&ptype.to_string()) {
+        Some(v) => v,
+        None => return Err(format!("Part type: {} does not exist.", ptype))
+    };
+
+    let parts = part_type.values().iter()
+        .filter(|x| x.status == status )
+        .map(|x| x.clone())
+        .collect::<Vec<parts::Part>>();
+
+    return Ok(parts);
+}
+
+/// Get number of parts that are in a specific lifecycle
+pub fn get_ptype_parts_lifecycle_len(cache: &DataCache, ptype: &str, status: parts::PartStatus ) -> Result<usize, String> {
+    let parts = get_ptype_parts_lifecycle(cache, ptype, status)?;
+    return Ok(parts.len());
+}
+
+/// Find all parts with a given distributor name
+pub fn get_parts_from_dist(cache: &DataCache, dist_name: &str) -> Vec<parts::Part> {
+    let mut total_parts = vec![];
+    for ptype in cache.part_type.iter() {
+        let parts = ptype.value.values().iter()
+            .filter(|x| x.get_dist(dist_name).is_some() )
+            .map(|x| x.clone())
+            .collect::<Vec<parts::Part>>();
+        total_parts.extend(parts);
+    }
+
+    return total_parts;
+}
+
+/// Find related parts in the cache for a given info field
+pub fn get_related_part( cache: &DataCache, ptype: &str, key: &str, val: &str ) -> Result<Vec<parts::Part>, String> {
+    let part_type = match cache.part_type.get_value(&ptype.to_string()) {
+        Some(v) => v,
+        None => return Err(format!("Part type: {} does not exist.", ptype))
+    };
+
+    /* Filter out parts that have the same value for a specific info field */
+    let parts = part_type.values().iter()
+        .filter(|x| {
+            match x.get_info(key) {
+                Some(v) => *v == val.to_string(),
+                None => false
+            }
+        })
+        .map(|x| x.clone())
+        .collect::<Vec<parts::Part>>();
+
+    return Ok(parts);
+}
+
+/// Returns a vector of parts that have a specific lifecycle
+pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
+    let items = get_all_parts_for_prjver(cache, prj);
+    let mut parts: Vec<parts::Part> = vec![];
+    for item in items.into_iter() {
+        let part = match parts::Part::from_cache(&item, cache) {
+            Some(p) => p,
+            None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
+        };
+        if part.status == status {
+            parts.push(part);
+        }
+    }
+
+    return Ok(parts);
+}
+
+
 // #[cfg(test)]
 // mod tests{
 //     use super::*;

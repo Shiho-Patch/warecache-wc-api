@@ -426,31 +426,6 @@ impl DataCache {
 
 }
 
-
-// pub fn consolidate_boms(value: prjs::PrjVersion, cache: &DataCache) -> Vec<boms::Item> {
-//     /* Convert subprojects into actual projects */
-//     let subprjs = prjs::PrjVersion::from_cache_vec(value.subprjs, cache);
-
-//     /* Get boms from subprojects */
-//     let mut boms: Vec<boms::BomVersion> = vec![];
-
-//     for sp in subprjs.into_iter() {
-//         let mut sp_bvec = boms::BomVersion::from_cache_vec(sp.boms, cache);
-//         let subprj_q = sp.
-//         sp_bvec.into_iter_mut().map(|x| x.)
-//         boms.extend(sp_bvec);
-//     }
-
-//     /*  */
-
-//     /* Consolidate Bom to vector array */
-//     let items: Vec<boms::Item> = vec![];
-
-//     return items;
-    
-// }
-
-
 #[cfg(test)]
 mod tests{
     use crate::parts;

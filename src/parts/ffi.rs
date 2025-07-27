@@ -281,8 +281,10 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
         part_ref = &mut **ptr;
     }
     let k_str =ffi_string::const_cchar_to_string(k);
-    let val = part_ref.info[k_str.as_str()].clone();
-    return ffi_string::string_to_cchar_ptr(val);
+    match part_ref.get_info(&k_str) {
+        Some(v) => ffi_string::string_to_cchar_ptr(v.to_string()),
+        None => ptr::null_mut()
+    }   
 }
 
 #[no_mangle]

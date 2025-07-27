@@ -339,6 +339,10 @@ impl Part{
         self.info.insert( k.to_string(), v.to_string() );
     }
 
+    pub fn get_info( self: &Self, k: &str ) -> Option<&String> {
+        self.info.get(k)
+    }
+
     pub fn rm_info( self: &mut Self, k: &str ) {
         self.info.remove( k );
     }
@@ -365,6 +369,10 @@ impl Part{
 
     pub fn add_dist( self: &mut Self, name: &str, dist: Dist ) {
         self.dist.insert( name.to_string(), dist );
+    }
+
+    pub fn get_dist( self: &Self, name: &str ) -> Option<&Dist> {
+        self.dist.get(name)
     }
 
     pub fn rm_dist( self: &mut Self, dist: &str) {
