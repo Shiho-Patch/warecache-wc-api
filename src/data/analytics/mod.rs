@@ -16,7 +16,10 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
         let subprj_q = subprj.q;
         let p = match prjs::PrjVersion::from_cache(&subprj, cache) {
             Some(v) => v,
-            None => return vec![]
+            None => {
+                println!("Issue getting project version from cache: {}:{}", subprj.ipn, subprj.version);
+                return vec![]
+            }
         };
 
         if p.subprjs.len() > 0 {
@@ -24,8 +27,6 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
         }
 
         /* Get boms from subproject */
-        // let mut boms: Vec<boms::BomVersion> = vec![];
-
         let sp_bvec = boms::BomVersion::from_cache_vec(&p.boms, cache);
         for b in sp_bvec.into_iter() {
             let mut adjusted_bom = b.clone();
@@ -33,8 +34,14 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
                 item.q *= subprj_q;
             }
             // boms.push(adjusted_bom);
-            total_items.extend(b.items);
+            total_items.extend(adjusted_bom.items);
         }
+    }
+
+    /* Add BOMs from this project too */
+    let prj_bvec = boms::BomVersion::from_cache_vec(&prj.boms, cache);
+    for b in prj_bvec.into_iter() {
+        total_items.extend(b.items);
     }
 
     /* Combine duplicates */
@@ -170,11 +177,15 @@ pub fn get_related_part( cache: &DataCache, ptype: &str, key: &str, val: &str ) 
 /// Returns a vector of parts that have a specific lifecycle
 pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
     let items = get_all_parts_for_prjver(cache, prj);
+    let len = items.len();
     let mut parts: Vec<parts::Part> = vec![];
     for item in items.into_iter() {
         let part = match parts::Part::from_cache(&item, cache) {
             Some(p) => p,
-            None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
+            None => {
+                println!("Missing part: {}:{}", item.type_field, item.ipn);
+                return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
+            }
         };
         if part.status == status {
             parts.push(part);

@@ -159,9 +159,9 @@ pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, pty
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, parts: *mut *mut *mut parts::Part, status: parts::PartStatus ) -> usize {
-    if ptr.is_null() || prj.is_null() || version.is_null() || parts.is_null() {
-        return 0;
+pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, parts: *mut *mut *mut parts::Part, status: parts::PartStatus ) -> i64 {
+    if ptr.is_null() || prj.is_null() || version.is_null() {
+        return -1;
     }
 
     let ver_string = ffi_string::const_cchar_to_string(version);
@@ -178,13 +178,13 @@ pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCach
 
     let prj_version = match prj_ref.get_ver(&ver_string) {
         Some(v) => v,
-        None => return 0
+        None => return -2
     };
 
 
     let part_vec = match super::get_prj_part_for_lifecycle(cache_ref, &prj_version, status) {
         Ok(v) => v,
-        Err(_e) => return 0
+        Err(_e) => return -3
     };
 
     let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
@@ -193,5 +193,5 @@ pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCach
             *parts = retval.0;
         }
     }
-    return retval.1;
+    return retval.1.try_into().unwrap();
 }

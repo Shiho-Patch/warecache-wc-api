@@ -52,6 +52,6 @@ impl FromCache<prjs::Subprj> for prjs::PrjVersion {
                 None => {}
             }
         }
-        return v;   
+        return v;
     }
 }
