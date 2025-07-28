@@ -89,6 +89,7 @@ pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: 
 
 /// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
 /// of projects to order
+/// TODO: Need to determine optimal BOM to order from, as not clear how to provide information at the moment
 pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
@@ -100,9 +101,44 @@ pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -
         let total_q = item.q * q;
 
         let cost = match part.get_best_pb(total_q) {
-            Some(v) => match Decimal::from_f64(v){
-                Some(x) => x,
-                None => return Err(format!("Could not convert float to decimal type: {}", v))
+            Some(v) => {
+                let (price, _q) = v;
+                match Decimal::from_f64(price){
+                    Some(x) => x,
+                    None => return Err(format!("Could not convert float to decimal type: {}", price))
+                }
+            },
+            None => return Err(format!("Did not find distributor information for pricing for part: {}:{}", &part.ptype, part.ipn))
+        };
+        total_cost += cost;
+    }
+
+    let cost_float = match Decimal::to_f64(&total_cost) {
+        Some(v) => v,
+        None => return Err(format!("Could not convert total cost to float: {}", total_cost))
+    };
+
+    return Ok(cost_float);
+}
+
+/// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
+/// of projects to order
+pub fn get_prj_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+    let items = get_all_parts_for_prjver(cache, prj);
+    let mut total_cost = Decimal::from(0);
+    for item in items.into_iter() {
+        let part = match parts::Part::from_cache(&item, cache) {
+            Some(p) => p,
+            None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
+        };
+        let total_q = item.q * q;
+
+        let cost = match part.get_pb(total_q) {
+            Some(v) => {
+                match Decimal::from_f64(v){
+                    Some(x) => x,
+                    None => return Err(format!("Could not convert float to decimal type: {}", v))
+                }
             },
             None => return Err(format!("Did not find distributor information for pricing for part: {}:{}", &part.ptype, part.ipn))
         };

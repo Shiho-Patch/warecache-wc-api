@@ -27,6 +27,18 @@ pub struct Price {
     pub q: u64                     /* Quantity to reach price break */
 }
 
+impl PartialOrd for Price {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.q.partial_cmp(&other.q)
+    }
+}
+
+impl Ord for Price {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.q.cmp(&other.q)
+    }
+}
+
 impl Eq for Price {}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Eq)]
@@ -41,8 +53,21 @@ impl Dist {
     /* Input the quantity to get the price break of, return value
      * with the cost for that amount */
     pub fn calc_price_break(self: &Dist, q: u64) -> f64 {
-        for pb in self.price.iter() {
-            if ( q <= pb.q ){
+        let mut sorted_prices = self.price.clone();
+        sorted_prices.sort();
+        let len = sorted_prices.len();
+        let prices: &[Price] = &sorted_prices; 
+        for i in 0..len  {
+            let pb = &prices[i];
+            if (i+1 < len) {
+                if (q < prices[i+1].q) && (q >= prices[i].q ) {
+                    let q_dec = Decimal::from(q);
+                    let price_break = Decimal::from_f64(pb.price).unwrap();
+                    let price = q_dec * price_break;
+                    return Decimal::to_f64( &price ).unwrap();
+                }
+            }
+            else {
                 let q_dec = Decimal::from(q);
                 let price_break = Decimal::from_f64(pb.price).unwrap();
                 let price = q_dec * price_break;
@@ -51,6 +76,49 @@ impl Dist {
         }
         //panic!("Was not able to find sutible price break");
         return 0.0;
+
+    }
+
+    /// Calculate optimal price break, with returning price break quantity used
+    pub fn calc_opt_price_break(self: &Dist, q: u64) -> (f64, u64) {
+        let mut sorted_prices = self.price.clone();
+        sorted_prices.sort();
+        let len = sorted_prices.len();
+        let prices: &[Price] = &sorted_prices; 
+        for i in 0..len  {
+            let pb = &prices[i];
+            if (i+2 < len) {
+                if (q < prices[i+1].q) && (q >= prices[i].q ) {
+                    let q_dec = Decimal::from(q);
+                    let price_break = Decimal::from_f64(pb.price).unwrap();
+                    let next_price_break = Decimal::from_f64(prices[i+1].price).unwrap();
+                    let next_price_q = Decimal::from_u64(prices[i+1].q).unwrap();
+                    let normal_price = q_dec * price_break;
+                    let next_price = next_price_q * next_price_break;
+                    if( next_price < normal_price) {
+                        return ( Decimal::to_f64( &next_price ).unwrap(), prices[i+1].q );
+                    }
+                    else {
+                        return (Decimal::to_f64( &normal_price ).unwrap(), pb.q);
+                    }
+                }
+            }
+            if (i+1 < len) {
+                if (q < prices[i+1].q) && (q >= prices[i].q ) {
+                    let q_dec = Decimal::from(q);
+                    let price_break = Decimal::from_f64(pb.price).unwrap();
+                    let price = q_dec * price_break;
+                    return (Decimal::to_f64( &price ).unwrap(), pb.q);
+                }
+            }
+            else {
+                let q_dec = Decimal::from(q);
+                let price_break = Decimal::from_f64(pb.price).unwrap();
+                let price = q_dec * price_break;
+                return (Decimal::to_f64( &price ).unwrap(), pb.q);
+            }
+        }
+        return (0.0, 0);
 
     }
 
@@ -421,7 +489,29 @@ impl Part{
         }
     }
 
-    pub fn get_best_pb( self: &Self, q: u64) -> Option<f64> {
+    pub fn get_best_pb( self: &Self, q: u64) -> Option<(f64, u64)> {
+        if self.dist.len() > 0 {
+            let mut pb_vec = Vec::new();
+            for dist in self.dist.iter() {
+                let (price, q) = dist.1.calc_opt_price_break(q);
+
+                pb_vec.push(  ((dist.0),  {
+                    (Decimal::from_f64(price), q)
+                }) )
+            }
+            match pb_vec.iter().min_by_key( |x| x.1 ){
+                Some(v) => {
+                    Some( (Decimal::to_f64(&v.1.0.unwrap()).unwrap(), v.1.1) )
+                },
+                None => None
+            }
+        }
+        else {
+            None
+        }
+    }
+
+    pub fn get_pb( self: &Self, q: u64) -> Option<f64> {
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
@@ -534,5 +624,26 @@ mod tests{
         assert_eq!(dut.q, 123);
     }
 
+    #[test]
+    fn test_price_break(){
+        let part = mock_part();
+
+        assert_eq!(part.get_pb(1).unwrap(), 0.38);
+        assert_eq!(part.get_pb(10).unwrap(), 2.63);
+        assert_eq!(part.get_pb(25).unwrap(), 5.86);
+        assert_eq!(part.get_pb(100).unwrap(), 20.24);
+        assert_eq!(part.get_pb(250).unwrap(), 46.81);
+        assert_eq!(part.get_pb(500).unwrap(), 89.03);
+        assert_eq!(part.get_pb(1000).unwrap(), 170.51);
+
+        assert_eq!(part.get_pb(9).unwrap(), 3.42);
+        assert_eq!(part.get_pb(24).unwrap(), 6.312);
+        assert_eq!(part.get_pb(99).unwrap(), 23.2056);
+        assert_eq!(part.get_pb(249).unwrap(), 50.3976);
+        assert_eq!(part.get_pb(499).unwrap(), 93.43276);
+        assert_eq!(part.get_pb(999).unwrap(), 177.88194);
+        assert_eq!(part.get_pb(1001).unwrap(),170.68051 );
+
+    }
 
 }
