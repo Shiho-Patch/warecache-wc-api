@@ -78,9 +78,34 @@ pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: 
             Some(v) => v,
             None => return Err(format!("Could not get quantity for part: {}:{}", &part.ptype, &part.ipn))
         };
-        if part_quantity < (item.q * q) {
-            let to_order = (item.q * q)  - part_quantity;
-            insufficient_parts.push((part, to_order));
+        let (_dist_moq, moq) = match part.get_moq(){
+            Some(v) => v,
+            None => return Err(format!("No distributor information for part: {}:{}", part.ptype, part.ipn))
+        };
+        let total_q = item.q * q;
+        let difference = total_q - part_quantity;
+        if (difference != 0) && (part_quantity < total_q) {
+            if difference < moq {
+                insufficient_parts.push((part, moq));
+            }
+            else {
+                let to_order;
+                if moq == 1 {
+                    to_order = difference;
+                }
+                else {
+                    /* Need to determine multiple of MOQ to order */
+                    let moq_div = difference / moq;
+                    let moq_mod = difference % moq;
+                    if moq_mod != 0 {
+                        to_order = (moq_div + 1 ) * moq;
+                    }
+                    else {
+                        to_order = moq_div * moq;
+                    }
+                }
+                insufficient_parts.push((part, to_order));
+            }
         }
     }
 

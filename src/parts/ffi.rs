@@ -3,11 +3,11 @@ use crate::parts;
 use crate::ffi_string;
 
 #[no_mangle]
-pub extern "C" fn new_part( 
+pub extern "C" fn new_part(
         //part: *mut *mut parts::Part,
-        q: u64, 
-        status: u64, 
-        mpn: *mut c_char, 
+        q: u64,
+        status: u64,
+        mpn: *mut c_char,
         mfg: *mut c_char,
         ptype: *mut c_char,
     ) -> *mut *mut parts::Part {
@@ -28,7 +28,7 @@ pub extern "C" fn new_part(
     );
 
     part =  Box::into_raw(Box::new(Box::into_raw(Box::new(part_data))));
-    return part; 
+    return part;
 }
 
 #[no_mangle]
@@ -59,7 +59,7 @@ pub extern "C" fn part_to_json( ptr: *mut *mut parts::Part, string: *mut *mut c_
     }
     let cstring = std::ffi::CString::new(tmp_string).unwrap();
 
-    
+
     let length = cstring.as_bytes_with_nul().len();
 
     if string.is_null() {
@@ -92,7 +92,7 @@ pub extern "C" fn part_get_ipn( ptr: *mut *mut parts::Part) -> u64 {
     if ptr.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -106,7 +106,7 @@ pub extern "C" fn part_set_ipn( ptr: *mut *mut parts::Part, ipn: u64) -> bool {
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -121,7 +121,7 @@ pub extern "C" fn part_get_status( ptr: *mut *mut parts::Part) -> parts::PartSta
     if ptr.is_null() {
         return parts::PartStatus::Unknown;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -135,7 +135,7 @@ pub extern "C" fn part_set_status( ptr: *mut *mut parts::Part, status: parts::Pa
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -150,7 +150,7 @@ pub extern "C" fn part_get_ptype( ptr: *mut *mut parts::Part) -> *mut *mut c_cha
     if ptr.is_null() {
         return ptr::null_mut();
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -164,7 +164,7 @@ pub extern "C" fn part_set_ptype( ptr: *mut *mut parts::Part, ptype: *mut *mut c
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -180,7 +180,7 @@ pub extern "C" fn part_get_mfg( ptr: *mut *mut parts::Part) -> *mut *mut c_char 
     if ptr.is_null() {
         return ptr::null_mut();
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -194,7 +194,7 @@ pub extern "C" fn part_set_mfg( ptr: *mut *mut parts::Part, mfg: *mut *mut c_cha
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -210,7 +210,7 @@ pub extern "C" fn part_get_mpn( ptr: *mut *mut parts::Part) -> *mut *mut c_char 
     if ptr.is_null() {
         return ptr::null_mut();
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -224,7 +224,7 @@ pub extern "C" fn part_set_mpn( ptr: *mut *mut parts::Part, mpn: *mut *mut c_cha
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -241,7 +241,7 @@ pub extern "C" fn part_add_info( ptr: *mut *mut parts::Part, k: *const c_char, v
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -259,7 +259,7 @@ pub extern "C" fn part_rm_info( ptr: *mut *mut parts::Part, k: *const c_char) ->
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -275,7 +275,7 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
     if ptr.is_null() {
         return ptr::null_mut();
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -284,7 +284,7 @@ pub extern "C" fn part_get_info_val( ptr: *mut *mut parts::Part, k: *const c_cha
     match part_ref.get_info(&k_str) {
         Some(v) => ffi_string::string_to_cchar_ptr(v.to_string()),
         None => ptr::null_mut()
-    }   
+    }
 }
 
 #[no_mangle]
@@ -292,7 +292,7 @@ pub extern "C" fn part_get_info_keys( ptr: *mut *mut parts::Part, keys: *mut *mu
     if ptr.is_null() || keys.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -314,7 +314,7 @@ pub extern "C" fn part_info_get_len(ptr: *mut *mut parts::Part) -> usize {
     if ptr.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -330,7 +330,7 @@ pub extern "C" fn part_add_dist( ptr: *mut *mut parts::Part, name: *const c_char
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -349,7 +349,7 @@ pub extern "C" fn part_rm_dist( ptr: *mut *mut parts::Part, name: *const c_char)
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -366,7 +366,7 @@ pub extern "C" fn part_dist_add_pb( ptr: *mut *mut parts::Part, name: *const c_c
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -385,7 +385,7 @@ pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_ch
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -404,7 +404,7 @@ pub extern "C" fn part_dist_get_pb( ptr: *mut *mut parts::Part, name: *const c_c
     if ptr.is_null() {
         return 0.0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -428,7 +428,7 @@ pub extern "C" fn part_dist_get_len(ptr: *mut *mut parts::Part) -> usize {
     if ptr.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -444,7 +444,7 @@ pub extern "C" fn part_dist_get_names(ptr: *mut *mut parts::Part) -> *mut *mut c
     if ptr.is_null() {
         return ptr::null_mut();
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -466,7 +466,7 @@ pub extern "C" fn part_get_dist_pn( ptr: *mut *mut parts::Part, dist_name: *cons
     if ptr.is_null() {
         return ptr::null_mut();
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -486,7 +486,7 @@ pub extern "C" fn part_get_dist_pb_len( ptr: *mut *mut parts::Part, dist_name: *
     if ptr.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -506,7 +506,7 @@ pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_n
     if ptr.is_null() || q.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -534,7 +534,7 @@ pub extern "C" fn part_add_inv( ptr: *mut *mut parts::Part, id: u64, q: u64) -> 
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -554,7 +554,7 @@ pub extern "C" fn part_rm_inv( ptr: *mut *mut parts::Part, id: u64) -> bool {
     if ptr.is_null() {
         return false;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -569,7 +569,7 @@ pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, id: u64) -> u64 {
     if ptr.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -582,12 +582,13 @@ pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, id: u64) -> u64 {
 
 }
 
+#[deprecated]
 #[no_mangle]
 pub extern "C" fn part_get_q( ptr: *mut *mut parts::Part) -> u64 {
     if ptr.is_null() {
         return 0;
     }
-    
+
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
@@ -595,6 +596,49 @@ pub extern "C" fn part_get_q( ptr: *mut *mut parts::Part) -> u64 {
 
     return part_ref.q;
 }
+
+/// Get minmum order quantity for specific distributor
+#[no_mangle]
+pub extern "C" fn part_dist_get_moq(ptr: *mut *mut parts::Part, dist_name: *const c_char) -> u64 {
+    if ptr.is_null() || dist_name.is_null() {
+        return 0;
+    }
+
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let dist_name_str =ffi_string::const_cchar_to_string(dist_name);
+    let dist = match part_ref.dist.get(&dist_name_str) {
+        Some(v) => v.clone(),
+        None => return 0
+    };
+    return dist.calc_moq()
+}
+
+/// Get minimum order quantity for all distributors. Return distributor name and the quantity required
+#[no_mangle]
+pub extern "C" fn part_get_moq(ptr: *mut *mut parts::Part, dist_name: *mut *mut c_char) -> u64 {
+    if ptr.is_null() || dist_name.is_null() {
+        return 0;
+    }
+
+    let part_ref: &mut parts::Part;
+    unsafe{
+        part_ref = &mut **ptr;
+    }
+    let (name, q) = match part_ref.get_moq() {
+        Some(v) => v,
+        None => return 0
+    };
+
+    let dist_name_ffi = ffi_string::string_to_cchar(name);
+    unsafe {
+        *dist_name = dist_name_ffi;
+    }
+    return q;
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -744,7 +788,7 @@ mod tests {
         part.add_info("Package", "8-SOIC");
 
         let part_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
-    
+
         assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("GBP").unwrap().into_raw())), String::from("600 kHz"));
         assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Bias Current").unwrap().into_raw())), String::from("1.8 nA"));
         assert_eq!(ffi_string::cchar_ptr_to_string(part_get_info_val(part_ptr, std::ffi::CString::new("Input Voltage Offset").unwrap().into_raw())), String::from("60 µV"));

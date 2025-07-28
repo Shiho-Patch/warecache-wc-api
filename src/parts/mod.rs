@@ -56,7 +56,7 @@ impl Dist {
         let mut sorted_prices = self.price.clone();
         sorted_prices.sort();
         let len = sorted_prices.len();
-        let prices: &[Price] = &sorted_prices; 
+        let prices: &[Price] = &sorted_prices;
         for i in 0..len  {
             let pb = &prices[i];
             if (i+1 < len) {
@@ -68,7 +68,13 @@ impl Dist {
                 }
             }
             else {
-                let q_dec = Decimal::from(q);
+                let q_dec;
+                if( q >= pb.q){
+                    q_dec = Decimal::from(q);
+                }
+                else {
+                    q_dec = Decimal::from(pb.q);
+                }
                 let price_break = Decimal::from_f64(pb.price).unwrap();
                 let price = q_dec * price_break;
                 return Decimal::to_f64( &price ).unwrap();
@@ -79,12 +85,17 @@ impl Dist {
 
     }
 
+    /// Calculate the minimum order quantity based off of price breaks
+    pub fn calc_moq(self: &Dist ) -> u64 {
+        self.price.iter().min().unwrap().q
+    }
+
     /// Calculate optimal price break, with returning price break quantity used
     pub fn calc_opt_price_break(self: &Dist, q: u64) -> (f64, u64) {
         let mut sorted_prices = self.price.clone();
         sorted_prices.sort();
         let len = sorted_prices.len();
-        let prices: &[Price] = &sorted_prices; 
+        let prices: &[Price] = &sorted_prices;
         for i in 0..len  {
             let pb = &prices[i];
             if (i+2 < len) {
@@ -475,9 +486,17 @@ impl Part{
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
-                pb_vec.push(  ((dist.0),  {
-                    Decimal::from_f64(dist.1.calc_price_break(q))
-                }) )
+                let moq = dist.1.calc_moq();
+                if( moq > q) {
+                    pb_vec.push(  ((dist.0),  {
+                        Decimal::from_f64(dist.1.calc_price_break(moq))
+                    }) )
+                }
+                else {
+                    pb_vec.push(  ((dist.0),  {
+                        Decimal::from_f64(dist.1.calc_price_break(q))
+                    }) )
+                }
             }
             match pb_vec.iter().min_by_key( |x| x.1 ){
                 Some(v) => Some(v.0.clone()),
@@ -494,10 +513,31 @@ impl Part{
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
                 let (price, q) = dist.1.calc_opt_price_break(q);
-
-                pb_vec.push(  ((dist.0),  {
-                    (Decimal::from_f64(price), q)
-                }) )
+                let moq = dist.1.calc_moq();
+                if( moq > q) {
+                    pb_vec.push(  ((dist.0),  {
+                        (Decimal::from_f64(dist.1.calc_price_break(moq)), moq)
+                    }) )
+                }
+                else if( moq == 1) {
+                    pb_vec.push(  ((dist.0),  {
+                        (Decimal::from_f64(price), q)
+                    }) )
+                }
+                else {
+                    let moq_div = q / moq;
+                    let moq_mod = q % moq;
+                    if moq_mod != 0{
+                        pb_vec.push(  ((dist.0),  {
+                            (Decimal::from_f64(price), moq_div + 1)
+                        }) )
+                    }
+                    else {
+                        pb_vec.push(  ((dist.0),  {
+                            (Decimal::from_f64(price), moq_div)
+                        }) )
+                    }
+                }
             }
             match pb_vec.iter().min_by_key( |x| x.1 ){
                 Some(v) => {
@@ -515,13 +555,54 @@ impl Part{
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
-                pb_vec.push(  ((dist.0),  {
-                    Decimal::from_f64(dist.1.calc_price_break(q))
-                }) )
+                let moq = dist.1.calc_moq();
+                if( moq > q) {
+                    pb_vec.push(  ((dist.0),  {
+                        Decimal::from_f64(dist.1.calc_price_break(moq))
+                    }) )
+                }
+                else if( moq == 1) {
+                    pb_vec.push(  ((dist.0),  {
+                        Decimal::from_f64(dist.1.calc_price_break(q))
+                    }) )
+                }
+                else {
+                    let moq_div = q / moq;
+                    let moq_mod = q % moq;
+                    if moq_mod != 0{
+                        pb_vec.push(  ((dist.0),  {
+                            Decimal::from_f64(dist.1.calc_price_break(moq_div + 1))
+                        }) )
+                    }
+                    else {
+                        pb_vec.push(  ((dist.0),  {
+                            Decimal::from_f64(dist.1.calc_price_break(moq_div))
+                        }) )
+                    }
+                }
             }
             match pb_vec.iter().min_by_key( |x| x.1 ){
                 Some(v) => {
                     Some(Decimal::to_f64(&v.1.unwrap()).unwrap())
+                },
+                None => None
+            }
+        }
+        else {
+            None
+        }
+    }
+
+    /// Return minimum order quantity and the distributor name that has it
+    pub fn get_moq( self: &Self ) ->Option<(String, u64)> {
+        if self.dist.len() > 0 {
+            let mut pb_vec = Vec::new();
+            for dist in self.dist.iter() {
+                pb_vec.push(  ((dist.0), dist.1.calc_moq() ) )
+            }
+            match pb_vec.iter().min_by_key( |x| x.1 ){
+                Some(v) => {
+                    Some((v.0.clone(), v.1))
                 },
                 None => None
             }
