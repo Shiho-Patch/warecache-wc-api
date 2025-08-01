@@ -115,7 +115,7 @@ bool test_json_parsing(void) {
         for( size_t i = 0; i < len; i++) {
             printf("Info Field[%u]: %s\n",i, keys[i]);
         }
-        free_string_vec(keys, len);
+        free_string_vec(&keys, len);
     }
     else {
         printf("Was not able to parse json\n");

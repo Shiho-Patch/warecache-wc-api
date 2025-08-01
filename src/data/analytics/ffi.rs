@@ -67,6 +67,35 @@ pub extern "C" fn cache_prj_get_optimal_cost(ptr: *mut *mut data::DataCache, prj
 }
 
 #[no_mangle]
+pub extern "C" fn cache_prj_get_optimal_unit_cost(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, q: u64) -> f64{
+    if ptr.is_null() || prj.is_null() || version.is_null() || q == 0 {
+        return 0.0;
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **prj;
+    }
+
+    let prj_version = match prj_ref.get_ver(&ver_string) {
+        Some(v) => v,
+        None => return 0.0
+    };
+
+    match super::get_prj_optimal_unit_cost(&cache_ref, &prj_version, q) {
+        Ok(v) => v,
+        Err(_e) => 0.0
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn cache_prj_get_cost(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, q: u64) -> f64{
     if ptr.is_null() || prj.is_null() || version.is_null() || q == 0 {
         return 0.0;
@@ -95,36 +124,10 @@ pub extern "C" fn cache_prj_get_cost(ptr: *mut *mut data::DataCache, prj: *mut *
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[repr(C)]
-pub struct PartQuantity {
-    part: *mut *mut parts::Part,
-    quantity: u64
-}
-
-impl PartialOrd for PartQuantity {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        self.part.partial_cmp(&other.part)
-    }
-}
-
-impl Ord for PartQuantity {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.part.cmp(&other.part)
-    }
-}
-
-impl From<(parts::Part, u64)> for PartQuantity {
-    fn from(value: (parts::Part, u64)) -> Self {
-        Self { part: Box::into_raw(Box::new(Box::into_raw(Box::new(value.0)))), quantity: value.1 }
-    }
-}
-
-
 #[no_mangle]
-pub extern "C" fn get_prj_insufficient_stock( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, q: u64, parts: *mut *mut PartQuantity) -> usize {
-    if ptr.is_null() || prj.is_null() || version.is_null() || parts.is_null() {
-        return 0;
+pub extern "C" fn cache_prj_get_unit_cost(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, q: u64) -> f64{
+    if ptr.is_null() || prj.is_null() || version.is_null() || q == 0 {
+        return 0.0;
     }
 
     let ver_string = ffi_string::const_cchar_to_string(version);
@@ -141,22 +144,120 @@ pub extern "C" fn get_prj_insufficient_stock( ptr: *mut *mut data::DataCache, pr
 
     let prj_version = match prj_ref.get_ver(&ver_string) {
         Some(v) => v,
-        None => return 0
+        None => return 0.0
+    };
+
+    match super::get_prj_unit_cost(&cache_ref, &prj_version, q) {
+        Ok(v) => v,
+        Err(_e) => 0.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[repr(C)]
+pub struct PartQuantity {
+    part: *mut *mut parts::Part,
+    quantity: u64
+}
+
+impl PartialOrd for PartQuantity {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        unsafe {
+            (**self.part).partial_cmp(&(**other.part))
+        }
+    }
+}
+
+impl Ord for PartQuantity {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        unsafe {
+            (**self.part).cmp(&(**other.part))
+        }
+    }
+}
+
+impl From<&(parts::Part, u64)> for PartQuantity {
+    fn from(value: &(parts::Part, u64)) -> Self {
+        Self { part: Box::into_raw(Box::new(Box::into_raw(Box::new(value.0.clone())))), quantity: value.1 }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn free_partquantity( ptr: *mut PartQuantity) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    else {
+        unsafe {
+            let data = Box::from_raw(ptr);
+            return parts::ffi::free_part((*data).part);
+        }
+    }    
+}
+
+#[no_mangle]
+pub extern "C" fn free_vec_partquantity( ptr: *mut *mut PartQuantity, len: usize) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    else {
+        unsafe {
+            if (*ptr).is_null() {
+                return false;
+            }
+            let vec = Vec::from_raw_parts(*ptr, len, len);
+            for p in vec.iter() {
+                if !parts::ffi::free_part(p.part){
+                    return false;
+                }
+            }
+            let _ = ptr;
+        }
+        return true;
+    }    
+}
+
+#[no_mangle]
+pub extern "C" fn get_prj_insufficient_stock( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, q: u64, parts: *mut *mut PartQuantity) -> i64 {
+    if ptr.is_null() || prj.is_null() || version.is_null() || parts.is_null() {
+        return -1;
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **prj;
+    }
+
+    let prj_version = match prj_ref.get_ver(&ver_string) {
+        Some(v) => v,
+        None => return -2
     };
 
 
     let item_vec = match super::get_prj_insufficient_stock(cache_ref, &prj_version, q) {
         Ok(v) => v,
-        Err(_e) => return 0
+        Err(_e) => return -3
     };
 
-    let part_quantity = item_vec.iter().map(|x| PartQuantity::from(x.clone())).collect();
+    let part_quantity = item_vec.iter().map(|x| PartQuantity::from(x)).collect();
 
+    // let mut part_quantity: Vec<PartQuantity> = vec![];
+    // for item in item_vec.iter() {
+    //     part_quantity.push( PartQuantity::from(item.clone()) )
+    // }
+    
     let retval = ffi_string::vec_to_ptr::<PartQuantity>(part_quantity);
     unsafe {
         *parts = retval.0;
     }
-    return retval.1;
+    return retval.1.try_into().unwrap();
 }
 
 #[no_mangle]
@@ -216,11 +317,14 @@ pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCach
         Err(_e) => return -3
     };
 
-    let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
-    if !parts.is_null() {
-        unsafe {
-            *parts = retval.0;
-        }
+    if parts.is_null() {
+        return part_vec.len().try_into().unwrap();
     }
+
+    let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
+    unsafe {
+        *parts = retval.0;
+    }
+
     return retval.1.try_into().unwrap();
 }

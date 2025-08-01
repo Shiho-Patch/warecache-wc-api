@@ -66,7 +66,13 @@ pub extern "C" fn free_prj( ptr: *mut *mut prjs::Prj  ) -> bool {
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
+        }
+        else {
+            let _ = Box::from_raw(*reference);
+        }
     }
     return true;
 }

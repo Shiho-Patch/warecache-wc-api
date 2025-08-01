@@ -30,9 +30,9 @@ pub extern "C" fn import_part_csv(ptr: *mut *mut data::DataCache, ptype: *mut c_
 }
 
 #[no_mangle]
-pub extern "C" fn import_bom_csv(ptr: *mut *mut data::DataCache, name: *mut c_char, version: *mut c_char, file: *mut c_char ) -> bool {
+pub extern "C" fn import_bom_csv(ptr: *mut *mut data::DataCache, name: *mut c_char, version: *mut c_char, file: *mut c_char ) -> u64 {
     if ptr.is_null() || file.is_null() || version.is_null() || name.is_null() {
-        return false;
+        return 0;
     }
 
     let cache_ref: &mut data::DataCache;
@@ -45,11 +45,12 @@ pub extern "C" fn import_bom_csv(ptr: *mut *mut data::DataCache, name: *mut c_ch
     let version_str = ffi_string::const_cchar_to_string(version);
 
 
-    let _ = super::bom_csv::import_csv_bom(cache_ref, &name_str, &version_str, &file_str);
+    match super::bom_csv::import_csv_bom(cache_ref, &name_str, &version_str, &file_str) {
+        Ok(v) => return v,
+        Err(_) => return 0
+    }
 
     /* Leaving commented out, unless needed */
     // std::mem::drop(ptype_str);
     // std::mem::drop(file_str);
-
-    return true;
 }

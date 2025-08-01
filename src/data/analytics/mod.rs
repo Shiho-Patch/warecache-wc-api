@@ -12,7 +12,7 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
 
     let mut total_items: Vec<boms::Item> = vec![];
 
-    for subprj in prj.subprjs.clone().into_iter() {
+    for subprj in prj.subprjs.iter() {
         let subprj_q = subprj.q;
         let p = match prjs::PrjVersion::from_cache(&subprj, cache) {
             Some(v) => v,
@@ -28,7 +28,7 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
 
         /* Get boms from subproject */
         let sp_bvec = boms::BomVersion::from_cache_vec(&p.boms, cache);
-        for b in sp_bvec.into_iter() {
+        for b in sp_bvec.iter() {
             let mut adjusted_bom = b.clone();
             for item in adjusted_bom.items.iter_mut() {
                 item.q *= subprj_q;
@@ -55,7 +55,7 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
             .map(|x| x.clone())
             .collect();
         let mut q = 0;
-        for p in duplicates.into_iter() {
+        for p in duplicates.iter() {
             q += p.q;
         }
         item.q = q;
@@ -69,14 +69,14 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
 pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<Vec<(parts::Part, u64)>, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut insufficient_parts: Vec<(parts::Part, u64)> = vec![];
-    for item in items.into_iter() {
+    for item in items.iter() {
         let part = match parts::Part::from_cache(&item, cache) {
             Some(p) => p,
             None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
         };
         let part_quantity = match cache.get_part_all_sensor_quantity(&part.ptype, part.ipn) {
             Some(v) => v,
-            None => return Err(format!("Could not get quantity for part: {}:{}", &part.ptype, &part.ipn))
+            None => return Err(format!("Database error, could not get quantity for part: {}:{}", &part.ptype, &part.ipn))
         };
         let (_dist_moq, moq) = match part.get_moq(){
             Some(v) => v,
@@ -109,6 +109,16 @@ pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: 
         }
     }
 
+    insufficient_parts.sort();
+
+    // insufficient_parts.sort_by(|a, b| {
+    //     if a.0.ptype == b.0.ptype {
+    //         a.0.ipn.cmp(&b.0.ipn)
+    //     }
+    //     else {
+    //         a.0.ptype.cmp(&b.0.ptype)
+    //     }
+    // });
     return Ok(insufficient_parts);
 }
 
@@ -118,7 +128,7 @@ pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: 
 pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
-    for item in items.into_iter() {
+    for item in items.iter() {
         let part = match parts::Part::from_cache(&item, cache) {
             Some(p) => p,
             None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
@@ -148,10 +158,51 @@ pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -
 
 /// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
 /// of projects to order
+/// TODO: Need to determine optimal BOM to order from, as not clear how to provide information at the moment
+pub fn get_prj_optimal_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+    let items = get_all_parts_for_prjver(cache, prj);
+    let mut total_cost = Decimal::from(0);
+    for item in items.iter() {
+        let part = match parts::Part::from_cache(&item, cache) {
+            Some(p) => p,
+            None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
+        };
+        let total_q = item.q * q;
+
+        let cost = match part.get_best_pb(total_q) {
+            Some(v) => {
+                let (price, _q) = v;
+                match Decimal::from_f64(price){
+                    Some(x) => x,
+                    None => return Err(format!("Could not convert float to decimal type: {}", price))
+                }
+            },
+            None => return Err(format!("Did not find distributor information for pricing for part: {}:{}", &part.ptype, part.ipn))
+        };
+        total_cost += cost;
+    }
+
+    let q_dec = match Decimal::from_u64(q) {
+        Some(v) => v,
+        None => return Err(format!("Could not convert quantity {} to decimal type", q))
+    };
+
+    let unit_cost_dec = total_cost / q_dec;
+
+    let cost_float = match Decimal::to_f64(&unit_cost_dec) {
+        Some(v) => v,
+        None => return Err(format!("Could not convert per unit cost to float: {}", unit_cost_dec))
+    };
+
+    return Ok(cost_float);
+}
+
+/// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
+/// of projects to order
 pub fn get_prj_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
-    for item in items.into_iter() {
+    for item in items.iter() {
         let part = match parts::Part::from_cache(&item, cache) {
             Some(p) => p,
             None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
@@ -173,6 +224,48 @@ pub fn get_prj_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result
     let cost_float = match Decimal::to_f64(&total_cost) {
         Some(v) => v,
         None => return Err(format!("Could not convert total cost to float: {}", total_cost))
+    };
+
+    return Ok(cost_float);
+
+}
+
+/// Determine the unit cost of a project, with optimal values from distributors. Quantity is multiple
+/// of projects to order
+pub fn get_prj_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+    let items = get_all_parts_for_prjver(cache, prj);
+    let mut total_cost = Decimal::from(0);
+    for item in items.iter() {
+        let part = match parts::Part::from_cache(&item, cache) {
+            Some(p) => p,
+            None => return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
+        };
+        let total_q = item.q * q;
+
+        let cost = match part.get_pb(total_q) {
+            Some(v) => {
+                match Decimal::from_f64(v){
+                    Some(x) => x,
+                    None => return Err(format!("Could not convert float to decimal type: {}", v))
+                }
+            },
+            None => return Err(format!("Did not find distributor information for pricing for part: {}:{}", &part.ptype, part.ipn))
+        };
+        total_cost += cost;
+    }
+
+    std::mem::drop(items);
+
+    let q_dec = match Decimal::from_u64(q) {
+        Some(v) => v,
+        None => return Err(format!("Could not convert quantity {} to decimal type", q))
+    };
+
+    let unit_cost_dec = total_cost / q_dec;
+
+    let cost_float = match Decimal::to_f64(&unit_cost_dec) {
+        Some(v) => v,
+        None => return Err(format!("Could not convert per unit cost to float: {}", unit_cost_dec))
     };
 
     return Ok(cost_float);
@@ -238,9 +331,9 @@ pub fn get_related_part( cache: &DataCache, ptype: &str, key: &str, val: &str ) 
 /// Returns a vector of parts that have a specific lifecycle
 pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
     let items = get_all_parts_for_prjver(cache, prj);
-    let len = items.len();
+    // let len = items.len();
     let mut parts: Vec<parts::Part> = vec![];
-    for item in items.into_iter() {
+    for item in items.iter() {
         let part = match parts::Part::from_cache(&item, cache) {
             Some(p) => p,
             None => {

@@ -6,18 +6,22 @@ pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        if !(*ptr).is_null(){
+            let _ = std::ffi::CString::from_raw(*ptr);
+        }
     }
+
+    
     return true;
 }
 
 #[no_mangle]
-pub extern "C" fn free_string_vec( ptr: *mut *mut c_char, len: usize ) -> bool {
+pub extern "C" fn free_string_vec( ptr: *mut *mut *mut c_char, len: usize ) -> bool {
     if ptr.is_null(){
         return false;
     }
-    unsafe {
-        let data = Box::from_raw(ptr);
+    unsafe {        
+        let data = Box::from_raw(*ptr);
         let _ = Vec::from_raw_parts(*data, len, len);
     }
     return true;
@@ -33,6 +37,38 @@ pub extern "C" fn free_u64_vec( ptr: *mut u64, len: usize ) -> bool {
         let _ = Vec::from_raw_parts(ptr, len, len);
     }
     return true;
+}
+
+// #[no_mangle]
+// pub extern "C" fn free_rust_vec<T>( ptr: *mut T, len: usize ) -> bool {
+//     if ptr.is_null(){
+//         return false;
+//     }
+//     unsafe {
+//         //let data = Box::from_raw(ptr);
+//         let _ = Vec::from_raw_parts(ptr, len, len);
+//     }
+//     return true;
+// }
+
+pub fn ptr_to_vec<T>( ptr: *mut *mut T, len: usize) -> Option<Vec<T>> {
+    if ptr.is_null(){
+        return None;
+    }
+    unsafe {
+        let data = Box::from_raw(ptr);
+        return Some(Vec::from_raw_parts(*data, len, len))
+    }
+}
+
+pub fn dptr_to_vec<T>( ptr: *mut *mut *mut T, len: usize) -> Option<Vec<T>> {
+    if ptr.is_null(){
+        return None;
+    }
+    unsafe {
+        let data = Box::from_raw(ptr);
+        return Some(Vec::from_raw_parts(**data, len, len))
+    }
 }
 
 pub fn string_to_cchar( string: String ) -> *mut c_char {
@@ -145,6 +181,41 @@ pub fn vec_to_dptr<T>( vector: Vec<T> ) -> (*mut *mut T, usize) where T: Clone +
     // }
 
 }
+
+
+pub fn from_dptr<T>(value: &*mut *mut T) -> Result<&mut T, &'static str> {
+    if value.is_null() {
+        return Err("First pointer is null");
+    }
+    let reference: &mut T;
+
+    unsafe {
+        if (*value).is_null() {
+            return Err("Second pointer is null");
+        }
+        let ptr = Box::from_raw(*value);
+        reference = &mut **ptr;
+    }
+    return Ok(reference);
+
+}
+
+// fn try_from(value: *mut *mut parts::Part) -> Result<Self, Self::Error> {
+//     if value.is_null() {
+//         return Err("First pointer is null");
+//     }
+//     let part_ref: &mut parts::Part;
+
+//     unsafe {
+//         if (*value).is_null() {
+//             return Err("Second pointer is null");
+//         }
+//         let part_ptr = Box::from_raw(value);
+//         part_ref = &mut **part_ptr;
+//     }
+
+//     return Ok(part_ref);
+// }
 
 
 #[cfg(test)]

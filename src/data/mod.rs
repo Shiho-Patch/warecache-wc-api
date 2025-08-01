@@ -323,7 +323,9 @@ impl DataCache {
 
     pub fn get_part_all_sensor_quantity( self: &Self, ptype: &str, ipn: u64) -> Option<u64> {
         /* Check that part type exists, and that part exists */
-        if self.part_type.exists(&ptype.to_string()) && self.part_type.exists_inner(&ptype.to_string(), &ipn) {
+        let ptype_exists = self.part_type.exists(&ptype.to_string());
+        let part_exists = self.part_type.exists_inner(&ptype.to_string(), &ipn);
+        if  ptype_exists && part_exists {
             Some(self.sensor.iter()
                 .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
                 .map(|x| x.value.quantity )

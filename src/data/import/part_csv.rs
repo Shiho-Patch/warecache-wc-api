@@ -45,15 +45,21 @@ fn parse_fields(ptype: &str, line_src: CsvLine) -> Result<parts::Part, String> {
     for (key, value) in line.into_iter() {
         let key_split: Vec<&str> = key.split(':').collect();
 
-        if key_split.len() == 3 && key_split[1] == "Cost" {
-            let dist_name = key_split[0];
-            let q = key_split[2].parse().unwrap();
-            let price = Decimal::from_str(&value[1..]).unwrap().to_f64().unwrap();
-            part.add_dist_price(dist_name, price, q );
-        }
-        else if key_split.len() == 1 {
-            /* Add info field */
-            part.add_info(&key, &value);
+        if value.len() > 1 {
+            if key_split.len() == 3 && key_split[1] == "Cost" {
+                let dist_name = key_split[0];
+                let q = key_split[2].parse().unwrap();
+                if value[1..] != "".to_string() {
+                    let price = Decimal::from_str(&value[1..]).unwrap().to_f64().unwrap();
+                    part.add_dist_price(dist_name, price, q );
+                }
+            }
+            else if key_split.len() == 1 {
+                /* Add info field */
+                if value != "".to_string() {
+                    part.add_info(&key, &value);
+                }
+            }
         }
     }
     return Ok(part);

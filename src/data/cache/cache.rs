@@ -391,6 +391,21 @@ mod tests{
         }
     }
 
+    #[derive(Debug, Clone, PartialEq)]
+    struct TestItemStringString {
+        ipn: String,
+        data: String
+    }
+
+    impl IntoItem<String> for TestItemStringString{
+        fn into_item(&self) -> Item<String, Self> where Self: Sized {
+            Item {
+                key: self.ipn.clone(),
+                value: self.clone()
+            }
+        }
+    }
+
 
     #[test]
     fn cache_u64_elements() {
@@ -479,6 +494,83 @@ mod tests{
         assert_eq!(edited.value.data, String::from("35hw36hw36j"));
 
         assert_eq!(edited.key, 4524);
+
+    }
+
+    #[test]
+    fn cache_exists_u64_test() {
+        let mut c: Cache<u64, TestItemString> = Cache::new(None);
+        assert_eq!(c.len(), 0);
+        assert_eq!(c.is_empty(), true);
+
+
+        let titem1 = TestItemString {
+            ipn: 13957124,
+            data: String::from("SEORTGUHAW")
+        };
+
+        let titem2 = TestItemString {
+            ipn: 4524,
+            data: String::from("awefhht5aj")
+        };
+
+        let titem3 = TestItemString {
+            ipn: 578357,
+            data: String::from("aw24atjetgjzerwrh")
+        };
+
+        c.add(&titem1.ipn, &titem1);
+        c.add(&titem2.ipn, &titem2);
+        c.add(&titem3.ipn, &titem3);
+
+        assert_eq!(c.len(), 3);
+        assert_eq!(c.is_empty(), false);
+
+        assert!(c.exists(&13957124));
+        assert!(c.exists(&4524));
+        assert!(c.exists(&578357));
+        assert!(!c.exists(&96834870346926));
+    }
+
+    #[test]
+    fn cache_exists_string_test() {
+        let mut c: Cache<String, TestItemStringString> = Cache::new(None);
+        assert_eq!(c.len(), 0);
+        assert_eq!(c.is_empty(), true);
+
+        let ipn1 = String::from("test_item1");
+        let ipn2 = String::from("test_item2");
+        let ipn3 = String::from("test_item3");
+        let ipn_fake = String::from("test_item4");
+
+
+        let titem1 = TestItemStringString {
+            ipn: ipn1.clone(),
+            data: String::from("SEORTGUHAW")
+        };
+
+        let titem2 = TestItemStringString {
+            ipn: ipn2.clone(),
+            data: String::from("awefhht5aj")
+        };
+
+        let titem3 = TestItemStringString {
+            ipn: ipn3.clone(),
+            data: String::from("aw24atjetgjzerwrh")
+        };
+
+        c.add(&titem1.ipn, &titem1);
+        c.add(&titem2.ipn, &titem2);
+        c.add(&titem3.ipn, &titem3);
+
+        assert_eq!(c.len(), 3);
+        assert_eq!(c.is_empty(), false);
+
+        assert!(c.exists(&ipn1));
+        assert!(c.exists(&ipn2));
+        assert!(c.exists(&ipn3));
+        assert!(!c.exists(&ipn_fake));
+
 
     }
 }

@@ -160,6 +160,10 @@ impl Dist {
         self.price.retain( |x| x.q != q );
     }
 
+    pub fn get_quantities( self: &Self) -> Vec<u64> {
+        self.price.iter().map(|x| x.q ).collect()
+    }
+
  }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
@@ -283,13 +287,23 @@ pub struct Part {
 
 impl PartialOrd for Part {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        self.ipn.partial_cmp(&other.ipn)
+        if self.ptype == other.ptype {
+            self.ipn.partial_cmp(&other.ipn)
+        }
+        else {
+            self.ptype.partial_cmp(&other.ptype)
+        }
     }
 }
 
 impl Ord for Part {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.ipn.cmp(&other.ipn)
+        if self.ptype == other.ptype {
+            self.ipn.cmp(&other.ipn)
+        }
+        else {
+            self.ptype.cmp(&other.ptype)
+        }
     }
 }
 
@@ -593,6 +607,41 @@ impl Part{
         }
     }
 
+    /// Get price break for specific distributor
+    pub fn get_pb_dist( self: &Self, dist: &str, q: u64) -> Option<f64> {
+        if self.dist.len() > 0 {
+            let mut pb_vec = Vec::new();
+            let dist = self.get_dist(dist)?;
+            let moq = dist.calc_moq();
+            if( moq > q) {
+                pb_vec.push(Decimal::from_f64(dist.calc_price_break(moq)) )
+            }
+            else if( moq == 1) {
+                pb_vec.push(  Decimal::from_f64(dist.calc_price_break(q)) )
+            }
+            else {
+                let moq_div = q / moq;
+                let moq_mod = q % moq;
+                if moq_mod != 0{
+                    pb_vec.push( Decimal::from_f64(dist.calc_price_break(moq_div + 1)) )
+                }
+                else {
+                    pb_vec.push(Decimal::from_f64(dist.calc_price_break(moq_div)))
+                }
+            }
+            match pb_vec.iter().min() {
+                Some(v) => {
+                    Some(Decimal::to_f64(&v.unwrap()).unwrap())
+                },
+                None => None
+            }
+        }
+        else {
+            None
+        }
+    }
+
+
     /// Return minimum order quantity and the distributor name that has it
     pub fn get_moq( self: &Self ) ->Option<(String, u64)> {
         if self.dist.len() > 0 {
@@ -611,6 +660,59 @@ impl Part{
             None
         }
     }
+}
+
+pub fn sort_ipn( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
+    parts.sort_by(|a, b| {
+        if a.ptype == b.ptype {
+            a.ipn.cmp(&b.ipn)
+        }
+        else {
+            a.ptype.cmp(&b.ptype)
+        }
+    });
+    return parts;
+}
+
+pub fn sort_mfg( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
+    parts.sort_by(|a, b| {
+        if a.ptype == b.ptype {
+            a.mfg.cmp(&b.mfg)
+        }
+        else {
+            a.ptype.cmp(&b.ptype)
+        }
+    });
+    return parts;
+}
+
+pub fn sort_mpn( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
+    parts.sort_by(|a, b| {
+        if a.ptype == b.ptype {
+            a.mpn.cmp(&b.mpn)
+        }
+        else {
+            a.ptype.cmp(&b.ptype)
+        }
+    });
+    return parts;
+}
+
+pub fn sort_status( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
+    parts.sort_by(|a, b| {
+        if a.ptype == b.ptype {
+            if a.status == b.status {
+                a.ipn.cmp(&b.ipn)
+            }
+            else {
+                a.status.cmp(&b.status)
+            }
+        }
+        else {
+            a.ptype.cmp(&b.ptype)
+        }
+    });
+    return parts;
 }
 
 /// Only used for creating a mock part to use for testing
@@ -725,6 +827,28 @@ mod tests{
         assert_eq!(part.get_pb(999).unwrap(), 177.88194);
         assert_eq!(part.get_pb(1001).unwrap(),170.68051 );
 
+    }
+
+    #[test]
+    fn test_dist_price_break() {
+        let part = mock_part();
+        let dist_opt = part.get_dist("DigiKey");
+        assert!(dist_opt.is_some());
+        let dist = dist_opt.unwrap();
+
+        let quantities = dist.get_quantities();
+
+        assert_eq!(quantities.len(), 7);
+
+        assert_eq!(quantities[0], 1);
+        assert_eq!(quantities[1], 10);
+        assert_eq!(quantities[2], 25);
+        assert_eq!(quantities[3], 100);
+        assert_eq!(quantities[4], 250);
+        assert_eq!(quantities[5], 500);
+        assert_eq!(quantities[6], 1000);
+
+        
     }
 
 }

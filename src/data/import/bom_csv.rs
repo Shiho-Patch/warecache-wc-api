@@ -67,7 +67,8 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
     /* Check that part exists */
     let ipn = match cache.part_type.find_ipn_from_mpn(&ptype, &mpn) {
         Some(v) => v,
-        None => return Err(format!("Could not find part with part type, MPN: {} | {}", ptype, mpn))
+        // None => return Err(format!("Could not find part with part type, MPN: {} | {}", ptype, mpn))
+        None => panic!("Could not find part with part type, MPN: {} | {}", ptype, mpn)
     };
 
     Ok(
@@ -85,19 +86,6 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
 /// Rquires name and version to be specified
 pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &str) -> Result<u64, String> {
 
-    let bom_search = cache.bom.search(name);
-
-    if bom_search.len() == 1 {
-        /* BOM was found */
-    }
-    else if bom_search.len() == 0 {
-        /* BOM wasn't found, can create new one */
-    }
-    else {
-        /* Too many choices, return error */
-        return Err(format!("Cannot find the correct bom for name: {}", name))
-    }
-
     let lines = super::csv_to_hash(file);
     let mut bom_version = boms::BomVersion::new(version);
 
@@ -111,9 +99,24 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
 
     }
 
-    /* Create new BOM, with specified version */
-    let bom = boms::Bom::new(0, name, Some(vec![bom_version]));
-    let ipn = 0;
+    let bom_search = cache.bom.search(name);
+    let bom;
+    let ipn;
+    if bom_search.len() == 1 {
+        /* BOM was found */
+        bom = bom_search[0].clone();
+        ipn = bom.ipn;
+    }
+    else if bom_search.len() == 0 {
+        /* BOM wasn't found, can create new one */
+        bom = boms::Bom::new(0, name, Some(vec![bom_version]));
+        ipn = 0;
+    }
+    else {
+        /* Too many choices, return error */
+        return Err(format!("Cannot find the correct bom for name: {}", name))
+    }
+
     /* Add to cache */
     match cache.bom.add_remote(&cache.config, &ipn, &bom) {
         Some(v) => return Ok(v),

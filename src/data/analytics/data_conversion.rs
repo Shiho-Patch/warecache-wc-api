@@ -6,7 +6,7 @@ pub trait FromCache<T>: Sized {
     fn from_cache_vec(value: &Vec<T>, cache: &DataCache) -> Vec<Self> {
         let mut v = vec![];
 
-        for val in value.into_iter() {
+        for val in value.iter() {
             match Self::from_cache(val, cache) {
                 Some(x) => v.push(x),
                 None => {}
@@ -39,7 +39,7 @@ impl FromCache<prjs::Subprj> for prjs::PrjVersion {
     }
     fn from_cache_vec(value: &Vec<prjs::Subprj>, cache: &DataCache) -> Vec<Self> {
         let mut v = vec![];
-        for val in value.into_iter() {
+        for val in value.iter() {
             match Self::from_cache(&val, cache) {
                 Some(x) => {
                     if x.get_total_subprjs() > 0 {

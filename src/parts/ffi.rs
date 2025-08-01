@@ -36,12 +36,16 @@ pub extern "C" fn free_part( ptr: *mut *mut parts::Part  ) -> bool {
     if ptr.is_null() {
         return false;
     }
-    else {
-        unsafe {
-            let _ = Box::from_raw(ptr);
+    unsafe {
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
         }
-        return true;
+        else {
+            let _ = Box::from_raw(*reference);
+        }
     }
+    return true;
 }
 
 /* Serialize the part */
@@ -516,7 +520,7 @@ pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_n
         Some(v) => v.clone(),
         None => return 0
     };
-    let pb_prices: Vec<u64> = dist.price.iter().map(|p| p.q ).collect();
+    let pb_prices: Vec<u64> = dist.get_quantities();
 
     let retval = ffi_string::vec_to_ptr::<u64>(pb_prices);
     unsafe {
@@ -639,6 +643,83 @@ pub extern "C" fn part_get_moq(ptr: *mut *mut parts::Part, dist_name: *mut *mut 
     return q;
 }
 
+
+#[no_mangle]
+pub extern "C" fn part_vec_sort_ipn(ptr: *mut *mut *mut parts::Part, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+
+    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
+        Some(v) => v,
+        None => return
+    };
+
+    let sorted = parts::sort_ipn(&mut part_vec);
+
+    let retval = ffi_string::vec_to_dptr(sorted.clone());
+    unsafe {
+        *ptr = retval.0;
+    }
+
+}
+
+#[no_mangle]
+pub extern "C" fn part_vec_sort_mfg(ptr: *mut *mut *mut parts::Part, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+
+    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
+        Some(v) => v,
+        None => return
+    };
+
+    let sorted = parts::sort_mfg(&mut part_vec);
+
+    let retval = ffi_string::vec_to_dptr(sorted.clone());
+    unsafe {
+        *ptr = retval.0;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn part_vec_sort_mpn(ptr: *mut *mut *mut parts::Part, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+
+    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
+        Some(v) => v,
+        None => return
+    };
+
+    let sorted = parts::sort_mpn(&mut part_vec);
+
+    let retval = ffi_string::vec_to_dptr(sorted.clone());
+    unsafe {
+        *ptr = retval.0;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn part_vec_sort_status(ptr: *mut *mut *mut parts::Part, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+
+    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
+        Some(v) => v,
+        None => return
+    };
+
+    let sorted = parts::sort_status(&mut part_vec);
+
+    let retval = ffi_string::vec_to_dptr(sorted.clone());
+    unsafe {
+        *ptr = retval.0;
+    }
+}
 
 #[cfg(test)]
 mod tests {

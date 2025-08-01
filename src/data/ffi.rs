@@ -47,9 +47,13 @@ pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
     if ptr.is_null(){
         return false;
     }
-    unsafe {
-        let _ = Box::from_raw(ptr);
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
     }
+
+    let _ = cache_ref;
+
     return true;
 }
 
@@ -355,6 +359,11 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
         cache_ref = &mut **ptr;
     }
 
+    // let cache_ref = match ffi_string::from_dptr(&ptr) {
+    //     Ok(v) => v,
+    //     Err(_) => return ptr::null_mut()
+    // };
+
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
 
     /* Check if it exists in the local cache */
@@ -657,7 +666,7 @@ pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
 
 #[no_mangle]
 pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *mut *mut prjs::Prj {
-    let prj: prjs::Prj;
+    let prj: &prjs::Prj;
 
     if ptr.is_null() {
         return ptr::null_mut();
@@ -678,11 +687,11 @@ pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     }
 
     prj = match cache_ref.prj.get_value(&ipn) {
-        Some(v) => v.clone(),
+        Some(v) => v,
         None => return ptr::null_mut()
     };
 
-    return Box::into_raw(Box::new(Box::into_raw(Box::new(prj))));
+    return Box::into_raw(Box::new(Box::into_raw(Box::new(prj.clone()))));
 }
 
 #[no_mangle]
