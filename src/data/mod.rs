@@ -4,7 +4,7 @@ pub mod ffi;
 
 use crate::api::{self};
 use crate::{sensors, containers, boms, parts}; // prjs};
-
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub mod cache;
 use cache::*;
 
@@ -202,6 +202,7 @@ impl From<DataCache> for MetaData {
 
 #[derive(Debug, Clone)]
 pub struct DataCache {
+    pub state: Arc<AtomicBool>,
     config: api::config::Config,
     pub part_type: PartTypes,
     pub prj: PrjCache,
@@ -213,7 +214,7 @@ pub struct DataCache {
 
 impl DataCache {
     /// Create new Data Cache
-    pub fn new( config: api::config::Config, maxprjs: usize, maxboms: usize, maxptypes: usize  ) -> Self {
+    pub fn new( config: &api::config::Config, maxprjs: usize, maxboms: usize, maxptypes: usize  ) -> Self {
         let prj_map =  PrjCache::new(Some(maxprjs));
         let bom_map = BomCache::new(Some(maxboms));
         let sensor_map= SensorCache::new(Some(128));
@@ -223,7 +224,8 @@ impl DataCache {
         let part_map = PartTypes::new(Some(maxptypes));
 
         Self{
-            config: config,
+            state: Arc::new(AtomicBool::new(false)),
+            config: config.clone(),
             part_type: part_map,
             prj: prj_map,
             bom: bom_map,
@@ -235,6 +237,7 @@ impl DataCache {
 
     /// Clear the cache for parts, boms, projects, and inventory
     pub fn clear( self: &mut Self) {
+        self.state.store(false, Ordering::SeqCst);
         self.part_type.clear();
         self.bom.clear();
         self.prj.clear();
@@ -243,9 +246,27 @@ impl DataCache {
         self.selections.clear();
     }
 
+    /// Mark the cache to be cleared out
+    pub fn mark_clear( self: &mut Self ) {
+        self.state.store(false, Ordering::SeqCst);
+    }
+
+    pub fn get_status( self: &Self ) -> bool {
+        self.state.load(Ordering::SeqCst)
+    }
+
+    pub fn update_cfg( self: &mut Self, config: api::config::Config ) {
+        self.config = config.clone();
+        self.state.store(false, Ordering::SeqCst);
+    }
+
     /// Initialize cache if the remote server is available
     pub fn init( self: &mut Self ) -> bool {
-        let server_connected =  match api::server::health_check(&self.config) {
+        if !self.state.load(Ordering::SeqCst) {
+            self.clear();
+        }
+
+        let server_connected = match api::server::health_check(&self.config) {
             Ok(v) => v,
             Err(_) => return false,
         };
@@ -259,6 +280,7 @@ impl DataCache {
             self.bom.init_remote(&self.config);
             self.prj.init_remote(&self.config);
             //self.inv.init_remote(&self.config);
+            self.state.store(true, Ordering::SeqCst);
 
             return true;
         }
@@ -440,7 +462,7 @@ mod tests{
         let maxprjs = 10;
         let maxboms = 10;
         let maxptypes = 10;
-        return DataCache::new(mock_config, maxprjs, maxboms, maxptypes);
+        return DataCache::new(&mock_config, maxprjs, maxboms, maxptypes);
     }
 
     use super::*;

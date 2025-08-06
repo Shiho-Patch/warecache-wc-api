@@ -58,12 +58,17 @@ impl Into<Config> for ConfigFfi {
         else {
             port = Some(self.port);
         }
-        Config {
+        let cfg = Config {
             https: self.https,
             port: port,
             base_url: ffi_string::cchar_to_string(self.base_url),
             version: ffi_string::cchar_to_string(self.version)
-        }
+        };
+        let _ = self.base_url;
+        let _ = self.version;
+
+        std::mem::forget(self);
+        return cfg;
     }
 }
 
@@ -71,10 +76,13 @@ pub fn convert_config(config: *const ConfigFfi ) -> Option<Config> {
     if config.is_null() {
         return None;
     }
-    
+    let cfg_ptr: ConfigFfi;
     unsafe{
-        return Some( (*config).clone().into() )
+        cfg_ptr = (*config).clone();
     }
+
+    Some(cfg_ptr.into())
+
 }
 
 
@@ -83,6 +91,15 @@ pub fn mock_config() -> Config {
         https: false,
         base_url: String::from("localhost"),
         port: Some(8118),
+        version: String::from("v1")
+    }
+}
+
+pub fn mock_config_ssl() -> Config {
+    Config {
+        https: true,
+        base_url: String::from("demo.warecache.com"),
+        port: Some(443),
         version: String::from("v1")
     }
 }

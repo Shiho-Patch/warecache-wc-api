@@ -25,7 +25,10 @@ pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usi
         Some(c) => c,
         None => return ptr::null_mut()
     };
-    return Box::into_raw(Box::new(Box::into_raw(Box::new(data::DataCache::new(unwrapped_config, maxprjs, maxboms, maxptypes)))));
+    let retval = Box::into_raw(Box::new(Box::into_raw(Box::new(data::DataCache::new(&unwrapped_config, maxprjs, maxboms, maxptypes)))));
+    std::mem::forget(unwrapped_config);
+    return retval ;
+
 }
 
 #[no_mangle]
@@ -41,6 +44,76 @@ pub extern "C" fn init_cache( ptr: *mut *mut data::DataCache ) -> bool {
 
     return cache_ref.init();
 }
+
+#[no_mangle]
+pub extern "C" fn cache_get_status( ptr: *mut *mut data::DataCache) -> bool{
+    if ptr.is_null(){
+        return false;
+    }
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    return cache_ref.get_status();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_update_cfg( ptr: *mut *mut data::DataCache, cfg: *mut config::ConfigFfi) -> bool{
+    if ptr.is_null() || cfg.is_null() {
+        return false;
+    }
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let config = match api::config::convert_config(cfg) {
+        Some(c) => c,
+        None => return false
+    };
+
+    let _ = cache_ref.config;
+
+    cache_ref.config.base_url = config.base_url.clone();
+    cache_ref.config.https = config.https;
+    cache_ref.config.port = config.port;
+    cache_ref.config.version = config.version.clone();
+    std::mem::forget(config);
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_clear( ptr: *mut *mut data::DataCache) -> bool{
+    if ptr.is_null(){
+        return false;
+    }
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.clear();
+
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_mark_clear( ptr: *mut *mut data::DataCache) -> bool{
+    if ptr.is_null(){
+        return false;
+    }
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    cache_ref.mark_clear();
+
+    return true;
+}
+
+
 
 #[no_mangle]
 pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
@@ -70,7 +143,6 @@ pub extern "C" fn cache_get_config( ptr: *mut *mut data::DataCache) -> *mut conf
 
     let config: config::ConfigFfi = cache_ref.config.clone().into();
     let config_ptr = Box::into_raw(Box::new(config));
-    // std::mem::forget(config);
     return config_ptr;
 }
 
@@ -1924,7 +1996,7 @@ mod tests{
         let maxprjs = 10;
         let maxboms = 10;
         let maxptypes = 10;
-        return data::DataCache::new(mock_config, maxprjs, maxboms, maxptypes);
+        return data::DataCache::new(&mock_config, maxprjs, maxboms, maxptypes);
     }
 
     fn setup_full_cache() -> data::DataCache {

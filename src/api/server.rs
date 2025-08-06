@@ -48,4 +48,16 @@ mod tests{
         assert!(retval.unwrap());
     }
 
+    #[test]
+    fn api_health_check_ssl() {
+        let config = config::mock_config_ssl();
+        let retval = health_check(&config);
+
+        assert!(retval.is_ok());
+        assert!(retval.unwrap());
+    }
+
 }
+
+
+
