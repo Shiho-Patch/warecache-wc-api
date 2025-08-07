@@ -138,6 +138,24 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");            
     }
+
+    fn import_remote(self: &mut Self, config: &api::config::Config ) -> &mut Self {
+        let all = match api::part::get_all_ptypes(config) {
+            Ok(v) => v,
+            Err(_) => {
+                /* Ignore error */
+                return self;
+            }
+        };
+
+        for item in all {
+            if !self.exists(&item) {
+                self.new_ptype(&item, None);
+            }
+        }
+
+        return self;
+    }
 }
 
 impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
@@ -244,6 +262,19 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
                 return false
             }
         }
+    }
+
+    fn import_remote_inner(self: &mut Self, upper: &String, config: &api::config::Config ) -> bool {
+        match self.get_mut_value(upper){
+            Some(v) => {
+                v.import_remote(config);
+                return true;
+            }
+            None => {
+                /* Not allowed to happen */
+                return false
+            }
+        }    
     }
 }
 

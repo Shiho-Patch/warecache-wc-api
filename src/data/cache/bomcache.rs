@@ -119,6 +119,30 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
             Err(_) => return false
         }
     }
+
+    fn import_remote(self: &mut Self, config: &api::config::Config ) -> &mut Self {
+        let all = match api::bom::get_all(config) {
+            Ok(v) => v,
+            Err(_) => {
+                /* Ignore error */
+                return self;
+            }
+        };
+
+        for item in all {
+            if self.exists(&item.ipn) {
+                let local = self.get_value(&item.ipn).unwrap();
+                if item != *local {
+                    self.edit(&item.ipn, &item);
+                }
+            }
+            else {
+                self.add(&item.ipn, &item);
+            }
+        }
+
+        return self;
+    }
 }
 
 impl BomCache {

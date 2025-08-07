@@ -78,17 +78,8 @@ impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
         // panic!("Cannot delete sensor object from client");              
         return false;
     }
-}
 
-impl SensorCache {
-    pub fn new( init_size: Option<usize>) -> Self {
-        Self {
-            0: cache::Cache::new(init_size)
-        }
-    }
-
-    /// Update local copy of all sensors, and get new ones if found
-    pub fn refresh_all(self: &mut Self, config: &api::config::Config ) -> &mut Self {
+    fn import_remote(self: &mut Self, config: &api::config::Config ) -> &mut Self {
         /* Check if update is newer */
         let all_sensors = match api::sensor::get_all(config) {
             Ok(v) => v,
@@ -111,7 +102,15 @@ impl SensorCache {
             }
         }
 
-        return self;
+        return self;        
+    }
+}
+
+impl SensorCache {
+    pub fn new( init_size: Option<usize>) -> Self {
+        Self {
+            0: cache::Cache::new(init_size)
+        }
     }
 
     pub fn register( self: &mut Self, config: &api::config::Config, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> bool {

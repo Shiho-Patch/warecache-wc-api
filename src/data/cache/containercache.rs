@@ -76,18 +76,7 @@ impl cache::RemoteConnection<u64, containers::Container> for ContainerCache {
         return false;
     }
 
-
-}
-
-impl ContainerCache {
-    pub fn new( init_size: Option<usize>) -> Self {
-        Self {
-            0: cache::Cache::new(init_size)
-        }
-    }
-
-    /// Update local copy of all sensors, and get new ones if found
-    pub fn refresh_all(self: &mut Self, config: &api::config::Config ) -> &mut Self {
+    fn import_remote(self: &mut Self, config: &api::config::Config ) -> &mut Self {
         /* Check if update is newer */
         let all_containers = match api::container::get_all(config) {
             Ok(v) => v,
@@ -112,4 +101,15 @@ impl ContainerCache {
 
         return self;
     }
+
+
+}
+
+impl ContainerCache {
+    pub fn new( init_size: Option<usize>) -> Self {
+        Self {
+            0: cache::Cache::new(init_size)
+        }
+    }
+
 }

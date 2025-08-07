@@ -291,6 +291,9 @@ impl DataCache {
     }
 
     pub fn update_local( self: &mut Self ){
+        /* Check if there are any new part types */
+        self.part_type.import_remote(&self.config);
+
         for part_type in self.part_type.keys() {
             let nparts = self.part_type.len_inner(&part_type);
             for pre_ipn in [0..nparts].iter().enumerate() {
@@ -299,8 +302,11 @@ impl DataCache {
             }
         }
 
-        self.container.refresh_all(&self.config);
-        self.sensor.refresh_all(&self.config);
+        self.bom.import_remote(&self.config);
+        self.prj.import_remote(&self.config);
+
+        self.container.import_remote(&self.config);
+        self.sensor.import_remote(&self.config);
     }
 
     pub fn clear_selections( self: &mut Self) {

@@ -251,6 +251,9 @@ pub trait RemoteConnection<K, V> {
 
     /// Remove key value pair with write through
     fn rm_remote(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+
+    /// Import new items from remote
+    fn import_remote(self: &mut Self, config: &config::Config ) -> &mut Self;
 }
 
 
@@ -354,6 +357,9 @@ pub trait RemoteInner<UK, K, V> {
 
     /// Remove key value pair with write through for inner cache
     fn rm_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+
+    /// Import new items from remote, into inner cache
+    fn import_remote_inner(self: &mut Self, upper: &UK, config: &config::Config ) -> bool;
 }
 
 #[cfg(test)]
