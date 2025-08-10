@@ -190,9 +190,28 @@ impl PrjCache {
         return top_ipns;
     }
 
+    pub fn get_non_toplevel_ipns( self: &Self ) -> Vec<u64> {
+        use std::{collections::BTreeSet, iter::FromIterator};
+        let top_ipns = BTreeSet::from_iter(self.get_toplevel_ipns());
+        let mut ipns = self.keys();
+        ipns.retain(|x| !top_ipns.contains(x));
+        return ipns;
+    }
+
     pub fn get_toplevel_prjs( self: &Self ) -> Vec<prjs::Prj> {
         let mut all: Vec<prjs::Prj> = Vec::new();
         let top_ipns = Self::get_toplevel_ipns(self);
+
+        for ipn in top_ipns {
+            all.push(self.get_value(&ipn).unwrap().clone());
+        }
+
+        return all;
+    }
+
+    pub fn get_non_toplevel_prjs( self: &Self ) -> Vec<prjs::Prj> {
+        let mut all: Vec<prjs::Prj> = Vec::new();
+        let top_ipns = Self::get_non_toplevel_ipns(self);
 
         for ipn in top_ipns {
             all.push(self.get_value(&ipn).unwrap().clone());

@@ -284,7 +284,7 @@ impl Prj {
         self.versions.iter_mut().find( |v| v.version == ver)
     }
 
-    pub fn get_latest_ver( self: &mut Self ) -> Option<PrjVersion> {
+    pub fn get_latest_ver( self: &Self ) -> Option<PrjVersion> {
         match self.versions.iter().max_by_key(|v| v.time_created ) {
             Some(v) => Some(v.clone()),
             None => None

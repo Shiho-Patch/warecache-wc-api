@@ -32,6 +32,16 @@ impl FromCache<boms::Item> for parts::Part {
     }
 }
 
+impl From<parts::Part> for boms::Item {
+    fn from(value: parts::Part) -> Self {
+        Self {
+            type_field: value.ptype,
+            ipn: value.ipn,
+            q: 0
+        }
+    }
+}
+
 impl FromCache<prjs::Subprj> for prjs::PrjVersion {
     fn from_cache(value: &prjs::Subprj, cache: &DataCache) -> Option<Self> {
         let prj = cache.prj.get_value(&value.ipn)?;

@@ -328,3 +328,31 @@ pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCach
 
     return retval.1.try_into().unwrap();
 }
+
+#[no_mangle]
+pub extern "C" fn get_all_prj_for_part( ptr: *mut *mut data::DataCache, part: *mut *mut parts::Part, prjs: *mut *mut *mut *mut prjs::Prj) -> usize {
+    if ptr.is_null() || part.is_null() || prjs.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let part_ref: &mut parts::Part;
+    unsafe{
+        if (*part).is_null(){
+            return 0;
+        }
+        part_ref = &mut **part;
+    }
+
+    let prj_vec = super::get_all_prj_for_part(cache_ref, part_ref);
+
+    let retval = ffi_string::vec_to_tptr::<prjs::Prj>(prj_vec);
+    unsafe {
+        *prjs = retval.0;
+    }
+    return retval.1;
+}

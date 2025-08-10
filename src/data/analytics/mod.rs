@@ -3,6 +3,7 @@
 use super::*;
 use crate::{sensors, containers, parts, prjs, boms};
 use rust_decimal::prelude::*;
+use std::{collections::BTreeSet, iter::FromIterator};
 
 pub mod ffi;
 pub mod data_conversion;
@@ -347,6 +348,46 @@ pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, sta
     }
 
     return Ok(parts);
+}
+
+/// Search in project bom for specific part
+pub fn is_part_in_prj_bom(cache: &DataCache, prjbom: &prjs::PrjBom, part: &parts::Part ) -> bool {
+    let bom = match boms::BomVersion::from_cache(prjbom, cache) {
+        Some(v) => v,
+        None => return false
+    };
+
+    let ptype = part.ptype.clone();
+    let ipn = part.ipn;
+
+    let part_vec: Vec<&boms::Item> = bom.items.iter().filter(|x| {
+        (x.type_field == ptype) && (x.ipn == ipn)
+    }).collect();
+    
+    return part_vec.len() > 0;
+}
+
+/// Get all projects that contain a part. Only checks latest versions, may need
+/// another function to check old versions too
+pub fn get_all_prj_for_part(cache: &DataCache, part: &parts::Part ) -> Vec<prjs::Prj> {
+    let mut found_prjs = vec![];
+    for prj in cache.prj.values().iter() {
+        let mut found = false;
+        if let Some(version) = prj.get_latest_ver() {
+            /* Find if contained in boms */
+            for bom in version.boms {
+                if is_part_in_prj_bom(cache, &bom, part) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if found {
+            found_prjs.push(prj.clone());
+        }
+    }
+
+    return found_prjs;
 }
 
 
