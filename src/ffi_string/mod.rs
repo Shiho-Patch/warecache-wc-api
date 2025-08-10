@@ -71,6 +71,19 @@ pub fn dptr_to_vec<T>( ptr: *mut *mut *mut T, len: usize) -> Option<Vec<T>> {
     }
 }
 
+pub fn tptr_to_vec<T>( ptr: *mut *mut *mut *mut T, len: usize) -> Option<Vec<T>> {
+    if ptr.is_null(){
+        return None;
+    }
+    unsafe {
+        if (*ptr).is_null(){
+            return None;
+        }
+        let data = Box::from_raw(*ptr);
+        return Some(Vec::from_raw_parts(**data, len, len))
+    }
+}
+
 pub fn string_to_cchar( string: String ) -> *mut c_char {
     let cstring = std::ffi::CString::new(string).unwrap();
     return cstring.into_raw();
@@ -179,6 +192,22 @@ pub fn vec_to_dptr<T>( vector: Vec<T> ) -> (*mut *mut T, usize) where T: Clone +
     //         ptr::write((*ipns).add(idx), *ipn);
     //     }
     // }
+
+}
+
+/// Convert vector to triple pointer array
+pub fn vec_to_tptr<T>( vector: Vec<T> ) -> (*mut *mut *mut T, usize) where T: Clone + std::cmp::Ord {
+    let mut copy = vector.clone();
+    copy.sort();
+
+    let mut ptr_vec: Vec<*mut *mut T> = copy.iter().map(|x| Box::into_raw(Box::new(Box::into_raw(Box::new(x.clone()))))).collect();
+
+
+    ptr_vec.shrink_to_fit();
+    let ptr = ptr_vec.as_mut_ptr();
+    let len = ptr_vec.len();
+    std::mem::forget(ptr_vec);
+    return (ptr, len);
 
 }
 

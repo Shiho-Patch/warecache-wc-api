@@ -203,6 +203,33 @@ pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *c
 }
 
 #[no_mangle]
+pub extern "C" fn cache_ptype_get_all_parts( ptr: *mut *mut data::DataCache, ptype: *const c_char, parts: *mut *mut *mut *mut parts::Part ) -> usize {
+    if ptr.is_null() || ptype.is_null() || parts.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    let part_type = match cache_ref.part_type.get_value(&ptype_str) {
+        Some(v) => v,
+        None => return 0
+    };
+
+    let part_vec = part_type.values().iter().map(|x| x.clone()).collect();
+
+    let retval = ffi_string::vec_to_tptr::<parts::Part>(part_vec);
+    unsafe {
+        *parts = retval.0;
+    }
+    return retval.1;
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_part_mpns( ptr: *mut *mut data::DataCache, ptype: *const c_char, mpns: *mut *mut *mut c_char ) -> usize {
     if ptr.is_null() || ptype.is_null() || mpns.is_null(){
         return 0;
@@ -712,10 +739,13 @@ pub extern "C" fn cache_free_toplevel_prj_vec( ptr: *mut *mut *mut prjs::Prj, le
     if ptr.is_null() {
         return false;
     }
-    unsafe {
-        let vector = Box::from_raw(ptr);
-        let _: Vec<prjs::Prj> = Vec::from_raw_parts(*Box::from_raw(*vector), len, len);
-    }
+    // unsafe {
+    //     let vector = Box::from_raw(ptr);
+    //     let _: Vec<prjs::Prj> = Vec::from_raw_parts(*Box::from_raw(*vector), len, len);
+    // }
+
+    let _ = ffi_string::dptr_to_vec::<prjs::Prj>(ptr, len);
+
     return true;
 }
 

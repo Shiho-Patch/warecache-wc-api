@@ -36,15 +36,31 @@ pub extern "C" fn free_part( ptr: *mut *mut parts::Part  ) -> bool {
     if ptr.is_null() {
         return false;
     }
-    unsafe {
-        let reference = Box::from_raw(ptr);
-        if (*reference).is_null() {
-            return false;
-        }
-        else {
-            let _ = Box::from_raw(*reference);
-        }
+    // unsafe {
+    //     let reference = Box::from_raw(ptr);
+    //     if (*reference).is_null() {
+    //         return false;
+    //     }
+    //     else {
+    //         let _ = Box::from_raw(*reference);
+    //     }
+    // }
+    let _ = ffi_string::from_dptr(&ptr);
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn free_part_vec( ptr: *mut *mut *mut parts::Part, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
     }
+
+    unsafe {
+        let _ = Vec::from_raw_parts(ptr, len, len);
+    }
+
+    // let _ = ffi_string::dptr_to_vec::<parts::Part>(ptr, len);
+    // let _ = ptr;
     return true;
 }
 
