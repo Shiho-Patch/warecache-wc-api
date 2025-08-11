@@ -160,34 +160,22 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
 }
 
 impl PrjCache {
+
     pub fn get_toplevel_ipns( self: &Self ) -> Vec<u64> {
-        let mut top_ipns: Vec<u64> = Vec::new();
-        let mut subprj_ipns: Vec<u64> = Vec::new();
-
-        /* Add all ipns that are subprojects to array */
-        for ipn in self.keys() {
-            if !subprj_ipns.contains(&ipn) {
-                subprj_ipns.push(ipn);
-            }
-        }
-
+        use std::{collections::BTreeSet, iter::FromIterator};
+        let mut ipns: Vec<u64> = self.keys().clone();
+        let mut subprj_ipns: Vec<u64> = vec![];
         for prj in self.values() {
-            /* Retrieve the latest version */
-            let latest = match prj.versions.last(){
-                Some(v) => v,
-                None => return top_ipns
-            };
-
-            /* If there are no subprojects, it can't be a  */
-            if !latest.subprjs.is_empty() {
-                
-                /* Check if project is a subproject of other projects */
-                if !subprj_ipns.contains(&prj.ipn) {
-                    top_ipns.push(prj.ipn);
+            if let Some(ver) = prj.get_latest_ver() {
+                for subprj in ver.subprjs {
+                    subprj_ipns.push(subprj.ipn);
                 }
             }
         }
-        return top_ipns;
+
+        let to_remove = BTreeSet::from_iter(subprj_ipns);
+        ipns.retain(|x| !to_remove.contains(x));
+        return ipns;
     }
 
     pub fn get_non_toplevel_ipns( self: &Self ) -> Vec<u64> {
