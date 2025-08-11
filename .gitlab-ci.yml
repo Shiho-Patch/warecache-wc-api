@@ -44,7 +44,7 @@ variables:
 
 
 code-intelligence:
-  image: rust:slim
+  image: ${RUST_IMAGE}
   allow_failure: true
   before_script:
     - rustup component add rust-analyzer
