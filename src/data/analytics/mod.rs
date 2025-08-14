@@ -275,7 +275,8 @@ pub fn get_prj_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> R
 
 /// Get all parts of a specific part type with a certain lifecycle status
 pub fn get_ptype_parts_lifecycle(cache: &DataCache, ptype: &str, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
-    let part_type = match cache.part_type.get_value(&ptype.to_string()) {
+    let read_lock = cache.read().unwrap();
+    let part_type = match read_lock.part_type.get_value(&ptype.to_string()) {
         Some(v) => v,
         None => return Err(format!("Part type: {} does not exist.", ptype))
     };
@@ -297,7 +298,7 @@ pub fn get_ptype_parts_lifecycle_len(cache: &DataCache, ptype: &str, status: par
 /// Find all parts with a given distributor name
 pub fn get_parts_from_dist(cache: &DataCache, dist_name: &str) -> Vec<parts::Part> {
     let mut total_parts = vec![];
-    for ptype in cache.part_type.iter() {
+    for ptype in cache.read().unwrap().part_type.iter() {
         let parts = ptype.value.values().iter()
             .filter(|x| x.get_dist(dist_name).is_some() )
             .map(|x| x.clone())
@@ -310,7 +311,8 @@ pub fn get_parts_from_dist(cache: &DataCache, dist_name: &str) -> Vec<parts::Par
 
 /// Find related parts in the cache for a given info field
 pub fn get_related_part( cache: &DataCache, ptype: &str, key: &str, val: &str ) -> Result<Vec<parts::Part>, String> {
-    let part_type = match cache.part_type.get_value(&ptype.to_string()) {
+    let read_lock = cache.read().unwrap();
+    let part_type = match read_lock.part_type.get_value(&ptype.to_string()) {
         Some(v) => v,
         None => return Err(format!("Part type: {} does not exist.", ptype))
     };
@@ -371,7 +373,7 @@ pub fn is_part_in_prj_bom(cache: &DataCache, prjbom: &prjs::PrjBom, part: &parts
 /// another function to check old versions too
 pub fn get_all_prj_for_part(cache: &DataCache, part: &parts::Part ) -> Vec<prjs::Prj> {
     let mut found_prjs = vec![];
-    for prj in cache.prj.values().iter() {
+    for prj in cache.read().unwrap().prj.values().iter() {
         let mut found = false;
         if let Some(version) = prj.get_latest_ver() {
             /* Find if contained in boms */

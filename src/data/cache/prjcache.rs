@@ -3,6 +3,7 @@ use crate::data::FuzzySearch;
 use super::cache::{self, RemoteConnection};
 use crate::api;
 
+
 impl cache::IntoItem<u64> for prjs::Prj {
     fn into_item(&self) -> cache::Item<u64, Self> {
         cache::Item{

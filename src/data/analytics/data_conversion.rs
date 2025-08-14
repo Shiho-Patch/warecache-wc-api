@@ -18,7 +18,8 @@ pub trait FromCache<T>: Sized {
 
 impl FromCache<prjs::PrjBom> for boms::BomVersion {
     fn from_cache(value: &prjs::PrjBom, cache: &DataCache) -> Option<Self> {
-        let bom = cache.bom.get_value(&value.ipn)?;
+        let read_lock = cache.read().unwrap();
+        let bom = read_lock.bom.get_value(&value.ipn)?;
 
         /* Get version from BOM */
         bom.get_ver(&value.version)
@@ -28,7 +29,8 @@ impl FromCache<prjs::PrjBom> for boms::BomVersion {
 
 impl FromCache<boms::Item> for parts::Part {
     fn from_cache(value: &boms::Item, cache: &DataCache) -> Option<Self> {
-        cache.part_type.get_value_inner(&value.type_field, &value.ipn).cloned()
+        let read_lock = cache.read().unwrap();
+        read_lock.part_type.get_value_inner(&value.type_field, &value.ipn).cloned()
     }
 }
 
@@ -44,9 +46,11 @@ impl From<parts::Part> for boms::Item {
 
 impl FromCache<prjs::Subprj> for prjs::PrjVersion {
     fn from_cache(value: &prjs::Subprj, cache: &DataCache) -> Option<Self> {
-        let prj = cache.prj.get_value(&value.ipn)?;
+        let read_lock = cache.read().unwrap();
+        let prj = read_lock.prj.get_value(&value.ipn)?;
         prj.get_ver(&value.version)
     }
+    
     fn from_cache_vec(value: &Vec<prjs::Subprj>, cache: &DataCache) -> Vec<Self> {
         let mut v = vec![];
         for val in value.iter() {

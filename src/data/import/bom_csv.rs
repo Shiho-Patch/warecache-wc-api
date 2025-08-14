@@ -58,14 +58,15 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
 
     /* Fields have been filled out, can continue */
 
+    let read_lock = cache.read().unwrap();
 
     /* Determine if part type exists */
-    if !cache.part_type.exists(&ptype) {
+    if !read_lock.part_type.exists(&ptype) {
         return Err(format!("Part type {} does not exist", ptype))
     }
 
     /* Check that part exists */
-    let ipn = match cache.part_type.find_ipn_from_mpn(&ptype, &mpn) {
+    let ipn = match read_lock.part_type.find_ipn_from_mpn(&ptype, &mpn) {
         Some(v) => v,
         // None => return Err(format!("Could not find part with part type, MPN: {} | {}", ptype, mpn))
         None => panic!("Could not find part with part type, MPN: {} | {}", ptype, mpn)
@@ -99,7 +100,7 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
 
     }
 
-    let bom_search = cache.bom.search(name);
+    let bom_search = cache.read().unwrap().bom.search(name);
     let bom;
     let ipn;
     if bom_search.len() == 1 {
@@ -117,8 +118,11 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
         return Err(format!("Cannot find the correct bom for name: {}", name))
     }
 
+    let config = cache.read().unwrap().config.clone();
+
     /* Add to cache */
-    match cache.bom.add_remote(&cache.config, &ipn, &bom) {
+    let mut write_lock = cache.write().unwrap();
+    match write_lock.bom.add_remote(&config, &ipn, &bom) {
         Some(v) => return Ok(v),
         None => return Err("Could not add bom to cache".to_string())
     }
@@ -127,7 +131,7 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
 /// Add new BOM version to existing BOM
 pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, file: &str) -> Result<(), String> {
     /* Get bom from name */
-    let bom_search = cache.bom.search(name);
+    let bom_search = cache.read().unwrap().bom.search(name);
     
     if bom_search.len() != 1 {
         return Err("Issue with finding specific bom to add version to".to_string())
@@ -148,8 +152,10 @@ pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, 
 
     }
 
+    let config = cache.read().unwrap().config.clone();
+    let mut write_lock = cache.write().unwrap();
     /* Add to cache */
-    if cache.bom.add_version_remote(&cache.config, &ipn, &bom_version) {
+    if write_lock.bom.add_version_remote(&config, &ipn, &bom_version) {
         return Ok(())
     }
     else {

@@ -8,6 +8,8 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub mod cache;
 use cache::*;
 
+use std::sync::RwLock;
+
 pub mod search;
 use search::*;
 
@@ -87,121 +89,28 @@ pub struct MetaData {
     pub containers: Vec<u64>
 }
 
-impl From<DataCache> for MetaData {
-    fn from(cache: DataCache) -> Self {
-        let part_types = cache.part_type.keys();
+impl From<&DataCache> for MetaData {
+    fn from(cache: &DataCache) -> Self {
+        let read_lock = cache.read().unwrap();
+        let part_types = (*read_lock).part_type.keys();
         let mut parts = HashMap::new();
         for ptype in &part_types {
-            parts.insert( ptype.clone(), cache.part_type.get_value(ptype).unwrap().keys() );
+            parts.insert( ptype.clone(), read_lock.part_type.get_value(ptype).unwrap().keys() );
         }
         Self {
             part_types: part_types,
-            boms: cache.bom.keys(),
-            prjs: cache.prj.keys(),
+            boms: read_lock.bom.keys(),
+            prjs: read_lock.prj.keys(),
             parts: parts,
-            sensors: cache.sensor.keys(),
-            containers: cache.container.keys()
+            sensors: read_lock.sensor.keys(),
+            containers: read_lock.container.keys()
         }
     }
 }
 
 
-///Project Tree structure
-// pub struct PrjTree {
-//     root: Tree<u64, prjs::Prj>
-// }
-
-// impl PrjTree {
-//     pub fn new() -> Self {
-//         Self {
-//             root: Tree::new(Some("Projects"))
-//         }
-//     }
-//     pub fn add_prj( self: &mut Self, prj: prjs::Prj ) {
-//         self.root.add
-//     }
-// }
-
-
-// pub struct PartCache {
-//     pub ptype: String,
-//     // pub parts: Cache<u64, parts::Part>
-//     pub parts: HashMap<u64, parts::Part>
-// }
-
-// impl PartCache {
-//     pub fn new( name: &str, nparts: usize) -> Self {
-//         Self {
-//             ptype: name.to_string(),
-//             // parts: CacheBuilder::new(nparts).build()
-//         }
-//     }
-// }
-
-
-// #[derive(Debug, Clone)]
-// pub struct PartType {
-//     name: String,
-//     parts: cache::Cache<u64, parts::Part>,
-// }
-
-// impl PartType {
-//     pub fn new( name: &str ) -> Self {
-//         Self {
-//             name: name.to_string(),
-//             parts: cache::Cache::new(None)
-//         }
-//     }
-
-//     pub fn add_part( self: &mut Self, part: &parts::Part ) {
-//         let _ =self.parts.add(&part.ipn, part);
-//     }
-//     pub fn add_part_vec( self: &mut Self, parts: &Vec<parts::Part> ) {
-//         /* Convert part vector into item vector for cache */
-//         let mut item_vec = Vec::new();
-//         for p in parts {
-//             item_vec.push( p.into_item() );
-//         }
-
-//         self.parts.add_vec_item(&item_vec);
-
-//     }
-
-//     pub fn rm_part( self: &mut Self, ipn: u64 ) {
-//         let _ =self.parts.rm(&ipn);
-//     }
-
-//     pub fn get_part( self: &Self, ipn: u64) -> Option<parts::Part> {
-//         match self.parts.get(&ipn) {
-//             Some(v) => Some(v.value.clone()),
-//             None => None
-//         }
-//     }
-
-//     pub fn edit_part( self: &mut Self, ipn: u64, p: &parts::Part) -> bool {
-//         self.parts.edit(&ipn, p)
-//     }
-
-//     pub fn get_all_ipns( self: &Self ) -> Vec<u64> {
-//         self.parts.keys()
-//     }
-
-//     pub fn is_empty( self: &Self) -> bool {
-//         return self.parts.is_empty();
-//     }
-
-//     pub fn len( self: &Self ) -> usize {
-//         return self.parts.len();
-//     }
-
-//     pub fn contains_key( self: &Self, ipn: u64) -> bool {
-//         return self.parts.exists(&ipn);
-//     }
-// }
-
-
 #[derive(Debug, Clone)]
-pub struct DataCache {
+pub struct DataCacheInner {
     pub state: Arc<AtomicBool>,
     config: api::config::Config,
     pub part_type: PartTypes,
@@ -210,6 +119,15 @@ pub struct DataCache {
     pub sensor: SensorCache,
     pub container: ContainerCache,
     pub selections: Selections
+}
+
+pub struct DataCache(RwLock<DataCacheInner>);
+
+impl std::ops::Deref for DataCache {
+    type Target = RwLock<DataCacheInner>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl DataCache {
@@ -223,7 +141,7 @@ impl DataCache {
 
         let part_map = PartTypes::new(Some(maxptypes));
 
-        Self{
+        Self(RwLock::new(DataCacheInner {
             state: Arc::new(AtomicBool::new(false)),
             config: config.clone(),
             part_type: part_map,
@@ -232,41 +150,46 @@ impl DataCache {
             sensor: sensor_map,
             container: container_map,
             selections: Selections::new(),
-        }
+        }))
     }
 
     /// Clear the cache for parts, boms, projects, and inventory
-    pub fn clear( self: &mut Self) {
-        self.state.store(false, Ordering::SeqCst);
-        self.part_type.clear();
-        self.bom.clear();
-        self.prj.clear();
-        self.sensor.clear();
-        self.container.clear();
-        self.selections.clear();
+    pub fn clear( self: &Self) {
+        let mut write_lock = self.write().unwrap();
+        write_lock.state.store(false, Ordering::SeqCst);
+        write_lock.part_type.clear();
+        write_lock.bom.clear();
+        write_lock.prj.clear();
+        write_lock.sensor.clear();
+        write_lock.container.clear();
+        write_lock.selections.clear();
     }
 
     /// Mark the cache to be cleared out
     pub fn mark_clear( self: &mut Self ) {
-        self.state.store(false, Ordering::SeqCst);
+        self.write().unwrap().state.store(false, Ordering::SeqCst);
     }
 
     pub fn get_status( self: &Self ) -> bool {
-        self.state.load(Ordering::SeqCst)
+        self.read().unwrap().state.load(Ordering::SeqCst)
     }
 
     pub fn update_cfg( self: &mut Self, config: api::config::Config ) {
-        self.config = config.clone();
-        self.state.store(false, Ordering::SeqCst);
+        let mut write_lock = self.write().unwrap();
+        write_lock.config = config.clone();
+        write_lock.state.store(false, Ordering::SeqCst);
     }
 
     /// Initialize cache if the remote server is available
     pub fn init( self: &mut Self ) -> bool {
-        if !self.state.load(Ordering::SeqCst) {
+        /* Get config first  */
+        let config = self.read().unwrap().config.clone();
+
+        if !self.read().unwrap().state.load(Ordering::SeqCst) {
             self.clear();
         }
 
-        let server_connected = match api::server::health_check(&self.config) {
+        let server_connected = match api::server::health_check(&config) {
             Ok(v) => v,
             Err(_) => return false,
         };
@@ -276,11 +199,13 @@ impl DataCache {
             /* Ensure all existing data is cleared */
             self.clear();
 
-            self.part_type.init_remote(&self.config);
-            self.bom.init_remote(&self.config);
-            self.prj.init_remote(&self.config);
+            let mut write_lock = self.write().unwrap();
+
+            write_lock.part_type.init_remote(&config);
+            write_lock.bom.init_remote(&config);
+            write_lock.prj.init_remote(&config);
             //self.inv.init_remote(&self.config);
-            self.state.store(true, Ordering::SeqCst);
+            write_lock.state.store(true, Ordering::SeqCst);
 
             return true;
         }
@@ -290,37 +215,72 @@ impl DataCache {
         }
     }
 
-    pub fn update_local( self: &mut Self ){
+    pub fn update_local( self: &Self ){
+        /* Get config first  */
+        let config = self.read().unwrap().config.clone();
+        let ptypes = self.read().unwrap().part_type.keys();
+        let mut write_lock = self.write().unwrap();
         /* Check if there are any new part types */
-        self.part_type.import_remote(&self.config);
+        write_lock.part_type.import_remote(&config);
 
-        for part_type in self.part_type.keys() {
-            let nparts = self.part_type.len_inner(&part_type);
-            for pre_ipn in [0..nparts].iter().enumerate() {
-                let ipn: u64 = (pre_ipn.0 as u64) + 1;
-                self.part_type.update_local_inner(&self.config, &part_type, &ipn);
-            }
+        for part_type in ptypes {
+            write_lock.part_type.import_remote_inner(&part_type, &config);
         }
 
-        self.bom.import_remote(&self.config);
-        self.prj.import_remote(&self.config);
+        write_lock.bom.import_remote(&config);
+        write_lock.prj.import_remote(&config);
 
-        self.container.import_remote(&self.config);
-        self.sensor.import_remote(&self.config);
+        write_lock.container.import_remote(&config);
+        write_lock.sensor.import_remote(&config);
     }
 
-    pub fn clear_selections( self: &mut Self) {
-        self.selections.clear();
-        self.part_type.unselect_all();
-        self.bom.unselect();
-        self.prj.unselect();
+    pub fn update_inv( self: &Self ){
+        /* Get config first  */
+        let config = self.read().unwrap().config.clone();
+        let mut write_lock = self.write().unwrap();
+        write_lock.container.import_remote(&config);
+        write_lock.sensor.import_remote(&config);
+    }
+
+    pub fn update_parts( self: &Self ){
+        /* Get config first  */
+        let config = self.read().unwrap().config.clone();
+        let ptypes = self.read().unwrap().part_type.keys();
+        let mut write_lock = self.write().unwrap();
+        /* Check if there are any new part types */
+        write_lock.part_type.import_remote(&config);
+
+        for part_type in ptypes {
+            // let nparts = self.read().unwrap().part_type.len_inner(&part_type);
+            // for pre_ipn in self.read().unwrap().part_type.keys_inner(&part_type) {
+            //     let ipn: u64 = (pre_ipn.0 as u64) + 1;
+            //     write_lock.part_type.update_local_inner(&config, &part_type, &ipn);
+            // }
+            write_lock.part_type.import_remote_inner(&part_type, &config);
+        }
+    }
+
+    pub fn update_prjs( self: &Self ){
+        let config = self.read().unwrap().config.clone();
+        let mut write_lock = self.write().unwrap();
+        write_lock.bom.import_remote(&config);
+        write_lock.prj.import_remote(&config);        
+    } 
+
+    pub fn clear_selections( self: &Self) {
+        let mut write_lock = self.write().unwrap();
+        write_lock.selections.clear();
+        write_lock.part_type.unselect_all();
+        write_lock.bom.unselect();
+        write_lock.prj.unselect();
     }
 
     pub fn get_container_for_sensor( self: &Self, sn: &str) -> Option<(containers::Container, containers::ContainerPos)> {
+        let read_lock = self.read().unwrap();
         /* Check that sensor exists */
-        if self.sensor.exists(&sn.to_string()) {
-            let sensor_ipn = self.sensor.get(&sn.to_string()).unwrap().value.ipn;
-            let cvec = self.container.iter()
+        if read_lock.sensor.exists(&sn.to_string()) {
+            let sensor_ipn = read_lock.sensor.get(&sn.to_string()).unwrap().value.ipn;
+            let cvec = read_lock.container.iter()
                 .filter( |c| c.value.search_sensor(sensor_ipn).is_some())
                 .map( |x| (x.value.clone(), x.value.search_sensor(sensor_ipn).unwrap().clone()))
                 .collect::<Vec<(containers::Container, containers::ContainerPos)>>();
@@ -337,9 +297,10 @@ impl DataCache {
     }
 
     pub fn get_all_sensors_for_part( self: &Self, ptype: &str, ipn: u64 ) -> Vec<sensors::Sensor> {
+        let read_lock = self.read().unwrap();
         /* Check that part type exists, and that part exists */
-        if self.part_type.exists(&ptype.to_string()) && self.part_type.exists_inner(&ptype.to_string(), &ipn) {
-            self.sensor.iter()
+        if read_lock.part_type.exists(&ptype.to_string()) && read_lock.part_type.exists_inner(&ptype.to_string(), &ipn) {
+            read_lock.sensor.iter()
                 .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
                 .map(|x| x.value.clone())
                 .collect::<Vec<sensors::Sensor>>()
@@ -350,11 +311,12 @@ impl DataCache {
     }
 
     pub fn get_part_all_sensor_quantity( self: &Self, ptype: &str, ipn: u64) -> Option<u64> {
+        let read_lock = self.read().unwrap();
         /* Check that part type exists, and that part exists */
-        let ptype_exists = self.part_type.exists(&ptype.to_string());
-        let part_exists = self.part_type.exists_inner(&ptype.to_string(), &ipn);
+        let ptype_exists = read_lock.part_type.exists(&ptype.to_string());
+        let part_exists = read_lock.part_type.exists_inner(&ptype.to_string(), &ipn);
         if  ptype_exists && part_exists {
-            Some(self.sensor.iter()
+            Some(read_lock.sensor.iter()
                 .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
                 .map(|x| x.value.quantity )
                 .sum())
@@ -364,8 +326,9 @@ impl DataCache {
         }
     }
     pub fn get_boms_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<boms::Bom> {
+        let read_lock = self.read().unwrap();
         /* Check that project exists first */
-        let prj = match self.prj.get_value(&prj_ipn) {
+        let prj = match read_lock.prj.get_value(&prj_ipn) {
             Some(p) => p.clone(),
             None => return vec![]
         };
@@ -379,7 +342,7 @@ impl DataCache {
         let mut boms: Vec<boms::Bom> = vec![];
 
         for ipn in bom_ipns {
-            match self.bom.get_value(&ipn) {
+            match read_lock.bom.get_value(&ipn) {
                 Some(v) => boms.push(v.clone()),
                 None => return vec![] /* Bom error, just don't return anything */
             }
@@ -389,8 +352,10 @@ impl DataCache {
     }
 
     pub fn get_bom_names_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<String> {
+        let read_lock = self.read().unwrap();
+
         /* Check that project exists first */
-        let prj = match self.prj.get_value(&prj_ipn) {
+        let prj = match read_lock.prj.get_value(&prj_ipn) {
             Some(p) => p.clone(),
             None => return vec![]
         };
@@ -406,7 +371,7 @@ impl DataCache {
         let mut names: Vec<String> = vec![];
 
         for ipn in bom_ipns {
-            match self.bom.get_value(&ipn) {
+            match read_lock.bom.get_value(&ipn) {
                 Some(v) => names.push(v.name.clone()),
                 None => return vec![] /* Bom error, just don't return anything */
             }
@@ -416,6 +381,8 @@ impl DataCache {
     }
 
     pub fn get_parts_from_bom(self: &Self, bom: &mut boms::Bom, version: &str) -> Vec<parts::Part> {
+        let read_lock = self.read().unwrap();
+
         let bom_version = match bom.get_ver(version) {
             Some(v) => v,
             None => return vec![]
@@ -423,7 +390,7 @@ impl DataCache {
 
         let mut parts = vec![];
         for item in bom_version.items.iter() {
-            match self.part_type.get_value(&item.type_field ) {
+            match read_lock.part_type.get_value(&item.type_field ) {
                 Some(v) => {
                     match v.get(&item.ipn) {
                         Some(part) => parts.push(part.value.clone()),
@@ -437,17 +404,19 @@ impl DataCache {
     }
 
     pub fn bom_line_to_part(self: &mut Self, line: &boms::Item) -> Option<parts::Part> {
+        let read_lock = self.read().unwrap();
+        let config = self.read().unwrap().config.clone();
         /* Check if it exists in the local cache */
-        if !self.part_type.exists_inner(&line.type_field, &line.ipn) {
+        if !read_lock.part_type.exists_inner(&line.type_field, &line.ipn) {
             /* Try to get from remote */
-            if !self.part_type.get_remote_inner(&self.config, &line.type_field, &line.ipn) {
+            if !self.write().unwrap().part_type.get_remote_inner(&config, &line.type_field, &line.ipn) {
                 /* Couldn't get the part from the remote, it doesn't exist */
                 return None;
             }
         }
 
         /* Whether or not the cache was updated properly from the remote, try and get the new part */
-        match self.part_type.get_value_inner(&line.type_field, &line.ipn) {
+        match read_lock.part_type.get_value_inner(&line.type_field, &line.ipn) {
             Some(v) => return Some(v.clone()),
             /* Something weird happened, just return a null pointer */
             None => return None
@@ -477,91 +446,96 @@ mod tests{
         let maxparts = 10;
 
         /* Setup data cache */
-        let mut dc = setup_cache();
+        let dc = setup_cache();
 
         /* Add new part type and check it is present */
         let ptype_test_name = String::from("Opamps");
-        dc.part_type.new_ptype(&ptype_test_name, Some(maxparts));
+        dc.write().unwrap().part_type.new_ptype(&ptype_test_name, Some(maxparts));
 
         /* Check that the part type exists, should not be any parts there */
-        assert!( dc.part_type.exists(&ptype_test_name) );
-        assert!( dc.part_type.get_value(&ptype_test_name).unwrap().is_empty() );
+        assert!( dc.read().unwrap().part_type.exists(&ptype_test_name) );
+        assert!( dc.read().unwrap().part_type.get_value(&ptype_test_name).unwrap().is_empty() );
 
         let mock = parts::mock_part();
         let mock_ipn = mock.ipn;
         /* Add mock part */
-        dc.part_type.add_inner(&ptype_test_name, &mock_ipn, &mock.clone());
+        dc.write().unwrap().part_type.add_inner(&ptype_test_name, &mock_ipn, &mock.clone());
 
         /* Should now contain the part */
-        assert!( !(dc.part_type.is_empty_inner(&ptype_test_name)) );
-        assert!( dc.part_type.exists_inner(&ptype_test_name, &mock_ipn) );
+        assert!( !(dc.read().unwrap().part_type.is_empty_inner(&ptype_test_name)) );
+        assert!( dc.read().unwrap().part_type.exists_inner(&ptype_test_name, &mock_ipn) );
 
         /* Get part back from cache */
-        let part_dut = dc.part_type.get_value_inner(&ptype_test_name, &mock_ipn).unwrap();
+        let read_lock = dc.read().unwrap();
+        let part_dut = read_lock.part_type.get_value_inner(&ptype_test_name, &mock_ipn).unwrap();
         assert_eq!(mock, *part_dut);
+        std::mem::drop(read_lock);
 
         /* Delete part */
-        dc.part_type.rm_inner(&ptype_test_name, &mock_ipn);
+        dc.write().unwrap().part_type.rm_inner(&ptype_test_name, &mock_ipn);
 
         /* Should no longer have any parts in the cache */
-        assert_eq!(dc.part_type.len_inner(&ptype_test_name), 0);
-        assert!((dc.part_type.is_empty_inner(&ptype_test_name)) );
+        assert_eq!(dc.read().unwrap().part_type.len_inner(&ptype_test_name), 0);
+        assert!((dc.read().unwrap().part_type.is_empty_inner(&ptype_test_name)) );
 
     }
 
     #[test]
     fn prj_tests(){
         /* Setup data cache */
-        let mut dc = setup_cache();
+        let dc = setup_cache();
         let mock = prjs::mock_prj();
 
         /* Ensure no projects in cache */
-        assert!(dc.prj.is_empty());
+        assert!(dc.read().unwrap().prj.is_empty());
 
         /* Add project */
-        dc.prj.add( &mock.ipn, &mock.clone());
+        dc.write().unwrap().prj.add( &mock.ipn, &mock.clone());
 
         /* Check that project was added */
-        assert!(!(dc.prj.is_empty()));
-        assert!(dc.prj.exists(&mock.ipn));
+        assert!(!(dc.read().unwrap().prj.is_empty()));
+        assert!(dc.read().unwrap().prj.exists(&mock.ipn));
 
         /* Get project from cache and compare */
-        let dut = dc.prj.get_value(&mock.ipn).unwrap();
+        let read_lock = dc.read().unwrap();
+        let dut = read_lock.prj.get_value(&mock.ipn).unwrap();
         assert_eq!(*dut, mock);
+        std::mem::drop(read_lock);
 
         /* Remove project from cache */
-        dc.prj.rm(&mock.ipn);
+        dc.write().unwrap().prj.rm(&mock.ipn);
 
         /* Ensure that nothing remains */
-        assert!(dc.prj.is_empty());
+        assert!(dc.write().unwrap().prj.is_empty());
 
     }
 
     #[test]
     fn bom_tests(){
         /* Setup data cache */
-        let mut dc = setup_cache();
+        let dc = setup_cache();
         let mock = boms::mock_bom();
 
         /* Ensure no projects in cache */
-        assert!(dc.bom.is_empty());
+        assert!(dc.read().unwrap().bom.is_empty());
 
         /* Add project */
-        dc.bom.add( &mock.ipn, &mock.clone());
+        dc.write().unwrap().bom.add( &mock.ipn, &mock.clone());
 
         /* Check that project was added */
-        assert!(!(dc.bom.is_empty()));
-        assert!(dc.bom.exists(&mock.ipn));
+        assert!(!(dc.read().unwrap().bom.is_empty()));
+        assert!(dc.read().unwrap().bom.exists(&mock.ipn));
 
         /* Get project from cache and compare */
-        let dut = dc.bom.get_value(&mock.ipn).unwrap();
+        let val = dc.read().unwrap();
+        let dut = val.bom.get_value(&mock.ipn).unwrap();
         assert_eq!(*dut, mock);
 
         /* Remove project from cache */
-        dc.bom.rm(&mock.ipn);
+        dc.write().unwrap().bom.rm(&mock.ipn);
 
         /* Ensure that nothing remains */
-        assert!(dc.bom.is_empty());
+        assert!(dc.read().unwrap().bom.is_empty());
 
     }
 

@@ -70,19 +70,21 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
     let mut ipns = vec![];
     /* Check that part type exists */
     let ptype_string: String = ptype.to_string();
-    if !cache.part_type.exists(&ptype_string) {
-        let _ = cache.part_type.new_ptype(ptype, None);
+    if !cache.read().unwrap().part_type.exists(&ptype_string) {
+        let _ = cache.write().unwrap().part_type.new_ptype(ptype, None);
     }
 
     let lines = super::csv_to_hash(file);
 
+    let config = cache.read().unwrap().config.clone();
+    let mut write_lock = cache.write().unwrap();
     for line in lines.into_iter() {
         let p = parse_fields(ptype, line).unwrap();
         /* Check if part exists in database */
-        match cache.part_type.find_ipn_from_mpn(ptype, &p.mpn) {
+        match cache.read().unwrap().part_type.find_ipn_from_mpn(ptype, &p.mpn) {
             Some(_) => {},
             None => {
-                let ipn = match cache.part_type.add_remote_inner(&cache.config, &ptype_string, &p.ipn, &p) {
+                let ipn = match write_lock.part_type.add_remote_inner(&config, &ptype_string, &p.ipn, &p) {
                     Some(v) => v,
                     None => {
                         return Err(format!("Could not add part to database: {}:{}", ptype, p.mpn ));

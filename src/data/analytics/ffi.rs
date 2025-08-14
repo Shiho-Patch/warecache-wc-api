@@ -130,7 +130,7 @@ pub extern "C" fn cache_prj_get_unit_cost(ptr: *mut *mut data::DataCache, prj: *
         return 0.0;
     }
 
-    let ver_string = ffi_string::const_cchar_to_string(version);
+    let ver_string = ffi_string::const_cchar_to_string(version).clone();
 
     let cache_ref: &mut data::DataCache;
     unsafe{
@@ -142,7 +142,7 @@ pub extern "C" fn cache_prj_get_unit_cost(ptr: *mut *mut data::DataCache, prj: *
         prj_ref = &mut **prj;
     }
 
-    let prj_version = match prj_ref.get_ver(&ver_string) {
+    let prj_version = match prj_ref.get_ver(&ver_string.clone()) {
         Some(v) => v,
         None => return 0.0
     };

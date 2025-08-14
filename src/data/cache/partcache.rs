@@ -12,7 +12,7 @@ impl cache::IntoItem<u64> for parts::Part {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Ord, PartialOrd, Eq)]
+#[derive(Debug, Clone)]
 pub struct PartCache{
     data: cache::Cache<u64, parts::Part>,
     pub ptype: String,
