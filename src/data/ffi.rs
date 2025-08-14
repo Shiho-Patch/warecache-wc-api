@@ -483,6 +483,44 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
 
 }
 
+#[no_mangle]
+pub extern "C" fn cache_edit_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, part: *mut *mut parts::Part ) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    if part.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        if (*ptr).is_null(){
+            return 0;
+        }
+        cache_ref = &mut **ptr;
+    }
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+
+    let part_ref: &mut parts::Part;
+    unsafe{
+        if (*part).is_null(){
+            return 0;
+        }
+        part_ref = &mut **part;
+    }
+    if !(cache_ref.part_type.edit_inner(&ptype_str, &part_ref.ipn, &part_ref.clone()) ){
+        return 0;
+    }
+
+    if cache_ref.part_type.edit_remote_inner( &cache_ref.config,  &ptype_str, &part_ref.ipn) {
+        return part_ref.ipn;
+    }
+    else {
+        return 0;
+    }
+}
+
 
 #[no_mangle]
 pub extern "C" fn cache_get_part_from_mpn( ptr: *mut *mut data::DataCache, ptype: *const c_char, mpn: *const c_char ) -> *mut *mut parts::Part {
