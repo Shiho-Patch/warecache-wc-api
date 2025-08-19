@@ -2044,7 +2044,6 @@ dependencies = [
  "chrono",
  "csv",
  "humantime",
- "openssl",
  "reqwest",
  "rust_decimal",
  "serde",
