@@ -83,7 +83,6 @@ impl BomVersion {
     pub fn get_item_from_ipn( &self, ipn: u64 ) -> Item {
         return self.items.iter().find( |v| v.ipn == ipn).unwrap().clone();
     }
-
 }
 
 impl Bom {

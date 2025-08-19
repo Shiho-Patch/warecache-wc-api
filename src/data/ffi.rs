@@ -1422,7 +1422,6 @@ pub extern "C" fn cache_search_bom_name( ptr: *mut *mut data::DataCache, query: 
     return retval.1;
 }
 
-
 #[no_mangle]
 pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, parts: *mut *mut *mut parts::Part) -> usize {
 
