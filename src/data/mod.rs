@@ -8,7 +8,11 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub mod cache;
 use cache::*;
 
+#[cfg(debug_assertions)]
+use no_deadlocks::RwLock;
+#[cfg(not(debug_assertions))]
 use std::sync::RwLock;
+
 
 pub mod search;
 use search::*;

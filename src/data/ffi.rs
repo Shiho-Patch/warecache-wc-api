@@ -948,8 +948,8 @@ pub extern "C" fn cache_unselect_part( ptr: *mut *mut data::DataCache ) -> bool 
     unsafe{
         cache_ref = &mut **ptr;
     }
-
-    match cache_ref.read().unwrap().part_type.get_selected(){
+    let selected = cache_ref.read().unwrap().part_type.get_selected();
+    match selected {
         Some(v) => {
             cache_ref.write().unwrap().part_type.unselect_inner(&v);
             return true;
