@@ -2131,6 +2131,38 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
 
 }
 
+#[no_mangle]
+pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container: *mut *mut containers::Container, cert: *mut *mut c_char, privkey: *mut *mut c_char ) -> bool {
+    if ptr.is_null() || container.is_null() || cert.is_null() || privkey.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let container_ref: &mut containers::Container;
+    unsafe {
+        container_ref = &mut **container;
+    }
+    let config = cache_ref.read().unwrap().config.clone();
+
+    let result = match api::container::get_new_cert(&config, &container_ref.sn) {
+        Ok(v) => v,
+        Err(_) => return false
+    };
+
+    let cert_val = ffi_string::vec_to_ptr(result.cert);
+    let privkey_val = ffi_string::vec_to_ptr(result.privkey);
+
+    unsafe {
+        *cert = cert_val.0 as *mut i8;
+        *privkey = privkey_val.0 as *mut i8;
+    }
+    return true;
+
+}
 
 
 #[cfg(test)]
