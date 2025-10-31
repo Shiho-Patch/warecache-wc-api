@@ -2056,8 +2056,8 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
 
 /// Get all sensors for a given part. Returns the number of sensors found, and stores the array in "sensors"
 #[no_mangle]
-pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, ptype: *mut c_char, ipn: u64, sensors: *mut *mut *mut sensors::Sensor) -> usize {
-    if ptr.is_null() || ptype.is_null() {
+pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, ptype: *mut c_char, ipn: u64, sensors: *mut *mut *mut *mut sensors::Sensor) -> usize {
+    if ptr.is_null() || ptype.is_null() || sensors.is_null() {
         return 0;
     }
 
@@ -2081,7 +2081,7 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
 
     let vec_sensors = cache_ref.get_all_sensors_for_part(&ptype, ipn);
 
-    let sensor_ptr = ffi_string::vec_to_dptr::<sensors::Sensor>(vec_sensors);
+    let sensor_ptr = ffi_string::vec_to_tptr::<sensors::Sensor>(vec_sensors);
     let nsensors = sensor_ptr.1;
     unsafe {
         *sensors = sensor_ptr.0;
