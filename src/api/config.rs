@@ -1,6 +1,8 @@
 use std::ffi::c_char;
 use crate::ffi_string;
-#[derive(Debug, Clone)]
+use serde::{Serialize, Deserialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub https: bool,
     pub base_url: String,

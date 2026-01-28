@@ -63,6 +63,65 @@ pub extern "C" fn cache_login( ptr: *mut *mut data::DataCache, user: *const c_ch
 }
 
 #[no_mangle]
+pub extern "C" fn cache_login_with_ttl( ptr: *mut *mut data::DataCache, user: *const c_char, pass: *const c_char, ttl_seconds: i64 ) -> bool {
+    if ptr.is_null() || user.is_null() || pass.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let user_str = ffi_string::const_cchar_to_string(user);
+    let pass_str = ffi_string::const_cchar_to_string(pass);
+
+    return cache_ref.login_with_ttl(&user_str, &pass_str, ttl_seconds);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_is_token_expired( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return true;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    return cache_ref.is_token_expired();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_token_remaining_seconds( ptr: *mut *mut data::DataCache ) -> i64 {
+    if ptr.is_null() {
+        return -1;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    return cache_ref.get_token_remaining_seconds();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_last_updated( ptr: *mut *mut data::DataCache ) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    return cache_ref.get_last_updated();
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_status( ptr: *mut *mut data::DataCache) -> bool{
     if ptr.is_null(){
         return false;
@@ -2261,6 +2320,36 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
 
 }
 
+#[no_mangle]
+pub extern "C" fn cache_dump_to_file( ptr: *mut *mut data::DataCache, filepath: *const c_char ) -> bool {
+    if ptr.is_null() || filepath.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    let path = ffi_string::const_cchar_to_string(filepath);
+    return cache_ref.dump_to_file(&path);
+}
+
+#[no_mangle]
+pub extern "C" fn cache_load_from_file( ptr: *mut *mut data::DataCache, filepath: *const c_char ) -> bool {
+    if ptr.is_null() || filepath.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    let path = ffi_string::const_cchar_to_string(filepath);
+    return cache_ref.load_from_file(&path);
+}
+
 
 #[cfg(test)]
 mod tests{
@@ -2274,7 +2363,7 @@ mod tests{
         let maxboms = 10;
         let maxptypes = 10;
         let cache = data::DataCache::new(&mock_config, maxprjs, maxboms, maxptypes);
-        cache.write().unwrap().token = Some(api::auth::AuthToken("dummy-test-token".to_string()));
+        cache.write().unwrap().token = Some(api::auth::AuthToken::new("dummy-test-token".to_string(), 0));
         return cache;
     }
 
@@ -2407,6 +2496,38 @@ mod tests{
     //     assert!(dc.inv.is_empty());
 
     // }
+
+    #[test]
+    fn cache_dump_and_load(){
+        let dc = setup_full_cache();
+        let part = parts::mock_part();
+        let bom = mock_bom();
+        let prj = prjs::mock_prj();
+
+        /* Dump to a temporary file */
+        let path = "/tmp/wc_api_test_cache_dump.json";
+        assert!(dc.dump_to_file(path));
+
+        /* Load into a fresh cache */
+        let mock_config = api::config::mock_config();
+        let dc2 = data::DataCache::new(&mock_config, 10, 10, 10);
+        assert!(dc2.load_from_file(path));
+
+        /* Verify data round-tripped */
+        let read_lock = dc2.read().unwrap();
+        assert!(read_lock.state.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(read_lock.part_type.exists(&String::from("opamp")));
+        assert!(read_lock.part_type.exists_inner(&String::from("opamp"), &part.ipn));
+        assert!(read_lock.bom.exists(&bom.ipn));
+        assert!(read_lock.prj.exists(&prj.ipn));
+
+        /* Token should NOT be persisted */
+        assert!(read_lock.token.is_none());
+
+        /* Clean up */
+        std::mem::drop(read_lock);
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn metadata_ffi(){

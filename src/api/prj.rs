@@ -12,7 +12,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) 
 
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<prjs::NewPrj>(&newprj)
         .send() {
         Ok(response) => {
@@ -59,7 +59,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> Resu
 
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -108,7 +108,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
 
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -155,7 +155,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj )
 
     let client = reqwest::blocking::Client::new();
     match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<prjs::NewPrj>(&newprj)
         .send() {
         Ok(response) => {
@@ -200,7 +200,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> Resul
 
     let client = reqwest::blocking::Client::new();
     match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -257,7 +257,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
 
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<prjs::PrjVersion>(&prj)
         .send() {
         Ok(response) => {
@@ -302,7 +302,7 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: u64, v
 
     let client = reqwest::blocking::Client::new();
     match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {

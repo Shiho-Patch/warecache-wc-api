@@ -15,7 +15,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
 
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<parts::NewPart>(&newpart)
         .send() {
         Ok(response) => {
@@ -63,7 +63,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn:
 
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -113,7 +113,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -156,7 +156,7 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
     let uri = config.get_uri("parts");
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -204,7 +204,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
 
     let client = reqwest::blocking::Client::new();
     match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<parts::NewPart>(&newpart)
         .send() {
         Ok(response) => {
@@ -249,7 +249,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
 
     let client = reqwest::blocking::Client::new();
     match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
         Ok(response) => {
             match response.status() {

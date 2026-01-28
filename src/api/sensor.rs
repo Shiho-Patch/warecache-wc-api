@@ -8,7 +8,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -56,7 +56,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &st
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -110,7 +110,7 @@ pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptyp
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<sensors::SensorPartRegister>(&part)
         .send() {
 
@@ -153,7 +153,7 @@ pub fn unregister(config: &config::Config, token: &auth::AuthToken, sn: &str) ->
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<str>(sn)
         .send() {
 
@@ -197,7 +197,7 @@ pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Resu
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
 
         Ok(response) => {

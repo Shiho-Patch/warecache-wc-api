@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 
+use serde::{Serialize, Deserialize};
+
 // use crate::data::search;
 use crate::api::config;
 use crate::api::auth;
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Item<K, V> {
     pub key: K,
     pub value: V
@@ -28,9 +30,12 @@ pub trait IntoItem<K> {
     fn into_item(&self) -> Item<K, Self> where Self: Sized;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(bound(serialize = "K: Serialize + PartialEq + Clone, V: Serialize + Clone",
+              deserialize = "K: Deserialize<'de> + PartialEq + Clone, V: Deserialize<'de> + Clone"))]
 pub struct Cache<K: PartialEq + Clone, V: Clone> {
     data: Vec<Item<K, V>>,
+    #[serde(skip)]
     selected: Option<K>,
 }
 

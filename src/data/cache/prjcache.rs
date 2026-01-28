@@ -2,6 +2,7 @@ use crate::prjs;
 use crate::data::FuzzySearch;
 use super::cache::{self, RemoteConnection};
 use crate::api;
+use serde::{Serialize, Deserialize};
 
 
 impl cache::IntoItem<u64> for prjs::Prj {
@@ -13,7 +14,7 @@ impl cache::IntoItem<u64> for prjs::Prj {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrjCache(cache::Cache<u64, prjs::Prj>);
 
 impl PrjCache {

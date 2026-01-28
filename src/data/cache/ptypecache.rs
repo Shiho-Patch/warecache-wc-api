@@ -6,6 +6,7 @@ use super::{cache, partcache, RemoteConnection};
 use cache::IntoItem;
 use crate::api;
 use crate::parts;
+use serde::{Serialize, Deserialize};
 
 
 
@@ -18,7 +19,7 @@ impl cache::IntoItem<String> for partcache::PartCache {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartTypes(cache::Cache<String, partcache::PartCache>);
 
 impl std::ops::Deref for PartTypes {

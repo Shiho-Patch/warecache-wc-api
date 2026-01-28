@@ -3,6 +3,7 @@
 use crate::containers::{self};
 use super::cache::{self};
 use crate::api;
+use serde::{Serialize, Deserialize};
 
 
 impl cache::IntoItem<u64> for containers::Container {
@@ -14,7 +15,7 @@ impl cache::IntoItem<u64> for containers::Container {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContainerCache(cache::Cache<u64, containers::Container>);
 
 impl std::ops::Deref for ContainerCache {

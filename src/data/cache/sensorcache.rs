@@ -5,6 +5,7 @@ use crate::sensors::{self};
 use super::cache::{self};
 use crate::api;
 use crate::data::FuzzySearch;
+use serde::{Serialize, Deserialize};
 
 
 impl cache::IntoItem<String> for sensors::Sensor {
@@ -16,7 +17,7 @@ impl cache::IntoItem<String> for sensors::Sensor {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SensorCache(cache::Cache<String, sensors::Sensor>);
 
 impl std::ops::Deref for SensorCache {

@@ -9,7 +9,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -57,7 +57,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: u64) -> Resul
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -126,7 +126,7 @@ pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_nu
     let client = reqwest::blocking::Client::new();
     let container = containers::Container::new(0, serial_number, 1, 1);
     match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<containers::Container>(&container)
         .send() {
             Ok(response) => {

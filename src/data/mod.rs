@@ -7,6 +7,7 @@ use crate::{sensors, containers, boms, parts}; // prjs};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub mod cache;
 use cache::*;
+use chrono::{DateTime, Utc};
 
 #[cfg(debug_assertions)]
 use no_deadlocks::RwLock;
@@ -22,9 +23,22 @@ pub mod import;
 pub mod analytics;
 
 use std::collections::HashMap;
+use serde::{Serialize, Deserialize};
 //use std::sync::{Arc, RwLock};
 //use foyer::{Cache, CacheBuilder};
 //use tree_ds::prelude::*;
+
+/// Serializable snapshot of the cache data, excluding token, state, and selections.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CacheSnapshot {
+    pub config: api::config::Config,
+    pub last_updated: Option<DateTime<Utc>>,
+    pub part_type: PartTypes,
+    pub prj: PrjCache,
+    pub bom: BomCache,
+    pub sensor: SensorCache,
+    pub container: ContainerCache,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 
@@ -118,6 +132,7 @@ pub struct DataCacheInner {
     pub state: Arc<AtomicBool>,
     config: api::config::Config,
     token: Option<api::auth::AuthToken>,
+    pub last_updated: Option<DateTime<Utc>>,
     pub part_type: PartTypes,
     pub prj: PrjCache,
     pub bom: BomCache,
@@ -150,6 +165,7 @@ impl DataCache {
             state: Arc::new(AtomicBool::new(false)),
             config: config.clone(),
             token: None,
+            last_updated: None,
             part_type: part_map,
             prj: prj_map,
             bom: bom_map,
@@ -163,6 +179,7 @@ impl DataCache {
     pub fn clear( self: &Self) {
         let mut write_lock = self.write().unwrap();
         write_lock.state.store(false, Ordering::SeqCst);
+        write_lock.last_updated = None;
         write_lock.part_type.clear();
         write_lock.bom.clear();
         write_lock.prj.clear();
@@ -228,6 +245,7 @@ impl DataCache {
             write_lock.prj.init_remote(&config, &token);
             //self.inv.init_remote(&self.config);
             write_lock.state.store(true, Ordering::SeqCst);
+            write_lock.last_updated = Some(Utc::now());
 
             return true;
         }
@@ -258,6 +276,8 @@ impl DataCache {
 
         write_lock.container.import_remote(&config, &token);
         write_lock.sensor.import_remote(&config, &token);
+
+        write_lock.last_updated = Some(Utc::now());
     }
 
     pub fn update_inv( self: &Self ){
@@ -270,6 +290,8 @@ impl DataCache {
         let mut write_lock = self.write().unwrap();
         write_lock.container.import_remote(&config, &token);
         write_lock.sensor.import_remote(&config, &token);
+
+        write_lock.last_updated = Some(Utc::now());
     }
 
     pub fn update_parts( self: &Self ){
@@ -292,6 +314,8 @@ impl DataCache {
             // }
             write_lock.part_type.import_remote_inner(&part_type, &config, &token);
         }
+
+        write_lock.last_updated = Some(Utc::now());
     }
 
     pub fn update_prjs( self: &Self ){
@@ -303,7 +327,95 @@ impl DataCache {
         let mut write_lock = self.write().unwrap();
         write_lock.bom.import_remote(&config, &token);
         write_lock.prj.import_remote(&config, &token);
-    } 
+
+        write_lock.last_updated = Some(Utc::now());
+    }
+
+    /// Login with a configurable TTL (in seconds). Pass 0 for no expiry.
+    pub fn login_with_ttl( self: &mut Self, user: &str, pass: &str, ttl_seconds: i64 ) -> bool {
+        let config = self.read().unwrap().config.clone();
+        match api::auth::login_with_ttl(&config, user, pass, ttl_seconds) {
+            Ok(token) => {
+                self.write().unwrap().token = Some(token);
+                return true;
+            },
+            Err(_) => return false
+        }
+    }
+
+    /// Check if the stored token has expired
+    pub fn is_token_expired( self: &Self ) -> bool {
+        match &self.read().unwrap().token {
+            Some(t) => t.is_expired(),
+            None => true
+        }
+    }
+
+    /// Get the remaining seconds on the token.
+    /// Returns -1 if no token, -2 if no TTL set, 0+ otherwise.
+    pub fn get_token_remaining_seconds( self: &Self ) -> i64 {
+        match &self.read().unwrap().token {
+            Some(t) => t.remaining_seconds(),
+            None => -1
+        }
+    }
+
+    /// Get the last-updated timestamp as Unix epoch seconds. Returns 0 if never updated.
+    pub fn get_last_updated( self: &Self ) -> i64 {
+        match self.read().unwrap().last_updated {
+            Some(dt) => dt.timestamp(),
+            None => 0
+        }
+    }
+
+    /// Create a serializable snapshot of the cache data.
+    pub fn snapshot( self: &Self ) -> CacheSnapshot {
+        let read_lock = self.read().unwrap();
+        CacheSnapshot {
+            config: read_lock.config.clone(),
+            last_updated: read_lock.last_updated,
+            part_type: read_lock.part_type.clone(),
+            prj: read_lock.prj.clone(),
+            bom: read_lock.bom.clone(),
+            sensor: read_lock.sensor.clone(),
+            container: read_lock.container.clone(),
+        }
+    }
+
+    /// Serialize cache data to a JSON file. Returns true on success.
+    pub fn dump_to_file( self: &Self, path: &str ) -> bool {
+        let snap = self.snapshot();
+        let json = match serde_json::to_string_pretty(&snap) {
+            Ok(j) => j,
+            Err(_) => return false,
+        };
+        match std::fs::write(path, json) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// Load cache data from a JSON file, replacing current contents. Returns true on success.
+    pub fn load_from_file( self: &Self, path: &str ) -> bool {
+        let content = match std::fs::read_to_string(path) {
+            Ok(c) => c,
+            Err(_) => return false,
+        };
+        let snap: CacheSnapshot = match serde_json::from_str(&content) {
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+        let mut write_lock = self.write().unwrap();
+        write_lock.config = snap.config;
+        write_lock.last_updated = snap.last_updated;
+        write_lock.part_type = snap.part_type;
+        write_lock.prj = snap.prj;
+        write_lock.bom = snap.bom;
+        write_lock.sensor = snap.sensor;
+        write_lock.container = snap.container;
+        write_lock.state.store(true, Ordering::SeqCst);
+        true
+    }
 
     pub fn clear_selections( self: &Self) {
         let mut write_lock = self.write().unwrap();

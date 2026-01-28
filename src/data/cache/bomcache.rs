@@ -2,6 +2,7 @@ use crate::boms;
 use crate::data::FuzzySearch;
 use super::cache::{self, RemoteConnection};
 use crate::api;
+use serde::{Serialize, Deserialize};
 
 impl cache::IntoItem<u64> for boms::Bom {
     fn into_item(&self) -> cache::Item<u64, Self> {
@@ -12,7 +13,7 @@ impl cache::IntoItem<u64> for boms::Bom {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BomCache(cache::Cache<u64, boms::Bom>);
 
 impl std::ops::Deref for BomCache {

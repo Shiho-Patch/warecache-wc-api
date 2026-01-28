@@ -2,6 +2,7 @@ use crate::parts;
 use crate::data::FuzzySearch;
 use super::cache;
 use crate::api;
+use serde::{Serialize, Deserialize};
 
 impl cache::IntoItem<u64> for parts::Part {
     fn into_item(&self) -> cache::Item<u64, Self> {
@@ -12,7 +13,7 @@ impl cache::IntoItem<u64> for parts::Part {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartCache{
     data: cache::Cache<u64, parts::Part>,
     pub ptype: String,
