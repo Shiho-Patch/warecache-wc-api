@@ -5,15 +5,28 @@
 #include <string.h>
 #include <wc-api.h>
 
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Helper macros
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+#define RUN_TEST(fn_name) do { \
+    printf("  %-40s ", #fn_name); \
+    if (fn_name()) { printf("[PASS]\n"); } \
+    else { printf("[FAIL]\n"); failures++; } \
+    total++; \
+} while(0)
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Part helpers & tests (Phase 6)
+ * ──────────────────────────────────────────────────────────────────────────── */
 
 Part** mock_part( void ){
-uint64_t q = 123;
+    uint64_t q = 123;
     uint64_t status = 1;
     char* mpn = "OP07BRZ";
     char* mfg = "Analog Devices";
     char* ptype = "opamp";
 
-    //Part** part = malloc(sizeof(Part*));
     Part** part = new_part(q, status, mpn, mfg, ptype);
 
     if( !part_add_info( part, "GBP", "600 kHz" ) ){
@@ -33,7 +46,6 @@ uint64_t q = 123;
         return NULL;
     }
 
-    /* Add inventory location */
     if( !part_add_dist( part, "DigiKey", "296-14626-6-ND")){
         printf("Failed to create digikey distributor in part\n");
         return NULL;
@@ -43,32 +55,26 @@ uint64_t q = 123;
         printf("Failed to add price break 1 to digikey distributor\n");
         return NULL;
     }
-
     if( !part_dist_add_pb(part, "DigiKey", 0.263, 10)){
         printf("Failed to add price break 10 to digikey distributor\n");
         return NULL;
     }
-
     if( !part_dist_add_pb(part, "DigiKey", 0.2344, 25)){
         printf("Failed to add price break 25 to digikey distributor\n");
         return NULL;
     }
-
     if( !part_dist_add_pb(part, "DigiKey", 0.2024, 100)){
         printf("Failed to add price break 100 to digikey distributor\n");
         return NULL;
     }
-
     if( !part_dist_add_pb(part, "DigiKey", 0.18724, 250)){
         printf("Failed to add price break 250 to digikey distributor\n");
         return NULL;
     }
-
     if( !part_dist_add_pb(part, "DigiKey", 0.17806, 500)){
         printf("Failed to add price break 500 to digikey distributor\n");
         return NULL;
     }
-
     if( !part_dist_add_pb(part, "DigiKey", 0.17051, 1000)){
         printf("Failed to add price break 1000 to digikey distributor\n");
         return NULL;
@@ -83,37 +89,37 @@ uint64_t q = 123;
 
 bool test_json_parsing(void) {
     Part **part = mock_part();
+    if (part == NULL) return false;
 
     char** json = malloc( sizeof(char*) );
     size_t json_len = part_to_json( part, json );
 
-    printf("Json size: %lu\nJson data: %s\n", json_len, *json);
+    if (json_len == 0) {
+        printf("part_to_json returned 0\n");
+        free_part(part);
+        free(json);
+        return false;
+    }
 
     Part** json_part = part_from_json(json);
-
-
-    /* Add part to cache */
-
     free_part( part );
 
     if( json_part != NULL && *json_part != NULL){
-		
-        /* Get an info field data point */
-        char** info;// = malloc( sizeof( char* ));
-		info = part_get_info_val( json_part, "GBP");
-		if( info != NULL ){
-        	printf("GBP: %s\n", *info);
-		}
-		free_string( info );
+        char** info = part_get_info_val( json_part, "GBP");
+        if( info == NULL ){
+            printf("Could not retrieve GBP info field\n");
+            free_part(json_part);
+            return false;
+        }
+        free_string( info );
 
-        printf("Info fields: \n");
-        /* Get all info keys */
         char **keys;
         size_t len = part_get_info_keys(json_part, &keys);
-        printf("Number of fields: %u \n", len);
-
-        for( size_t i = 0; i < len; i++) {
-            printf("Info Field[%u]: %s\n",i, keys[i]);
+        if (len != 4) {
+            printf("Expected 4 info keys, got %zu\n", len);
+            free_string_vec(&keys, len);
+            free_part(json_part);
+            return false;
         }
         free_string_vec(&keys, len);
     }
@@ -126,45 +132,1370 @@ bool test_json_parsing(void) {
     return true;
 }
 
-/* Create data cache */
+bool test_part_getters(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* IPN — mock starts at 0 (no server assignment) */
+    uint64_t ipn = part_get_ipn(part);
+
+    /* Status — should be Prod (1) */
+    PartStatus st = part_get_status(part);
+    if (st != Prod) {
+        printf("Expected Prod status, got %lu\n", (unsigned long)st);
+        free_part(part);
+        return false;
+    }
+
+    /* ptype */
+    char **ptype = part_get_ptype(part);
+    if (ptype == NULL || strcmp(*ptype, "opamp") != 0) {
+        printf("ptype mismatch\n");
+        free_part(part);
+        return false;
+    }
+    free_string(ptype);
+
+    /* mfg */
+    char **mfg = part_get_mfg(part);
+    if (mfg == NULL || strcmp(*mfg, "Analog Devices") != 0) {
+        printf("mfg mismatch\n");
+        free_part(part);
+        return false;
+    }
+    free_string(mfg);
+
+    /* mpn */
+    char **mpn = part_get_mpn(part);
+    if (mpn == NULL || strcmp(*mpn, "OP07BRZ") != 0) {
+        printf("mpn mismatch\n");
+        free_part(part);
+        return false;
+    }
+    free_string(mpn);
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_setters(void) {
+    Part **part = new_part(0, 0, "old_mpn", "old_mfg", "old_ptype");
+    if (part == NULL) return false;
+
+    /* set IPN */
+    if (!part_set_ipn(part, 999)) {
+        printf("part_set_ipn failed\n");
+        free_part(part);
+        return false;
+    }
+    if (part_get_ipn(part) != 999) {
+        printf("IPN not set correctly\n");
+        free_part(part);
+        return false;
+    }
+
+    /* set status */
+    if (!part_set_status(part, Nrnd)) {
+        printf("part_set_status failed\n");
+        free_part(part);
+        return false;
+    }
+    if (part_get_status(part) != Nrnd) {
+        printf("Status not set correctly\n");
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_info_operations(void) {
+    Part **part = new_part(0, 0, "mpn", "mfg", "ptype");
+    if (part == NULL) return false;
+
+    /* Add info */
+    if (!part_add_info(part, "key1", "val1")) {
+        free_part(part);
+        return false;
+    }
+    if (!part_add_info(part, "key2", "val2")) {
+        free_part(part);
+        return false;
+    }
+
+    /* Get info value */
+    char **val = part_get_info_val(part, "key1");
+    if (val == NULL || strcmp(*val, "val1") != 0) {
+        printf("info get failed\n");
+        free_part(part);
+        return false;
+    }
+    free_string(val);
+
+    /* Get all info keys */
+    char **keys;
+    size_t len = part_get_info_keys(part, &keys);
+    if (len != 2) {
+        printf("Expected 2 info keys, got %zu\n", len);
+        free_part(part);
+        return false;
+    }
+    free_string_vec(&keys, len);
+
+    /* Info length */
+    size_t info_len = part_info_get_len(part);
+    if (info_len != 2) {
+        printf("Expected info len 2, got %zu\n", info_len);
+        free_part(part);
+        return false;
+    }
+
+    /* Remove info */
+    if (!part_rm_info(part, "key1")) {
+        printf("part_rm_info failed\n");
+        free_part(part);
+        return false;
+    }
+
+    info_len = part_info_get_len(part);
+    if (info_len != 1) {
+        printf("Expected info len 1 after rm, got %zu\n", info_len);
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_dist_operations(void) {
+    Part **part = new_part(0, 0, "mpn", "mfg", "ptype");
+    if (part == NULL) return false;
+
+    /* Add distributor */
+    if (!part_add_dist(part, "Mouser", "MSR-12345")) {
+        free_part(part);
+        return false;
+    }
+
+    /* Add price breaks */
+    if (!part_dist_add_pb(part, "Mouser", 1.00, 1)) {
+        free_part(part);
+        return false;
+    }
+    if (!part_dist_add_pb(part, "Mouser", 0.50, 100)) {
+        free_part(part);
+        return false;
+    }
+
+    /* Get dist length */
+    size_t dist_len = part_dist_get_len(part);
+    if (dist_len != 1) {
+        printf("Expected 1 distributor, got %zu\n", dist_len);
+        free_part(part);
+        return false;
+    }
+
+    /* Get MOQ for distributor */
+    uint64_t moq = part_dist_get_moq(part, "Mouser");
+    if (moq != 1) {
+        printf("Expected MOQ 1, got %lu\n", (unsigned long)moq);
+        free_part(part);
+        return false;
+    }
+
+    /* Remove price break */
+    if (!part_dist_rm_pb(part, "Mouser", 100)) {
+        printf("part_dist_rm_pb failed\n");
+        free_part(part);
+        return false;
+    }
+
+    /* Remove distributor */
+    if (!part_rm_dist(part, "Mouser")) {
+        printf("part_rm_dist failed\n");
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_inv_operations(void) {
+    Part **part = new_part(0, 0, "mpn", "mfg", "ptype");
+    if (part == NULL) return false;
+
+    /* Add inventory */
+    if (!part_add_inv(part, 10, 50)) {
+        free_part(part);
+        return false;
+    }
+
+    /* Get inventory quantity */
+    uint64_t inv_q = part_get_inv_q(part, 10);
+    if (inv_q != 50) {
+        printf("Expected inv q 50, got %lu\n", (unsigned long)inv_q);
+        free_part(part);
+        return false;
+    }
+
+    /* Remove inventory */
+    if (!part_rm_inv(part, 10)) {
+        printf("part_rm_inv failed\n");
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  BOM helpers & tests (Phase 7)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+Bom** mock_bom_c(void) {
+    char* name = "Test BOM";
+    Bom** bom = new_bom(name);
+    if (bom == NULL) return NULL;
+
+    /* Add a version */
+    if (!bom_new_version(bom, "1.0")) {
+        printf("bom_new_version failed\n");
+        free_bom(bom);
+        return NULL;
+    }
+
+    /* Add items to the version */
+    if (!bom_version_add_item(bom, "1.0", "opamp", 100, 10)) {
+        printf("bom_version_add_item failed\n");
+        free_bom(bom);
+        return NULL;
+    }
+    if (!bom_version_add_item(bom, "1.0", "resistor", 200, 50)) {
+        printf("bom_version_add_item 2 failed\n");
+        free_bom(bom);
+        return NULL;
+    }
+
+    return bom;
+}
+
+bool test_bom_json_parsing(void) {
+    Bom **bom = mock_bom_c();
+    if (bom == NULL) return false;
+
+    char** json = malloc(sizeof(char*));
+    size_t json_len = bom_to_json(bom, json);
+    if (json_len == 0) {
+        printf("bom_to_json returned 0\n");
+        free_bom(bom);
+        free(json);
+        return false;
+    }
+
+    Bom** parsed = bom_from_json(json);
+    if (parsed == NULL || *parsed == NULL) {
+        printf("bom_from_json failed\n");
+        free_bom(bom);
+        return false;
+    }
+
+    free_bom(bom);
+    free_bom(parsed);
+    return true;
+}
+
+bool test_bom_getters(void) {
+    Bom **bom = mock_bom_c();
+    if (bom == NULL) return false;
+
+    /* Name */
+    char *name = NULL;
+    size_t name_len = bom_get_name(bom, &name);
+    if (name_len == 0 || name == NULL) {
+        printf("bom_get_name failed\n");
+        free_bom(bom);
+        return false;
+    }
+    if (strcmp(name, "Test BOM") != 0) {
+        printf("Bom name mismatch: %s\n", name);
+        free_bom(bom);
+        return false;
+    }
+    free_string(&name);
+
+    /* IPN — 0 since not from server */
+    uint64_t ipn = bom_get_ipn(bom);
+    (void)ipn;
+
+    /* Timestamps */
+    uint64_t tc = bom_get_time_created(bom);
+    uint64_t tm = bom_get_time_mod(bom);
+    if (tc == 0 || tm == 0) {
+        printf("Bom timestamps are zero\n");
+        free_bom(bom);
+        return false;
+    }
+
+    free_bom(bom);
+    return true;
+}
+
+bool test_bom_version_management(void) {
+    Bom **bom = new_bom("VersionTest");
+    if (bom == NULL) return false;
+
+    /* Initially no versions */
+    size_t vlen = bom_get_version_len(bom);
+    if (vlen != 0) {
+        printf("Expected 0 versions, got %zu\n", vlen);
+        free_bom(bom);
+        return false;
+    }
+
+    /* Add versions */
+    if (!bom_new_version(bom, "v1")) { free_bom(bom); return false; }
+    if (!bom_new_version(bom, "v2")) { free_bom(bom); return false; }
+
+    vlen = bom_get_version_len(bom);
+    if (vlen != 2) {
+        printf("Expected 2 versions, got %zu\n", vlen);
+        free_bom(bom);
+        return false;
+    }
+
+    /* Get version names */
+    char **names;
+    size_t nlen = bom_get_version_names(bom, &names);
+    if (nlen != 2) {
+        printf("Expected 2 version names, got %zu\n", nlen);
+        free_bom(bom);
+        return false;
+    }
+    free_string_vec(&names, nlen);
+
+    /* Get latest version name */
+    char *latest = NULL;
+    size_t latest_len = bom_get_latest_version_name(bom, &latest);
+    if (latest_len == 0 || latest == NULL) {
+        printf("bom_get_latest_version_name failed\n");
+        free_bom(bom);
+        return false;
+    }
+    free_string(&latest);
+
+    /* Remove a version */
+    if (!bom_rm_version(bom, "v1")) {
+        printf("bom_rm_version failed\n");
+        free_bom(bom);
+        return false;
+    }
+    vlen = bom_get_version_len(bom);
+    if (vlen != 1) {
+        printf("Expected 1 version after rm, got %zu\n", vlen);
+        free_bom(bom);
+        return false;
+    }
+
+    free_bom(bom);
+    return true;
+}
+
+bool test_bom_item_crud(void) {
+    Bom **bom = new_bom("ItemTest");
+    if (bom == NULL) return false;
+
+    bom_new_version(bom, "v1");
+
+    /* Add items */
+    if (!bom_version_add_item(bom, "v1", "cap", 10, 100)) {
+        free_bom(bom);
+        return false;
+    }
+    if (!bom_version_add_item(bom, "v1", "res", 20, 200)) {
+        free_bom(bom);
+        return false;
+    }
+
+    /* Check item count */
+    size_t item_len = bom_version_item_len(bom, "v1");
+    if (item_len != 2) {
+        printf("Expected 2 items, got %zu\n", item_len);
+        free_bom(bom);
+        return false;
+    }
+
+    /* Get item and check fields */
+    Item **item = bom_version_get_item(bom, "v1", 0);
+    if (item == NULL) {
+        printf("bom_version_get_item returned NULL\n");
+        free_bom(bom);
+        return false;
+    }
+
+    uint64_t item_ipn = bom_item_get_ipn(item);
+    uint64_t item_q = bom_item_get_q(item);
+    char **item_ptype = bom_item_get_ptype(item);
+
+    if (item_ipn != 10 || item_q != 100) {
+        printf("Item field mismatch: ipn=%lu q=%lu\n",
+               (unsigned long)item_ipn, (unsigned long)item_q);
+        free_item(item);
+        free_bom(bom);
+        return false;
+    }
+    free_string(item_ptype);
+    free_item(item);
+
+    /* Edit item */
+    if (!bom_version_edit_item(bom, "v1", "cap_v2", 10, 999)) {
+        printf("bom_version_edit_item failed\n");
+        free_bom(bom);
+        return false;
+    }
+
+    /* Remove item */
+    if (!bom_version_rm_item(bom, "v1", "res", 20)) {
+        printf("bom_version_rm_item failed\n");
+        free_bom(bom);
+        return false;
+    }
+
+    item_len = bom_version_item_len(bom, "v1");
+    if (item_len != 1) {
+        printf("Expected 1 item after rm, got %zu\n", item_len);
+        free_bom(bom);
+        return false;
+    }
+
+    free_bom(bom);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Project helpers & tests (Phase 8)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+Prj** mock_prj_c(void) {
+    Prj** prj = new_prj("Test Project", "20-1000-0001");
+    if (prj == NULL) return NULL;
+
+    if (!prj_add_version(prj, "1.0", "John Doe")) {
+        printf("prj_add_version failed\n");
+        free_prj(prj);
+        return NULL;
+    }
+
+    return prj;
+}
+
+bool test_prj_json_parsing(void) {
+    Prj **prj = mock_prj_c();
+    if (prj == NULL) return false;
+
+    char **json = malloc(sizeof(char*));
+    size_t json_len = prj_to_json(prj, json);
+    if (json_len == 0) {
+        printf("prj_to_json returned 0\n");
+        free_prj(prj);
+        free(json);
+        return false;
+    }
+
+    Prj **parsed = prj_from_json(json);
+    if (parsed == NULL || *parsed == NULL) {
+        printf("prj_from_json failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    free_prj(parsed);
+    return true;
+}
+
+bool test_prj_getters(void) {
+    Prj **prj = mock_prj_c();
+    if (prj == NULL) return false;
+
+    /* Name */
+    char *name = NULL;
+    size_t name_len = prj_get_name(prj, &name);
+    if (name_len == 0 || strcmp(name, "Test Project") != 0) {
+        printf("prj name mismatch\n");
+        free_prj(prj);
+        return false;
+    }
+    free_string(&name);
+
+    /* Part Number */
+    char *pn = NULL;
+    size_t pn_len = prj_get_pn(prj, &pn);
+    if (pn_len == 0 || strcmp(pn, "20-1000-0001") != 0) {
+        printf("prj pn mismatch\n");
+        free_prj(prj);
+        return false;
+    }
+    free_string(&pn);
+
+    /* IPN */
+    uint64_t ipn = prj_get_ipn(prj);
+    (void)ipn;
+
+    /* Timestamps */
+    uint64_t tc = prj_get_time_created(prj);
+    uint64_t tm = prj_get_time_mod(prj);
+    if (tc == 0 || tm == 0) {
+        printf("prj timestamps are zero\n");
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+bool test_prj_version_management(void) {
+    Prj **prj = new_prj("VersionTest", "PN-001");
+    if (prj == NULL) return false;
+
+    /* Add versions */
+    if (!prj_add_version(prj, "v1", "Alice")) { free_prj(prj); return false; }
+    if (!prj_add_version(prj, "v2", "Bob")) { free_prj(prj); return false; }
+
+    size_t vlen = prj_get_version_len(prj);
+    if (vlen != 2) {
+        printf("Expected 2 versions, got %zu\n", vlen);
+        free_prj(prj);
+        return false;
+    }
+
+    /* Get version names */
+    char **names;
+    size_t nlen = prj_get_version_names(prj, &names);
+    if (nlen != 2) {
+        printf("Expected 2 version names, got %zu\n", nlen);
+        free_prj(prj);
+        return false;
+    }
+    free_string_vec(&names, nlen);
+
+    /* Get latest version */
+    char *latest = NULL;
+    size_t latest_len = prj_get_latest_version_name(prj, &latest);
+    if (latest_len == 0) {
+        printf("prj_get_latest_version_name failed\n");
+        free_prj(prj);
+        return false;
+    }
+    free_string(&latest);
+
+    /* Get version author */
+    char *author = NULL;
+    size_t author_len = prj_get_version_author(prj, "v1", &author);
+    if (author_len == 0 || strcmp(author, "Alice") != 0) {
+        printf("version author mismatch\n");
+        free_prj(prj);
+        return false;
+    }
+    free_string(&author);
+
+    /* Remove version */
+    if (!prj_rm_version(prj, "v1")) {
+        printf("prj_rm_version failed\n");
+        free_prj(prj);
+        return false;
+    }
+    vlen = prj_get_version_len(prj);
+    if (vlen != 1) {
+        printf("Expected 1 version after rm, got %zu\n", vlen);
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+bool test_prj_bom_management(void) {
+    Prj **prj = new_prj("BomTest", "PN-002");
+    if (prj == NULL) return false;
+
+    prj_add_version(prj, "v1", "Author");
+
+    /* Add bom */
+    if (!prj_version_add_bom(prj, "v1", "bom_v1", 100)) {
+        printf("prj_version_add_bom failed\n");
+        free_prj(prj);
+        return false;
+    }
+    if (!prj_version_add_bom(prj, "v1", "bom_v2", 200)) {
+        printf("prj_version_add_bom 2 failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Check bom count */
+    size_t bom_len = prj_get_version_boms_len(prj, "v1");
+    if (bom_len != 2) {
+        printf("Expected 2 boms, got %zu\n", bom_len);
+        free_prj(prj);
+        return false;
+    }
+
+    /* Get bom IPNs */
+    uint64_t *bom_ipns;
+    size_t ipns_len = prj_get_version_boms(prj, "v1", &bom_ipns);
+    if (ipns_len != 2) {
+        printf("Expected 2 bom ipns, got %zu\n", ipns_len);
+        free_prj(prj);
+        return false;
+    }
+    free_u64_vec(bom_ipns, ipns_len);
+
+    free_prj(prj);
+    return true;
+}
+
+bool test_prj_subprj_management(void) {
+    Prj **prj = new_prj("SubprjTest", "PN-003");
+    if (prj == NULL) return false;
+
+    prj_add_version(prj, "v1", "Author");
+
+    /* Add subproject */
+    if (!prj_version_add_subprj(prj, "v1", "sub_v1", 300, 2)) {
+        printf("prj_version_add_subprj failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Check subprj count */
+    size_t sub_len = prj_get_version_subprjs_len(prj, "v1");
+    if (sub_len != 1) {
+        printf("Expected 1 subprj, got %zu\n", sub_len);
+        free_prj(prj);
+        return false;
+    }
+
+    /* Get subprj IPNs */
+    uint64_t *sub_ipns;
+    size_t ipns_len = prj_get_version_subprjs_ipns(prj, "v1", &sub_ipns);
+    if (ipns_len != 1) {
+        printf("Expected 1 subprj ipn, got %zu\n", ipns_len);
+        free_prj(prj);
+        return false;
+    }
+    if (sub_ipns[0] != 300) {
+        printf("Expected subprj ipn 300, got %lu\n", (unsigned long)sub_ipns[0]);
+        free_u64_vec(sub_ipns, ipns_len);
+        free_prj(prj);
+        return false;
+    }
+    free_u64_vec(sub_ipns, ipns_len);
+
+    /* Remove subproject */
+    if (!prj_version_rm_subprj(prj, "v1", "sub_v1", 300)) {
+        printf("prj_version_rm_subprj failed\n");
+        free_prj(prj);
+        return false;
+    }
+    sub_len = prj_get_version_subprjs_len(prj, "v1");
+    if (sub_len != 0) {
+        printf("Expected 0 subprjs after rm, got %zu\n", sub_len);
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Sensor tests (Phase 9)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_sensor_creation(void) {
+    char *sn = "SENSOR-SN-001";
+    Sensor **sensor = new_sensor(sn, 42);
+    if (sensor == NULL) {
+        printf("new_sensor returned NULL\n");
+        return false;
+    }
+
+    uint64_t q = sensor_get_quantity(sensor);
+    if (q != 42) {
+        printf("Expected quantity 42, got %lu\n", (unsigned long)q);
+        free_sensor(sensor);
+        return false;
+    }
+
+    int64_t first_reg = sensor_get_first_registered(sensor);
+    if (first_reg == 0) {
+        printf("first_registered is 0\n");
+        free_sensor(sensor);
+        return false;
+    }
+
+    int64_t last_upd = sensor_get_last_updated(sensor);
+    /* New sensor has no last_updated, should be 0 */
+    if (last_upd != 0) {
+        printf("Expected last_updated 0, got %ld\n", (long)last_upd);
+        free_sensor(sensor);
+        return false;
+    }
+
+    free_sensor(sensor);
+    return true;
+}
+
+bool test_sensor_getters(void) {
+    char *sn = "SN-GETTER-TEST";
+    Sensor **sensor = new_sensor(sn, 99);
+    if (sensor == NULL) return false;
+
+    /* Serial */
+    char **serial = sensor_get_serial(sensor);
+    if (serial == NULL) {
+        printf("sensor_get_serial returned NULL\n");
+        free_sensor(sensor);
+        return false;
+    }
+    free_string(serial);
+
+    /* Quantity */
+    if (sensor_get_quantity(sensor) != 99) {
+        printf("sensor quantity mismatch\n");
+        free_sensor(sensor);
+        return false;
+    }
+
+    free_sensor(sensor);
+    return true;
+}
+
+bool test_sensor_registration(void) {
+    char *sn = "SN-REG-TEST";
+    Sensor **sensor = new_sensor(sn, 0);
+    if (sensor == NULL) return false;
+
+    /* New sensor — not registered */
+    bool registered = sensor_check_registered(sensor);
+    if (registered) {
+        printf("New sensor should not be registered\n");
+        free_sensor(sensor);
+        return false;
+    }
+
+    free_sensor(sensor);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Container tests (Phase 10)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_container_creation(void) {
+    char *sn = "CONTAINER-SN-001";
+    Container **container = new_container(sn, 4, 3);
+    if (container == NULL) {
+        printf("new_container returned NULL\n");
+        return false;
+    }
+
+    uint16_t x = container_get_dimension_x(container);
+    uint16_t y = container_get_dimension_y(container);
+    if (x != 4 || y != 3) {
+        printf("Container dimensions mismatch: %u x %u\n", x, y);
+        free_container(container);
+        return false;
+    }
+
+    free_container(container);
+    return true;
+}
+
+bool test_container_getters(void) {
+    char *sn = "CONTAINER-GETTER";
+    Container **container = new_container(sn, 2, 2);
+    if (container == NULL) return false;
+
+    /* Serial */
+    char *serial = NULL;
+    size_t serial_len = container_get_serial(container, &serial);
+    if (serial_len == 0 || serial == NULL) {
+        printf("container_get_serial failed\n");
+        free_container(container);
+        return false;
+    }
+    free_string(&serial);
+
+    /* IPN — default 0 */
+    uint64_t ipn = container_get_ipn(container);
+    (void)ipn;
+
+    /* Dimensions */
+    if (container_get_dimension_x(container) != 2 ||
+        container_get_dimension_y(container) != 2) {
+        printf("Container dimension mismatch\n");
+        free_container(container);
+        return false;
+    }
+
+    free_container(container);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Part data-model tests (quantity, price breaks, MOQ, sorting)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_part_quantity(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    uint64_t q = part_get_q(part);
+    if (q != 123) {
+        printf("Expected total q 123, got %lu\n", (unsigned long)q);
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_dist_price_breaks(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* Check price at quantity 1 */
+    double pb1 = part_dist_get_pb(part, "DigiKey", 1);
+    if (pb1 < 0.37 || pb1 > 0.39) {
+        printf("Expected pb ~0.38 at q=1, got %f\n", pb1);
+        free_part(part);
+        return false;
+    }
+
+    /* Check price at quantity 100 */
+    double pb100 = part_dist_get_pb(part, "DigiKey", 100);
+    if (pb100 < 0.20 || pb100 > 0.21) {
+        printf("Expected pb ~0.2024 at q=100, got %f\n", pb100);
+        free_part(part);
+        return false;
+    }
+
+    /* Get price break quantities */
+    uint64_t *quantities = NULL;
+    size_t qlen = part_dist_get_pb_quantities(part, "DigiKey", &quantities);
+    if (qlen != 7) {
+        printf("Expected 7 price breaks, got %zu\n", qlen);
+        free_part(part);
+        return false;
+    }
+    /* First should be 1, last should be 1000 */
+    if (quantities[0] != 1 || quantities[qlen - 1] != 1000) {
+        printf("PB quantities mismatch: first=%lu last=%lu\n",
+               (unsigned long)quantities[0], (unsigned long)quantities[qlen - 1]);
+        free_u64_vec(quantities, qlen);
+        free_part(part);
+        return false;
+    }
+    free_u64_vec(quantities, qlen);
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_dist_names_and_pn(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* Get distributor names */
+    char **names = part_dist_get_names(part);
+    if (names == NULL) {
+        printf("part_dist_get_names returned NULL\n");
+        free_part(part);
+        return false;
+    }
+    /* Should have at least "DigiKey" in there */
+    free_string(names);
+
+    /* Get distributor part number */
+    char **dpn = part_get_dist_pn(part, "DigiKey");
+    if (dpn == NULL) {
+        printf("part_get_dist_pn returned NULL\n");
+        free_part(part);
+        return false;
+    }
+    if (strcmp(*dpn, "296-14626-6-ND") != 0) {
+        printf("Dist PN mismatch: %s\n", *dpn);
+        free_string(dpn);
+        free_part(part);
+        return false;
+    }
+    free_string(dpn);
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_moq(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* dist_get_moq for DigiKey — should be 1 (lowest PB quantity) */
+    uint64_t moq = part_dist_get_moq(part, "DigiKey");
+    if (moq != 1) {
+        printf("Expected DigiKey MOQ 1, got %lu\n", (unsigned long)moq);
+        free_part(part);
+        return false;
+    }
+
+    /* part_get_moq — returns overall MOQ across all distributors, writes dist name to output param */
+    char **dist_name = malloc(sizeof(char*));
+    *dist_name = NULL;
+    uint64_t overall_moq = part_get_moq(part, dist_name);
+    /* Should be 1 (only one distributor, MOQ = 1) */
+    if (overall_moq != 1) {
+        printf("Expected overall MOQ 1, got %lu\n", (unsigned long)overall_moq);
+        free(dist_name);
+        free_part(part);
+        return false;
+    }
+    /* dist_name should now point to "DigiKey" */
+    if (*dist_name != NULL) {
+        free(*dist_name);
+    }
+    free(dist_name);
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_string_setters(void) {
+    Part **part = new_part(0, 0, "old_mpn", "old_mfg", "old_ptype");
+    if (part == NULL) return false;
+
+    /* Create a source part whose getter results we use as setter inputs.
+     * The setters expect Rust-allocated char** (from getters), not C malloc'd strings. */
+    Part **source = new_part(0, 0, "new_mpn", "new_mfg", "new_ptype");
+    if (source == NULL) { free_part(part); return false; }
+
+    /* Set ptype: get from source, set on target */
+    char **src_ptype = part_get_ptype(source);
+    if (!part_set_ptype(part, src_ptype)) {
+        printf("part_set_ptype failed\n");
+        free_part(part); free_part(source);
+        return false;
+    }
+    char **got_ptype = part_get_ptype(part);
+    if (got_ptype == NULL || strcmp(*got_ptype, "new_ptype") != 0) {
+        printf("ptype not set correctly\n");
+        free_part(part); free_part(source);
+        return false;
+    }
+    free_string(got_ptype);
+
+    /* Set mfg */
+    char **src_mfg = part_get_mfg(source);
+    if (!part_set_mfg(part, src_mfg)) {
+        printf("part_set_mfg failed\n");
+        free_part(part); free_part(source);
+        return false;
+    }
+    char **got_mfg = part_get_mfg(part);
+    if (got_mfg == NULL || strcmp(*got_mfg, "new_mfg") != 0) {
+        printf("mfg not set correctly\n");
+        free_part(part); free_part(source);
+        return false;
+    }
+    free_string(got_mfg);
+
+    /* Set mpn */
+    char **src_mpn = part_get_mpn(source);
+    if (!part_set_mpn(part, src_mpn)) {
+        printf("part_set_mpn failed\n");
+        free_part(part); free_part(source);
+        return false;
+    }
+    char **got_mpn = part_get_mpn(part);
+    if (got_mpn == NULL || strcmp(*got_mpn, "new_mpn") != 0) {
+        printf("mpn not set correctly\n");
+        free_part(part); free_part(source);
+        return false;
+    }
+    free_string(got_mpn);
+
+    free_part(part);
+    free_part(source);
+    return true;
+}
+
+/* NOTE: part_vec_sort_* functions require Rust-allocated arrays (from
+ * cache_ptype_get_all_parts or similar). They call dptr_to_vec which takes
+ * ownership via Box::from_raw, so C stack/heap arrays are not compatible.
+ * Sort tests should be done via Rust unit tests or through a populated cache. */
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Local cache tests (no server required)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+static DataCache** make_local_cache(void) {
+    ConfigFfi cfg = {
+        .https = false,
+        .base_url = "localhost",
+        .port = 8080,
+        .version = "v1"
+    };
+    DataCache **cache = new_cache(&cfg, 10, 10, 10);
+    return cache;
+}
+
+bool test_cache_lifecycle(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) {
+        printf("new_cache returned NULL\n");
+        return false;
+    }
+
+    bool freed = free_cache(cache);
+    if (!freed) {
+        printf("free_cache returned false\n");
+        return false;
+    }
+
+    return true;
+}
+
+bool test_cache_part_type_management(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* Initially empty */
+    size_t len = cache_part_type_len(cache);
+    if (len != 0) {
+        printf("Expected 0 part types, got %zu\n", len);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Add part types */
+    if (!cache_add_part_type(cache, "opamp", 10)) {
+        printf("cache_add_part_type opamp failed\n");
+        free_cache(cache);
+        return false;
+    }
+    if (!cache_add_part_type(cache, "resistor", 20)) {
+        printf("cache_add_part_type resistor failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    len = cache_part_type_len(cache);
+    if (len != 2) {
+        printf("Expected 2 part types, got %zu\n", len);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Check parts length within a type (should be 0) */
+    size_t parts_len = cache_part_type_parts_len(cache, "opamp");
+    if (parts_len != 0) {
+        printf("Expected 0 parts in opamp, got %zu\n", parts_len);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Get part type names */
+    char **ptypes = NULL;
+    size_t nptypes = cache_get_part_type_names(cache, &ptypes);
+    if (nptypes != 2) {
+        printf("Expected 2 part type names, got %zu\n", nptypes);
+        free_cache(cache);
+        return false;
+    }
+    free_string_vec(&ptypes, nptypes);
+
+    /* Remove one */
+    if (!cache_rm_part_type(cache, "resistor")) {
+        printf("cache_rm_part_type failed\n");
+        free_cache(cache);
+        return false;
+    }
+    len = cache_part_type_len(cache);
+    if (len != 1) {
+        printf("Expected 1 part type after rm, got %zu\n", len);
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_selection_part_type(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    cache_add_part_type(cache, "opamp", 10);
+    cache_add_part_type(cache, "resistor", 10);
+
+    /* Nothing selected initially */
+    if (cache_is_selected_part_type(cache, "opamp")) {
+        printf("opamp should not be selected initially\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Select part type */
+    if (!cache_select_part_type(cache, "opamp")) {
+        printf("cache_select_part_type failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Now should be selected */
+    if (!cache_is_selected_part_type(cache, "opamp")) {
+        printf("opamp should be selected\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Get selected part type */
+    char **selected = cache_get_selected_part_type(cache);
+    if (selected == NULL) {
+        printf("cache_get_selected_part_type returned NULL\n");
+        free_cache(cache);
+        return false;
+    }
+    if (strcmp(*selected, "opamp") != 0) {
+        printf("Selected ptype mismatch: %s\n", *selected);
+        free_string(selected);
+        free_cache(cache);
+        return false;
+    }
+    free_string(selected);
+
+    /* Unselect */
+    if (!cache_unselect_part_type(cache)) {
+        printf("cache_unselect_part_type failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Should no longer be selected */
+    if (cache_is_selected_part_type(cache, "opamp")) {
+        printf("opamp should not be selected after unselect\n");
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_selection_bom(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* Nothing selected initially */
+    if (cache_is_selected_bom(cache, 1)) {
+        printf("bom should not be selected initially\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Select bom (doesn't need to exist in cache for selection state) */
+    cache_select_bom(cache, 42);
+
+    /* Check is_selected for a different IPN — should be false */
+    if (cache_is_selected_bom(cache, 99)) {
+        printf("bom 99 should not be selected\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Unselect */
+    cache_unselect_bom(cache);
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_selection_prj(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* Nothing selected initially */
+    if (cache_is_selected_prj(cache, 1)) {
+        printf("prj should not be selected initially\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Select then unselect */
+    cache_select_prj(cache, 10);
+    cache_unselect_prj(cache);
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_unselect_all(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    cache_add_part_type(cache, "opamp", 10);
+    cache_select_part_type(cache, "opamp");
+    cache_select_bom(cache, 1);
+    cache_select_prj(cache, 1);
+
+    /* Unselect all */
+    if (!cache_unselect_all(cache)) {
+        printf("cache_unselect_all failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Nothing should be selected now */
+    if (cache_is_selected_part_type(cache, "opamp")) {
+        printf("ptype still selected after unselect_all\n");
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_search_empty(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* Search on empty cache should return 0 results */
+    char **ptypes = NULL;
+    size_t nptypes = cache_search_ptype(cache, "opamp", &ptypes);
+    if (nptypes != 0) {
+        printf("Expected 0 ptype search results on empty cache, got %zu\n", nptypes);
+        free_string_vec(&ptypes, nptypes);
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_search_ptype(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    cache_add_part_type(cache, "opamp", 10);
+    cache_add_part_type(cache, "operational_amplifier", 10);
+    cache_add_part_type(cache, "resistor", 10);
+
+    /* Search for "op" — should match "opamp" and "operational_amplifier" */
+    char **ptypes = NULL;
+    size_t nptypes = cache_search_ptype(cache, "op", &ptypes);
+    if (nptypes != 2) {
+        printf("Expected 2 ptype search results for 'op', got %zu\n", nptypes);
+        if (nptypes > 0) free_string_vec(&ptypes, nptypes);
+        free_cache(cache);
+        return false;
+    }
+    free_string_vec(&ptypes, nptypes);
+
+    /* Search for "res" — should match "resistor" */
+    char **ptypes2 = NULL;
+    size_t nptypes2 = cache_search_ptype(cache, "res", &ptypes2);
+    if (nptypes2 != 1) {
+        printf("Expected 1 ptype search result for 'res', got %zu\n", nptypes2);
+        if (nptypes2 > 0) free_string_vec(&ptypes2, nptypes2);
+        free_cache(cache);
+        return false;
+    }
+    free_string_vec(&ptypes2, nptypes2);
+
+    /* Search for "xyz" — should match nothing */
+    char **ptypes3 = NULL;
+    size_t nptypes3 = cache_search_ptype(cache, "xyz", &ptypes3);
+    if (nptypes3 != 0) {
+        printf("Expected 0 ptype search results for 'xyz', got %zu\n", nptypes3);
+        free_string_vec(&ptypes3, nptypes3);
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Main — run all tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
 int main(void) {
-	ConfigFfi cfg = {
-		.https = false,
-		.base_url = "localhost",
-		.port = 8118,
-		.version = "v1"
-	};
+    int failures = 0;
+    int total = 0;
 
-    if (!test_json_parsing()){
-        printf("Json Test parsing failed\n");
-        return -1;
+    printf("=== Part FFI Tests ===\n");
+    RUN_TEST(test_json_parsing);
+    RUN_TEST(test_part_getters);
+    RUN_TEST(test_part_setters);
+    RUN_TEST(test_part_info_operations);
+    RUN_TEST(test_part_dist_operations);
+    RUN_TEST(test_part_inv_operations);
+
+    printf("\n=== BOM FFI Tests ===\n");
+    RUN_TEST(test_bom_json_parsing);
+    RUN_TEST(test_bom_getters);
+    RUN_TEST(test_bom_version_management);
+    RUN_TEST(test_bom_item_crud);
+
+    printf("\n=== Project FFI Tests ===\n");
+    RUN_TEST(test_prj_json_parsing);
+    RUN_TEST(test_prj_getters);
+    RUN_TEST(test_prj_version_management);
+    RUN_TEST(test_prj_bom_management);
+    RUN_TEST(test_prj_subprj_management);
+
+    printf("\n=== Sensor FFI Tests ===\n");
+    RUN_TEST(test_sensor_creation);
+    RUN_TEST(test_sensor_getters);
+    RUN_TEST(test_sensor_registration);
+
+    printf("\n=== Container FFI Tests ===\n");
+    RUN_TEST(test_container_creation);
+    RUN_TEST(test_container_getters);
+
+    printf("\n=== Part Data Model Tests ===\n");
+    RUN_TEST(test_part_quantity);
+    RUN_TEST(test_part_dist_price_breaks);
+    RUN_TEST(test_part_dist_names_and_pn);
+    RUN_TEST(test_part_moq);
+    RUN_TEST(test_part_string_setters);
+
+    printf("\n=== Local Cache Tests ===\n");
+    RUN_TEST(test_cache_lifecycle);
+    RUN_TEST(test_cache_part_type_management);
+    RUN_TEST(test_cache_selection_part_type);
+    RUN_TEST(test_cache_selection_bom);
+    RUN_TEST(test_cache_selection_prj);
+    RUN_TEST(test_cache_unselect_all);
+    RUN_TEST(test_cache_search_empty);
+    RUN_TEST(test_cache_search_ptype);
+
+    printf("\n========================================\n");
+    printf("Results: %d/%d passed", total - failures, total);
+    if (failures > 0) {
+        printf(" (%d FAILED)", failures);
     }
+    printf("\n========================================\n");
 
-    DataCache **dc = new_cache( &cfg, 1, 1, 1, 1);
-    Part **reference_part = mock_part();
-    char *ptype = "opamp";
-
-    /* Add part to cache */
-	uint64_t new_ipn = cache_add_part( dc, ptype, reference_part );
-    if ( !new_ipn ){
-        printf("Was not able to add part to cache\n");
-        return -1;
-    }
-
-    /* Get part from cache */
-
-    Part **dut = cache_get_part(dc, ptype, new_ipn);
-    if( dut == NULL ){
-        printf("Could not get part from cache\n");
-        return -1;
-    }
-
-    char** mpn = part_get_mpn(dut);
-    printf("DUT mpn: %s\n", *mpn);
-
-    free_part(reference_part);
-    free_part(dut);
-    free_cache(dc);
-
-    return 0;
+    return failures > 0 ? 1 : 0;
 }

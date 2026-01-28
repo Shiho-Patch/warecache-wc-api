@@ -7,16 +7,16 @@ pub extern "C" fn new_part(
         //part: *mut *mut parts::Part,
         q: u64,
         status: u64,
-        mpn: *mut c_char,
-        mfg: *mut c_char,
-        ptype: *mut c_char,
+        mpn: *const c_char,
+        mfg: *const c_char,
+        ptype: *const c_char,
     ) -> *mut *mut parts::Part {
 
     let part: *mut *mut parts::Part;
 
-    let mfg_string = ffi_string::cchar_to_string(mfg);
-    let mpn_string = ffi_string::cchar_to_string(mpn);
-    let ptype_string = ffi_string::cchar_to_string(ptype);
+    let mfg_string = ffi_string::const_cchar_to_string(mfg);
+    let mpn_string = ffi_string::const_cchar_to_string(mpn);
+    let ptype_string = ffi_string::const_cchar_to_string(ptype);
 
     let part_data = parts::Part::new(
         0,

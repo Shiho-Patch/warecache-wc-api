@@ -248,3 +248,259 @@ impl FuzzySearch<SearchBomVersion<'_>, BomVersion> for Bom {
             .collect::<Vec<BomVersion>>()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ── Bom::new ──────────────────────────────────────────────────────
+
+    #[test]
+    fn test_bom_new_with_versions() {
+        let ver = BomVersion::new("1.0");
+        let bom = Bom::new(42, "TestBom", Some(vec![ver.clone()]));
+
+        assert_eq!(bom.ipn, 42);
+        assert_eq!(bom.name, "TestBom");
+        assert_eq!(bom.versions.len(), 1);
+        assert_eq!(bom.versions[0].version, "1.0");
+        assert!(bom.time_created > 0);
+        assert_eq!(bom.time_created, bom.time_mod);
+    }
+
+    #[test]
+    fn test_bom_new_without_versions() {
+        let bom = Bom::new(7, "EmptyBom", None);
+
+        assert_eq!(bom.ipn, 7);
+        assert_eq!(bom.name, "EmptyBom");
+        assert!(bom.versions.is_empty());
+    }
+
+    // ── Version management ────────────────────────────────────────────
+
+    #[test]
+    fn test_bom_add_ver() {
+        let mut bom = Bom::new(1, "B", None);
+        let original_time = bom.time_mod;
+        let ver = BomVersion::new("2.0");
+
+        bom.add_ver(ver);
+
+        assert_eq!(bom.versions.len(), 1);
+        assert_eq!(bom.versions[0].version, "2.0");
+        assert!(bom.time_mod >= original_time);
+    }
+
+    #[test]
+    fn test_bom_add_mult_ver() {
+        let mut bom = Bom::new(1, "B", None);
+        let mut vers = vec![BomVersion::new("a"), BomVersion::new("b")];
+
+        bom.add_mult_ver(&mut vers);
+
+        assert_eq!(bom.versions.len(), 2);
+    }
+
+    #[test]
+    fn test_bom_rm_ver() {
+        let mut bom = Bom::new(1, "B", Some(vec![
+            BomVersion::new("keep"),
+            BomVersion::new("drop"),
+        ]));
+
+        bom.rm_ver("drop");
+
+        assert_eq!(bom.versions.len(), 1);
+        assert_eq!(bom.versions[0].version, "keep");
+    }
+
+    #[test]
+    fn test_bom_get_ver_found() {
+        let bom = Bom::new(1, "B", Some(vec![BomVersion::new("x")]));
+        let result = bom.get_ver("x");
+
+        assert!(result.is_some());
+        assert_eq!(result.unwrap().version, "x");
+    }
+
+    #[test]
+    fn test_bom_get_ver_not_found() {
+        let bom = Bom::new(1, "B", None);
+        assert!(bom.get_ver("missing").is_none());
+    }
+
+    #[test]
+    fn test_bom_get_latest_ver() {
+        let v1 = BomVersion::new("old");
+        // v2 is created after v1, so its time_created >= v1.time_created
+        let v2 = BomVersion::new("new");
+        let mut bom = Bom::new(1, "B", Some(vec![v1, v2]));
+
+        let latest = bom.get_latest_ver();
+        assert!(latest.is_some());
+        // The latest version should be the one with the highest time_created
+    }
+
+    #[test]
+    fn test_bom_get_latest_ver_empty() {
+        let mut bom = Bom::new(1, "B", None);
+        assert!(bom.get_latest_ver().is_none());
+    }
+
+    #[test]
+    fn test_bom_get_latest_ver_name() {
+        let ver = BomVersion::new("only");
+        let mut bom = Bom::new(1, "B", Some(vec![ver]));
+
+        assert_eq!(bom.get_latest_ver_name(), Some("only".to_string()));
+    }
+
+    #[test]
+    fn test_bom_get_latest_ver_name_empty() {
+        let mut bom = Bom::new(1, "B", None);
+        assert!(bom.get_latest_ver_name().is_none());
+    }
+
+    #[test]
+    fn test_bom_get_version_names_some() {
+        let bom = Bom::new(1, "B", Some(vec![
+            BomVersion::new("v1"),
+            BomVersion::new("v2"),
+        ]));
+        let names = bom.get_version_names().unwrap();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"v1".to_string()));
+        assert!(names.contains(&"v2".to_string()));
+    }
+
+    #[test]
+    fn test_bom_get_version_names_none() {
+        let bom = Bom::new(1, "B", None);
+        assert!(bom.get_version_names().is_none());
+    }
+
+    // ── JSON roundtrip ────────────────────────────────────────────────
+
+    #[test]
+    fn test_bom_json_roundtrip() {
+        let bom = mock_bom();
+        let json = bom.to_json();
+        let parsed = Bom::from_json(&json).unwrap();
+
+        assert_eq!(parsed, bom);
+    }
+
+    #[test]
+    fn test_bom_json_error() {
+        let bad_json = String::from("not valid json");
+        assert!(Bom::from_json(&bad_json).is_err());
+    }
+
+    // ── BomVersion ────────────────────────────────────────────────────
+
+    #[test]
+    fn test_bom_version_new() {
+        let bv = BomVersion::new("3.1");
+        assert_eq!(bv.version, "3.1");
+        assert!(bv.items.is_empty());
+        assert!(bv.time_created > 0);
+    }
+
+    #[test]
+    fn test_bom_version_init() {
+        let mut bv = BomVersion::new("x");
+        let mut items = vec![
+            Item { type_field: "cap".into(), ipn: 1, q: 10 },
+            Item { type_field: "res".into(), ipn: 2, q: 20 },
+        ];
+        bv.init(&mut items);
+        assert_eq!(bv.items.len(), 2);
+    }
+
+    #[test]
+    fn test_bom_version_add_item() {
+        let mut bv = BomVersion::new("x");
+        bv.add_item(Item { type_field: "ic".into(), ipn: 5, q: 3 });
+        assert_eq!(bv.get_total_items(), 1);
+    }
+
+    #[test]
+    fn test_bom_version_edit_item() {
+        let mut bv = BomVersion::new("x");
+        bv.add_item(Item { type_field: "ic".into(), ipn: 5, q: 3 });
+        bv.edit_item(Item { type_field: "ic_v2".into(), ipn: 5, q: 99 });
+        let item = bv.get_item_from_ipn(5);
+        assert_eq!(item.q, 99);
+        assert_eq!(item.type_field, "ic_v2");
+    }
+
+    #[test]
+    fn test_bom_version_rm_item() {
+        let mut bv = BomVersion::new("x");
+        bv.add_item(Item { type_field: "cap".into(), ipn: 10, q: 1 });
+        bv.add_item(Item { type_field: "res".into(), ipn: 20, q: 2 });
+
+        bv.rm_item("cap", 10);
+        assert_eq!(bv.get_total_items(), 1);
+    }
+
+    #[test]
+    fn test_bom_version_get_item_from_idx() {
+        let mut bv = BomVersion::new("x");
+        bv.add_item(Item { type_field: "a".into(), ipn: 1, q: 10 });
+        bv.add_item(Item { type_field: "b".into(), ipn: 2, q: 20 });
+
+        let item = bv.get_item_from_idx(1);
+        assert_eq!(item.ipn, 2);
+    }
+
+    #[test]
+    fn test_bom_version_get_item_from_ipn() {
+        let mut bv = BomVersion::new("x");
+        bv.add_item(Item { type_field: "c".into(), ipn: 42, q: 7 });
+
+        let item = bv.get_item_from_ipn(42);
+        assert_eq!(item.q, 7);
+        assert_eq!(item.type_field, "c");
+    }
+
+    // ── NewBom conversions ────────────────────────────────────────────
+
+    #[test]
+    fn test_newbom_from_bom() {
+        let bom = mock_bom();
+        let new_bom: NewBom = bom.clone().into();
+        assert_eq!(new_bom.name, bom.name);
+        assert_eq!(new_bom.versions, bom.versions);
+    }
+
+    #[test]
+    fn test_bom_from_newbom_with_versions() {
+        let ver = BomVersion::new("v1");
+        let nb = NewBom { name: "NB".into(), versions: vec![ver] };
+        let bom: Bom = nb.into();
+        assert_eq!(bom.ipn, 0);
+        assert_eq!(bom.name, "NB");
+        assert_eq!(bom.versions.len(), 1);
+    }
+
+    #[test]
+    fn test_bom_from_newbom_no_versions() {
+        let nb = NewBom { name: "NB".into(), versions: vec![] };
+        let bom: Bom = nb.into();
+        assert!(bom.versions.is_empty());
+    }
+
+    // ── mock_bom ──────────────────────────────────────────────────────
+
+    #[test]
+    fn test_mock_bom() {
+        let bom = mock_bom();
+        assert_eq!(bom.ipn, 12345);
+        assert_eq!(bom.name, "Electrical");
+        assert_eq!(bom.versions.len(), 1);
+        assert_eq!(bom.versions[0].items.len(), 1);
+        assert_eq!(bom.versions[0].items[0].ipn, 8673);
+    }
+}

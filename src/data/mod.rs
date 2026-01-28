@@ -117,6 +117,7 @@ impl From<&DataCache> for MetaData {
 pub struct DataCacheInner {
     pub state: Arc<AtomicBool>,
     config: api::config::Config,
+    token: Option<api::auth::AuthToken>,
     pub part_type: PartTypes,
     pub prj: PrjCache,
     pub bom: BomCache,
@@ -148,6 +149,7 @@ impl DataCache {
         Self(RwLock::new(DataCacheInner {
             state: Arc::new(AtomicBool::new(false)),
             config: config.clone(),
+            token: None,
             part_type: part_map,
             prj: prj_map,
             bom: bom_map,
@@ -184,10 +186,26 @@ impl DataCache {
         write_lock.state.store(false, Ordering::SeqCst);
     }
 
+    /// Login to the remote server and store the token
+    pub fn login( self: &mut Self, user: &str, pass: &str ) -> bool {
+        let config = self.read().unwrap().config.clone();
+        match api::auth::login(&config, user, pass) {
+            Ok(token) => {
+                self.write().unwrap().token = Some(token);
+                return true;
+            },
+            Err(_) => return false
+        }
+    }
+
     /// Initialize cache if the remote server is available
     pub fn init( self: &mut Self ) -> bool {
         /* Get config first  */
         let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return false
+        };
 
         if !self.read().unwrap().state.load(Ordering::SeqCst) {
             self.clear();
@@ -205,9 +223,9 @@ impl DataCache {
 
             let mut write_lock = self.write().unwrap();
 
-            write_lock.part_type.init_remote(&config);
-            write_lock.bom.init_remote(&config);
-            write_lock.prj.init_remote(&config);
+            write_lock.part_type.init_remote(&config, &token);
+            write_lock.bom.init_remote(&config, &token);
+            write_lock.prj.init_remote(&config, &token);
             //self.inv.init_remote(&self.config);
             write_lock.state.store(true, Ordering::SeqCst);
 
@@ -220,55 +238,71 @@ impl DataCache {
     }
 
     pub fn update_local( self: &Self ){
-        /* Get config first  */
+        /* Get config and token first  */
         let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return
+        };
         let ptypes = self.read().unwrap().part_type.keys();
         let mut write_lock = self.write().unwrap();
         /* Check if there are any new part types */
-        write_lock.part_type.import_remote(&config);
+        write_lock.part_type.import_remote(&config, &token);
 
         for part_type in ptypes {
-            write_lock.part_type.import_remote_inner(&part_type, &config);
+            write_lock.part_type.import_remote_inner(&part_type, &config, &token);
         }
 
-        write_lock.bom.import_remote(&config);
-        write_lock.prj.import_remote(&config);
+        write_lock.bom.import_remote(&config, &token);
+        write_lock.prj.import_remote(&config, &token);
 
-        write_lock.container.import_remote(&config);
-        write_lock.sensor.import_remote(&config);
+        write_lock.container.import_remote(&config, &token);
+        write_lock.sensor.import_remote(&config, &token);
     }
 
     pub fn update_inv( self: &Self ){
-        /* Get config first  */
+        /* Get config and token first  */
         let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return
+        };
         let mut write_lock = self.write().unwrap();
-        write_lock.container.import_remote(&config);
-        write_lock.sensor.import_remote(&config);
+        write_lock.container.import_remote(&config, &token);
+        write_lock.sensor.import_remote(&config, &token);
     }
 
     pub fn update_parts( self: &Self ){
-        /* Get config first  */
+        /* Get config and token first  */
         let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return
+        };
         let ptypes = self.read().unwrap().part_type.keys();
         let mut write_lock = self.write().unwrap();
         /* Check if there are any new part types */
-        write_lock.part_type.import_remote(&config);
+        write_lock.part_type.import_remote(&config, &token);
 
         for part_type in ptypes {
             // let nparts = self.read().unwrap().part_type.len_inner(&part_type);
             // for pre_ipn in self.read().unwrap().part_type.keys_inner(&part_type) {
             //     let ipn: u64 = (pre_ipn.0 as u64) + 1;
-            //     write_lock.part_type.update_local_inner(&config, &part_type, &ipn);
+            //     write_lock.part_type.update_local_inner(&config, &token, &part_type, &ipn);
             // }
-            write_lock.part_type.import_remote_inner(&part_type, &config);
+            write_lock.part_type.import_remote_inner(&part_type, &config, &token);
         }
     }
 
     pub fn update_prjs( self: &Self ){
         let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return
+        };
         let mut write_lock = self.write().unwrap();
-        write_lock.bom.import_remote(&config);
-        write_lock.prj.import_remote(&config);        
+        write_lock.bom.import_remote(&config, &token);
+        write_lock.prj.import_remote(&config, &token);
     } 
 
     pub fn clear_selections( self: &Self) {
@@ -410,10 +444,14 @@ impl DataCache {
     pub fn bom_line_to_part(self: &mut Self, line: &boms::Item) -> Option<parts::Part> {
         let read_lock = self.read().unwrap();
         let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return None
+        };
         /* Check if it exists in the local cache */
         if !read_lock.part_type.exists_inner(&line.type_field, &line.ipn) {
             /* Try to get from remote */
-            if !self.write().unwrap().part_type.get_remote_inner(&config, &line.type_field, &line.ipn) {
+            if !self.write().unwrap().part_type.get_remote_inner(&config, &token, &line.type_field, &line.ipn) {
                 /* Couldn't get the part from the remote, it doesn't exist */
                 return None;
             }
@@ -530,12 +568,13 @@ mod tests{
         assert!(!(dc.read().unwrap().bom.is_empty()));
         assert!(dc.read().unwrap().bom.exists(&mock.ipn));
 
-        /* Get project from cache and compare */
-        let val = dc.read().unwrap();
-        let dut = val.bom.get_value(&mock.ipn).unwrap();
+        /* Get bom from cache and compare */
+        let read_lock = dc.read().unwrap();
+        let dut = read_lock.bom.get_value(&mock.ipn).unwrap();
         assert_eq!(*dut, mock);
+        std::mem::drop(read_lock);
 
-        /* Remove project from cache */
+        /* Remove bom from cache */
         dc.write().unwrap().bom.rm(&mock.ipn);
 
         /* Ensure that nothing remains */

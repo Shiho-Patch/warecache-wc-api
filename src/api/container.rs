@@ -1,13 +1,15 @@
 use crate::containers;
 use reqwest;
 use crate::api::config;
+use crate::api::auth;
 use serde::{Serialize, Deserialize};
 
-pub fn get_all( config: &config::Config ) -> Result<Vec<containers::Container>, String> {
+pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<containers::Container>, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -46,15 +48,16 @@ pub fn get_all( config: &config::Config ) -> Result<Vec<containers::Container>, 
             let retval = format!("Error with connecting to server: {}", e.to_string());
             return Err(retval);
         }
-            
+
     };
 }
 
-pub fn get( config: &config::Config, ipn: u64) -> Result<containers::Container, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: u64) -> Result<containers::Container, String> {
     let api_call = format!("containers/{}", ipn);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -94,12 +97,12 @@ pub fn get( config: &config::Config, ipn: u64) -> Result<containers::Container, 
             let retval = format!("Error with connecting to server: {}", e.to_string());
             return Err(retval);
         }
-            
+
     };
 }
 
-pub fn check_exists( config: &config::Config,  ipn: u64 ) -> bool {
-    match get(config, ipn) {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> bool {
+    match get(config, token, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
             return true;
@@ -117,12 +120,13 @@ pub struct RegisteredContainer {
     pub ipn: u64
 }
 
-pub fn get_new_cert( config: &config::Config, serial_number: &str ) -> Result<RegisteredContainer, String> {
+pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str ) -> Result<RegisteredContainer, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     let container = containers::Container::new(0, serial_number, 1, 1);
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .json::<containers::Container>(&container)
         .send() {
             Ok(response) => {
@@ -157,6 +161,69 @@ pub fn get_new_cert( config: &config::Config, serial_number: &str ) -> Result<Re
             let retval = format!("Error with connecting to server: {}", e.to_string());
             return Err(retval);
         }
-            
+
     };
+}
+
+#[cfg(all(test, feature = "integration"))]
+mod integration_tests {
+    use super::*;
+
+    fn server_cfg() -> config::Config {
+        config::Config {
+            https: false,
+            base_url: String::from("localhost"),
+            port: Some(8118),
+            version: String::from("v1")
+        }
+    }
+
+    fn server_token(cfg: &config::Config) -> auth::AuthToken {
+        auth::login(cfg, "admin", "admin123").unwrap()
+    }
+
+    #[test]
+    fn container_api_get_all() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token);
+        /* Server must have at least one container for this to pass */
+        assert!(all.is_ok());
+        assert!(!all.unwrap().is_empty());
+    }
+
+    #[test]
+    fn container_api_get() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let first = &all[0];
+
+        let fetched = get(&cfg, &token, first.ipn).unwrap();
+        assert_eq!(fetched.ipn, first.ipn);
+        assert_eq!(fetched.sn, first.sn);
+    }
+
+    #[test]
+    fn container_api_check_exists() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let first = &all[0];
+
+        assert!(check_exists(&cfg, &token, first.ipn));
+        assert!(!check_exists(&cfg, &token, u64::MAX));
+    }
+
+    #[test]
+    fn container_api_get_new_cert() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let first = &all[0];
+
+        let registered = get_new_cert(&cfg, &token, &first.sn).unwrap();
+        assert!(!registered.cert.is_empty());
+        assert!(!registered.privkey.is_empty());
+    }
 }

@@ -106,3 +106,75 @@ impl Container {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_container_new() {
+        let c = Container::new(1, "SN-001", 3, 4);
+
+        assert_eq!(c.ipn, 1);
+        assert_eq!(c.sn, "SN-001");
+        assert_eq!(c.xmax, 3);
+        assert_eq!(c.ymax, 4);
+        assert_eq!(c.sensors.len(), 12); // 3 * 4
+        assert_eq!(c.num_sensors(), 0);
+    }
+
+    #[test]
+    fn test_container_add_sensor_valid() {
+        let mut c = Container::new(1, "SN", 2, 2);
+        let result = c.add_sensor(42, 0, 0);
+
+        assert!(result.is_some());
+        assert_eq!(c.num_sensors(), 1);
+    }
+
+    #[test]
+    fn test_container_add_sensor_occupied() {
+        let mut c = Container::new(1, "SN", 2, 2);
+        c.add_sensor(42, 0, 0);
+        let result = c.add_sensor(99, 0, 0);
+
+        // Occupied position returns None
+        assert!(result.is_none());
+        assert_eq!(c.num_sensors(), 1);
+    }
+
+    #[test]
+    fn test_container_search_sensor_present() {
+        let mut c = Container::new(1, "SN", 2, 2);
+        c.add_sensor(42, 1, 0);
+
+        let pos = c.search_sensor(42);
+        assert!(pos.is_some());
+        let p = pos.unwrap();
+        assert_eq!(p.x, 1);
+        assert_eq!(p.y, 0);
+    }
+
+    #[test]
+    fn test_container_search_sensor_absent() {
+        let c = Container::new(1, "SN", 2, 2);
+        assert!(c.search_sensor(999).is_none());
+    }
+
+    #[test]
+    fn test_container_remove_sensor() {
+        let mut c = Container::new(1, "SN", 2, 2);
+        c.add_sensor(42, 0, 0);
+
+        assert!(c.remove_sensor(42));
+        assert_eq!(c.num_sensors(), 0);
+        assert!(!c.remove_sensor(42)); // already removed
+    }
+
+    #[test]
+    fn test_container_ordering() {
+        let a = Container::new(1, "A", 1, 1);
+        let b = Container::new(2, "B", 1, 1);
+        assert!(a < b);
+    }
+}
+

@@ -21,6 +21,19 @@ impl Config {
             return format!("http://{}/api/{}/{}", url, self.version, data);
         }
     }
+
+    pub fn get_base_uri(self: &Self, data: &str) -> String {
+        let url = match self.port {
+            Some(port) => format!("{}:{port}", self.base_url),
+            None => self.base_url.clone()
+        };
+        if self.https {
+            return format!("https://{}/{}", url, data);
+        }
+        else {
+            return format!("http://{}/{}", url, data);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

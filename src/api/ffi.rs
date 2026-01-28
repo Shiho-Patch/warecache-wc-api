@@ -40,8 +40,8 @@ pub extern "C" fn api_check_server_static( config_ptr: *const config::ConfigFfi)
 
 }
 
-#[cfg(test)]
-mod tests{
+#[cfg(all(test, feature = "integration"))]
+mod integration_tests {
     use server::health_check;
 
     use super::*;
@@ -51,5 +51,4 @@ mod tests{
         let config = config::mock_config();
         assert!( health_check(&config.into()).unwrap() );
     }
-
 }

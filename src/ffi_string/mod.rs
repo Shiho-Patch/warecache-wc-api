@@ -250,7 +250,7 @@ pub fn from_dptr<T>(value: &*mut *mut T) -> Result<&mut T, &'static str> {
 #[cfg(test)]
 mod tests {
 
-    use super::*; 
+    use super::*;
     #[test]
     fn test_string_to_cchar() {
         let test_string = String::from("aiug5h;2oiu45gq2k5ngql32k5nq25ugnq25oiugh;o2q5ug2Q@%Yq52");
@@ -263,6 +263,83 @@ mod tests {
         }
         assert_eq!( cchar_to_string(dut), test_string );
 
+    }
+
+    #[test]
+    fn test_const_cchar_to_string() {
+        let original = "hello_const";
+        let cstring = std::ffi::CString::new(original).unwrap();
+        let ptr: *const c_char = cstring.as_ptr();
+
+        let result = const_cchar_to_string(ptr);
+        assert_eq!(result, original);
+    }
+
+    #[test]
+    fn test_string_vec_to_cchar_ptr() {
+        let input = vec![
+            "cherry".to_string(),
+            "apple".to_string(),
+            "banana".to_string(),
+        ];
+        let (ptr, len) = string_vec_to_cchar_ptr(input);
+
+        assert_eq!(len, 3);
+        assert!(!ptr.is_null());
+
+        // The function sorts the output, so verify sorted order
+        unsafe {
+            let s0 = cchar_to_string(*ptr.add(0));
+            let s1 = cchar_to_string(*ptr.add(1));
+            let s2 = cchar_to_string(*ptr.add(2));
+            assert_eq!(s0, "apple");
+            assert_eq!(s1, "banana");
+            assert_eq!(s2, "cherry");
+        }
+    }
+
+    #[test]
+    fn test_u64_vec_to_ptr() {
+        let input = vec![30u64, 10, 20];
+        let (ptr, len) = u64_vec_to_ptr(input);
+
+        assert_eq!(len, 3);
+        assert!(!ptr.is_null());
+
+        // Sorted output
+        unsafe {
+            assert_eq!(*ptr.add(0), 10);
+            assert_eq!(*ptr.add(1), 20);
+            assert_eq!(*ptr.add(2), 30);
+        }
+
+        // Clean up
+        unsafe { let _ = Vec::from_raw_parts(ptr, len, len); }
+    }
+
+    #[test]
+    fn test_vec_to_ptr_generic() {
+        let input: Vec<u64> = vec![5, 3, 1, 4, 2];
+        let (ptr, len) = vec_to_ptr(input);
+
+        assert_eq!(len, 5);
+        // Sorted
+        unsafe {
+            assert_eq!(*ptr.add(0), 1);
+            assert_eq!(*ptr.add(4), 5);
+        }
+
+        unsafe { let _ = Vec::from_raw_parts(ptr, len, len); }
+    }
+
+    #[test]
+    fn test_string_to_cchar_single() {
+        let original = String::from("test_value");
+        let ptr = string_to_cchar(original.clone());
+        assert!(!ptr.is_null());
+
+        let roundtrip = cchar_to_string(ptr);
+        assert_eq!(roundtrip, original);
     }
 
 }

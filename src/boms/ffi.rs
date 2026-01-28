@@ -28,18 +28,14 @@ use crate::ffi_string;
 
 
 #[no_mangle]
-pub extern "C" fn new_bom( name: *mut c_char ) -> *mut *mut boms::Bom {
-    let name_string = ffi_string::cchar_to_string(name);
+pub extern "C" fn new_bom( name: *const c_char ) -> *mut *mut boms::Bom {
+    let name_string = ffi_string::const_cchar_to_string(name);
 
     let bom_data = boms::Bom::new(
         0,
-        name_string.clone().as_str(),
+        name_string.as_str(),
         None
      );
-    std::mem::forget(name);
-    let _ = name;
-    std::mem::forget(name_string);
-    let _ = name_string;
 
     return Box::into_raw(Box::new(Box::into_raw(Box::new(bom_data))));
 }

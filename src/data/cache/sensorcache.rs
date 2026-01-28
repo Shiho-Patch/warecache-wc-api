@@ -34,39 +34,39 @@ impl std::ops::DerefMut for SensorCache {
 }
 
 impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
-    fn init_remote( self: &mut Self, config: &api::config::Config ) -> bool {
+    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all sensors */
-        let sensor_vec = match api::sensor::get_all(config) {
+        let sensor_vec = match api::sensor::get_all(config, token) {
             Ok(v) => v,
             Err(_) => return false
         };
 
         /* Add to cache */
-        self.add_vec(&sensor_vec)        
+        self.add_vec(&sensor_vec)
     }
-    fn add_remote(self: &mut Self, config: &api::config::Config, key: &String, value: &sensors::Sensor ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &sensors::Sensor ) -> Option<u64> {
         // panic!("Cannot create new sensor from client");
         return None;
     }
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, items: &Vec<sensors::Sensor> ) -> bool {
-        // panic!("Cannot create new sensor from client");     
-        return false;   
+    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<sensors::Sensor> ) -> bool {
+        // panic!("Cannot create new sensor from client");
+        return false;
     }
-    fn get_remote(self: &mut Self, config: &api::config::Config, key: &String) -> bool {
-        match api::sensor::get(config, key) {
+    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
+        match api::sensor::get(config, token, key) {
             Ok(v) => self.add(&v.serial, &v),
             Err(_) => false
         }
     }
-    fn edit_remote(self: &mut Self, config: &api::config::Config, key: &String ) -> bool {
-        // panic!("Cannot edit sensor object from client");              
-        return false;  
+    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+        // panic!("Cannot edit sensor object from client");
+        return false;
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, key: &String ) -> bool {
-        let remote_sensor = match api::sensor::get(config, key) {
+    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+        let remote_sensor = match api::sensor::get(config, token, key) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -74,14 +74,14 @@ impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
         self.edit(key, &remote_sensor)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, key: &String ) -> bool {
-        // panic!("Cannot delete sensor object from client");              
+    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+        // panic!("Cannot delete sensor object from client");
         return false;
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config ) -> &mut Self {
+    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
         /* Check if update is newer */
-        let all_sensors = match api::sensor::get_all(config) {
+        let all_sensors = match api::sensor::get_all(config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore the error  */
@@ -102,7 +102,7 @@ impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
             }
         }
 
-        return self;        
+        return self;
     }
 }
 
@@ -113,8 +113,8 @@ impl SensorCache {
         }
     }
 
-    pub fn register( self: &mut Self, config: &api::config::Config, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> bool {
-        match api::sensor::register(config, sn, ptype, part_ipn, quantity) {
+    pub fn register( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> bool {
+        match api::sensor::register(config, token, sn, ptype, part_ipn, quantity) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
             },
@@ -122,8 +122,8 @@ impl SensorCache {
         }
     }
 
-    pub fn unregister( self: &mut Self, config: &api::config::Config, sn: &str) -> bool {
-        match api::sensor::unregister(config, sn) {
+    pub fn unregister( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
+        match api::sensor::unregister(config, token, sn) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
             },
@@ -131,8 +131,8 @@ impl SensorCache {
         }
     }
 
-    pub fn reset( self: &mut Self, config: &api::config::Config, sn: &str) -> bool {
-        match api::sensor::reset(config, sn) {
+    pub fn reset( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
+        match api::sensor::reset(config, token, sn) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
             },

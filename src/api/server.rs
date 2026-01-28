@@ -2,7 +2,7 @@ use reqwest;
 use crate::api::config;
 
 pub fn health_check(config: &config::Config) -> Result<bool, String > {
-    let uri = config.get_uri("server/health_check");
+    let uri = config.get_base_uri("server/health_check");
     let client = reqwest::blocking::Client::new();
 
     match client.get(uri).send() {
@@ -35,8 +35,8 @@ pub fn health_check(config: &config::Config) -> Result<bool, String > {
 }
 
 
-#[cfg(test)]
-mod tests{
+#[cfg(all(test, feature = "integration"))]
+mod integration_tests {
     use super::*;
 
     #[test]
@@ -56,7 +56,6 @@ mod tests{
         assert!(retval.is_ok());
         assert!(retval.unwrap());
     }
-
 }
 
 

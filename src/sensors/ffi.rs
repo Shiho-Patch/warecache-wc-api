@@ -3,8 +3,8 @@ use crate::sensors;
 use crate::ffi_string;
 
 #[no_mangle]
-pub extern "C" fn new_sensor(sn: *mut c_char, quantity: u64) -> *mut *mut sensors::Sensor {
-    let serial_num_str = ffi_string::cchar_to_string(sn);
+pub extern "C" fn new_sensor(sn: *const c_char, quantity: u64) -> *mut *mut sensors::Sensor {
+    let serial_num_str = ffi_string::const_cchar_to_string(sn);
 
     let sensor_data = sensors::Sensor::new(0, serial_num_str.clone().as_str(), quantity);
 

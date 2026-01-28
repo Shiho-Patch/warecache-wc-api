@@ -1,12 +1,14 @@
 use crate::sensors;
 use reqwest;
 use crate::api::config;
+use crate::api::auth;
 
-pub fn get_all( config: &config::Config ) -> Result<Vec<sensors::Sensor>, String> {
+pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<sensors::Sensor>, String> {
     let api_call = "sensors".to_string();
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -45,15 +47,16 @@ pub fn get_all( config: &config::Config ) -> Result<Vec<sensors::Sensor>, String
             let retval = format!("Error with connecting to server: {}", e.to_string());
             return Err(retval);
         }
-            
+
     };
 }
 
-pub fn get( config: &config::Config, serial_number: &str) -> Result<sensors::Sensor, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &str) -> Result<sensors::Sensor, String> {
     let api_call = format!("sensors/{}", serial_number);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -93,11 +96,11 @@ pub fn get( config: &config::Config, serial_number: &str) -> Result<sensors::Sen
             let retval = format!("Error with connecting to server: {}", e.to_string());
             return Err(retval);
         }
-            
+
     };
 }
 
-pub fn register(config: &config::Config, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> Result<sensors::Sensor, String> {
+pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> Result<sensors::Sensor, String> {
     let part = sensors::SensorPartRegister {
         ptype: ptype.to_string(),
         ipn: part_ipn,
@@ -107,6 +110,7 @@ pub fn register(config: &config::Config, sn: &str, ptype: &str, part_ipn: u64, q
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .json::<sensors::SensorPartRegister>(&part)
         .send() {
 
@@ -144,11 +148,12 @@ pub fn register(config: &config::Config, sn: &str, ptype: &str, part_ipn: u64, q
     };
 }
 
-pub fn unregister(config: &config::Config, sn: &str) -> Result<sensors::Sensor, String> {
+pub fn unregister(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.put(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .json::<str>(sn)
         .send() {
 
@@ -186,12 +191,13 @@ pub fn unregister(config: &config::Config, sn: &str) -> Result<sensors::Sensor, 
     };
 }
 
-pub fn reset(config: &config::Config, sn: &str) -> Result<sensors::Sensor, String> {
+pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
 
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.delete(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
 
         Ok(response) => {
@@ -229,8 +235,8 @@ pub fn reset(config: &config::Config, sn: &str) -> Result<sensors::Sensor, Strin
 }
 
 
-pub fn check_exists( config: &config::Config, sn: &str) -> bool {
-    match get(config, sn) {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, sn: &str) -> bool {
+    match get(config, token, sn) {
         Ok(_) => {
             /* sensor was found; add it to the cache */
             return true;
@@ -241,22 +247,85 @@ pub fn check_exists( config: &config::Config, sn: &str) -> bool {
 }
 
 
-/* Can't use since there's no way to create a sensor from the client side, only edit */
-// #[cfg(test)]
-// mod tests{
-//     use super::*;
+#[cfg(all(test, feature = "integration"))]
+mod integration_tests {
+    use super::*;
 
-//     #[test]
-//     fn sensor_api() {
-//         let server_cfg = config::Config {
-//             https: false,
-//             base_url: String::from("localhost"),
-//             port: Some(8118),
-//             version: String::from("v1")
-//         };
+    fn server_cfg() -> config::Config {
+        config::Config {
+            https: false,
+            base_url: String::from("localhost"),
+            port: Some(8118),
+            version: String::from("v1")
+        }
+    }
 
-//         let mock_sensor = sensors::mock_sensor();
+    fn server_token(cfg: &config::Config) -> auth::AuthToken {
+        auth::login(cfg, "admin", "admin123").unwrap()
+    }
 
-//         /*  */        
-//     }
-// }
+    #[test]
+    fn sensor_api_get_all() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token);
+        /* Server must have at least one sensor for this to pass */
+        assert!(all.is_ok());
+        assert!(!all.unwrap().is_empty());
+    }
+
+    #[test]
+    fn sensor_api_get() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let first = &all[0];
+
+        let fetched = get(&cfg, &token, &first.serial).unwrap();
+        assert_eq!(fetched.serial, first.serial);
+        assert_eq!(fetched.ipn, first.ipn);
+    }
+
+    #[test]
+    fn sensor_api_register_unregister() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let sensor = &all[0];
+
+        /* Register sensor with a part */
+        let registered = register(&cfg, &token, &sensor.serial, "resistor", 1, Some(100)).unwrap();
+        assert_eq!(registered.serial, sensor.serial);
+        assert_eq!(registered.part_type, "resistor");
+        assert_eq!(registered.part_ipn, 1);
+
+        /* Unregister the sensor */
+        let unregistered = unregister(&cfg, &token, &sensor.serial).unwrap();
+        assert_eq!(unregistered.serial, sensor.serial);
+    }
+
+    #[test]
+    fn sensor_api_reset() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let sensor = &all[0];
+
+        /* Register first so there is something to reset */
+        let _ = register(&cfg, &token, &sensor.serial, "resistor", 1, Some(50));
+
+        let reset_sensor = reset(&cfg, &token, &sensor.serial).unwrap();
+        assert_eq!(reset_sensor.serial, sensor.serial);
+    }
+
+    #[test]
+    fn sensor_api_check_exists() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let all = get_all(&cfg, &token).unwrap();
+        let sensor = &all[0];
+
+        assert!(check_exists(&cfg, &token, &sensor.serial));
+        assert!(!check_exists(&cfg, &token, "bogus-serial-99999"));
+    }
+}

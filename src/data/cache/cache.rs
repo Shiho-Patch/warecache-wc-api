@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 // use crate::data::search;
 use crate::api::config;
+use crate::api::auth;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Item<K, V> {
@@ -232,28 +233,28 @@ impl<K: PartialEq + Clone, V: Clone + IntoItem<K>> Cache<K, V> {
 /// Synchronized writethrough options for cache
 pub trait RemoteConnection<K, V> {
     /// Initialize cache from remote server
-    fn init_remote( self: &mut Self, config: &config::Config ) -> bool;
+    fn init_remote( self: &mut Self, config: &config::Config, token: &auth::AuthToken ) -> bool;
 
     // Add key value pair with write through
-    fn add_remote(self: &mut Self, config: &config::Config, key: &K, value: &V ) -> Option<u64>;
-    
+    fn add_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K, value: &V ) -> Option<u64>;
+
     // Add vector of items to cache with write through
-    fn add_vec_remote(self: &mut Self, config: &config::Config, items: &Vec<V> ) -> bool;
+    fn add_vec_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, items: &Vec<V> ) -> bool;
 
     /// Get item from server, add to local. Fails if exists
-    fn get_remote(self: &mut Self, config: &config::Config, key: &K) -> bool;
+    fn get_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K) -> bool;
 
-    /// Edit remote from local; opposite of update 
-    fn edit_remote(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+    /// Edit remote from local; opposite of update
+    fn edit_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K ) -> bool;
 
     /// Update local from remote; opposite of edit
-    fn update_local(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+    fn update_local(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K ) -> bool;
 
     /// Remove key value pair with write through
-    fn rm_remote(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+    fn rm_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K ) -> bool;
 
     /// Import new items from remote
-    fn import_remote(self: &mut Self, config: &config::Config ) -> &mut Self;
+    fn import_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken ) -> &mut Self;
 }
 
 
@@ -338,28 +339,28 @@ pub trait NestedCache<UK, K, V> {
 
 pub trait RemoteInner<UK, K, V> {
     /// Initialize cache from remote server for inner cache
-    fn init_remote_inner( self: &mut Self, upper: &UK, config: &config::Config ) -> bool;
+    fn init_remote_inner( self: &mut Self, upper: &UK, config: &config::Config, token: &auth::AuthToken ) -> bool;
 
     // Add key value pair with write through for inner cache
-    fn add_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K, value: &V ) -> Option<u64>;
-    
+    fn add_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K, value: &V ) -> Option<u64>;
+
     // Add vector of items to cache with write through for inner cache
-    fn add_vec_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, items: &Vec<V> ) -> bool;
+    fn add_vec_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, items: &Vec<V> ) -> bool;
 
     /// Get item from server, add to local inner cache. Fails if exists
-    fn get_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K) -> bool;
+    fn get_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K) -> bool;
 
-    /// Edit remote from local for inner cache; opposite of update 
-    fn edit_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+    /// Edit remote from local for inner cache; opposite of update
+    fn edit_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K ) -> bool;
 
     /// Update local from remote for inner cache; opposite of edit
-    fn update_local_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+    fn update_local_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K ) -> bool;
 
     /// Remove key value pair with write through for inner cache
-    fn rm_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+    fn rm_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K ) -> bool;
 
     /// Import new items from remote, into inner cache
-    fn import_remote_inner(self: &mut Self, upper: &UK, config: &config::Config ) -> bool;
+    fn import_remote_inner(self: &mut Self, upper: &UK, config: &config::Config, token: &auth::AuthToken ) -> bool;
 }
 
 #[cfg(test)]

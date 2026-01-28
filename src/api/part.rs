@@ -1,9 +1,10 @@
 use crate::parts;
 use reqwest;
 use crate::api::config;
+use crate::api::auth;
 
 
-pub fn new( config: &config::Config, part: &parts::Part ) -> Result<parts::Part, String> {
+pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<parts::Part, String> {
     let ptype = part.ptype.clone();
     let newpart: parts::NewPart = part.clone().into();
     //let json = newpart.to_json();
@@ -14,7 +15,7 @@ pub fn new( config: &config::Config, part: &parts::Part ) -> Result<parts::Part,
 
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
-        //.header(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"))
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .json::<parts::NewPart>(&newpart)
         .send() {
         Ok(response) => {
@@ -45,7 +46,7 @@ pub fn new( config: &config::Config, part: &parts::Part ) -> Result<parts::Part,
                 _ => {
                     return Err(String::from("Unexpected error response from server"));
                 }
- 
+
             }
         },
         Err(e) => {
@@ -55,13 +56,14 @@ pub fn new( config: &config::Config, part: &parts::Part ) -> Result<parts::Part,
     };
 }
 
-pub fn get( config: &config::Config, ptype: &str,  ipn: u64 ) -> Result<parts::Part, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> Result<parts::Part, String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
 
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -105,12 +107,13 @@ pub fn get( config: &config::Config, ptype: &str,  ipn: u64 ) -> Result<parts::P
     };
 }
 
-pub fn get_all( config: &config::Config, ptype: &str ) -> Result<Vec<parts::Part>, String> {
+pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) -> Result<Vec<parts::Part>, String> {
 
     let api_call = format!("parts/{}", ptype);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -118,9 +121,6 @@ pub fn get_all( config: &config::Config, ptype: &str ) -> Result<Vec<parts::Part
                     /* Able to get the new IPN; add to part and return */
                     match response.json::<Vec<parts::Part>>() {
                         Ok(v) => {
-                            // if v[0].ptype != ptype {
-                            //     return Err(format!("Incorrect part type received! Received ptype: {}, expected: {}", v[0].ptype, ptype));
-                            // }
                             return Ok(v);
                         }
                         Err(e) => {
@@ -151,11 +151,12 @@ pub fn get_all( config: &config::Config, ptype: &str ) -> Result<Vec<parts::Part
     };
 }
 
-pub fn get_all_ptypes( config: &config::Config ) -> Result<Vec<String>, String> {
+pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<String>, String> {
 
     let uri = config.get_uri("parts");
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -193,23 +194,23 @@ pub fn get_all_ptypes( config: &config::Config ) -> Result<Vec<String>, String> 
     };
 }
 
-pub fn edit( config: &config::Config, part: &parts::Part ) -> Result<bool, String> {
+pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<bool, String> {
     let ptype = part.ptype.clone();
-    //let json = newpart.to_json();
+    let newpart: parts::NewPart = part.clone().into();
 
-    let api_call = format!("parts/{}", ptype);
+    let api_call = format!("parts/{}/{}", ptype, part.ipn);
     let uri = config.get_uri(&api_call);
 
 
     let client = reqwest::blocking::Client::new();
     match client.put(uri)
-        //.header(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"))
-        .json::<parts::Part>(&part)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
+        .json::<parts::NewPart>(&newpart)
         .send() {
         Ok(response) => {
             match response.status() {
-                reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
+                reqwest::StatusCode::OK => {
+                    /* Edited part successfully */
                     match response.json::<parts::Part>() {
                         Ok(v) => {
                             return Ok(v == *part);
@@ -224,7 +225,7 @@ pub fn edit( config: &config::Config, part: &parts::Part ) -> Result<bool, Strin
                     return Err(String::from("Client sent incorrect data"));
                 },
                 reqwest::StatusCode::FORBIDDEN => {
-                    return Err(String::from("Client user is not allowed to create new parts"));
+                    return Err(String::from("Client user is not allowed to edit parts"));
                 },
                 reqwest::StatusCode::CONFLICT => {
                     return Err(String::from("Part may exist, but was not able to be edited"));
@@ -241,13 +242,14 @@ pub fn edit( config: &config::Config, part: &parts::Part ) -> Result<bool, Strin
     };
 }
 
-pub fn rm( config: &config::Config, ptype: &str,  ipn: u64 ) -> Result<(), String> {
+pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> Result<(), String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
 
     let client = reqwest::blocking::Client::new();
     match client.delete(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.0))
         .send() {
         Ok(response) => {
             match response.status() {
@@ -284,8 +286,8 @@ pub fn rm( config: &config::Config, ptype: &str,  ipn: u64 ) -> Result<(), Strin
     };
 }
 
-pub fn check_exists( config: &config::Config, ptype: &str,  ipn: u64 ) -> bool {
-    match get(config, ptype, ipn) {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> bool {
+    match get(config, token, ptype, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
             return true;
@@ -295,23 +297,31 @@ pub fn check_exists( config: &config::Config, ptype: &str,  ipn: u64 ) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(all(test, feature = "integration"))]
+mod integration_tests {
     use super::*;
 
-    #[test]
-    fn part_api() {
-        let server_cfg = config::Config {
+    fn server_cfg() -> config::Config {
+        config::Config {
             https: false,
             base_url: String::from("localhost"),
             port: Some(8118),
             version: String::from("v1")
-        };
+        }
+    }
 
+    fn server_token(cfg: &config::Config) -> auth::AuthToken {
+        auth::login(cfg, "admin", "admin123").unwrap()
+    }
+
+    #[test]
+    fn part_api() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
         let mock_part = parts::mock_part();
 
         /* Create new part */
-        let dut_new = new(&server_cfg, &mock_part.clone()).unwrap();
+        let dut_new = new(&cfg, &token, &mock_part.clone()).unwrap();
 
         assert_ne!(dut_new.ipn, mock_part.ipn);
         assert_eq!(dut_new.ptype, mock_part.ptype);
@@ -323,24 +333,81 @@ mod tests {
         assert_eq!(dut_new.dist, mock_part.dist);
 
         /* Get part from database */
-        let dut_get = get(&server_cfg, &dut_new.ptype, dut_new.ipn ).unwrap();
-
+        let dut_get = get(&cfg, &token, &dut_new.ptype, dut_new.ipn ).unwrap();
         assert_eq!(dut_get, dut_new);
 
         /* Remove part from database */
-        let rm_retval = rm(&server_cfg, &dut_new.ptype, dut_new.ipn).unwrap();
-
+        let rm_retval = rm(&cfg, &token, &dut_new.ptype, dut_new.ipn).unwrap();
         assert_eq!((), rm_retval);
 
         /* Try to get part, should get 404 */
-        match get(&server_cfg, &dut_new.ptype, dut_new.ipn ) {
-            Ok(_) => {
-                panic!("Part should not exist");
-            },
-            Err(e) => {
-                assert_eq!(e, String::from("Part does not exist"));
-            }
+        match get(&cfg, &token, &dut_new.ptype, dut_new.ipn ) {
+            Ok(_) => panic!("Part should not exist"),
+            Err(e) => assert_eq!(e, String::from("Part does not exist")),
         };
     }
-    
+
+    #[test]
+    fn part_api_get_all() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let p1 = parts::mock_part();
+        let mut p2 = parts::mock_part();
+        p2.mpn = String::from("OP07BRZ-ALT");
+
+        let created1 = new(&cfg, &token, &p1).unwrap();
+        let created2 = new(&cfg, &token, &p2).unwrap();
+
+        let all = get_all(&cfg, &token, &created1.ptype).unwrap();
+        assert!(all.iter().any(|p| p.ipn == created1.ipn));
+        assert!(all.iter().any(|p| p.ipn == created2.ipn));
+
+        /* Clean up */
+        rm(&cfg, &token, &created1.ptype, created1.ipn).unwrap();
+        rm(&cfg, &token, &created2.ptype, created2.ipn).unwrap();
+    }
+
+    #[test]
+    fn part_api_get_all_ptypes() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let p = parts::mock_part();
+        let created = new(&cfg, &token, &p).unwrap();
+
+        let ptypes = get_all_ptypes(&cfg, &token).unwrap();
+        assert!(ptypes.contains(&created.ptype));
+
+        rm(&cfg, &token, &created.ptype, created.ipn).unwrap();
+    }
+
+    #[test]
+    fn part_api_edit() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let p = parts::mock_part();
+        let mut created = new(&cfg, &token, &p).unwrap();
+
+        created.mpn = String::from("OP07BRZ-EDITED");
+        let edit_result = edit(&cfg, &token, &created);
+        assert!(edit_result.is_ok());
+
+        let fetched = get(&cfg, &token, &created.ptype, created.ipn).unwrap();
+        assert_eq!(fetched.mpn, "OP07BRZ-EDITED");
+
+        rm(&cfg, &token, &created.ptype, created.ipn).unwrap();
+    }
+
+    #[test]
+    fn part_api_check_exists() {
+        let cfg = server_cfg();
+        let token = server_token(&cfg);
+        let p = parts::mock_part();
+        let created = new(&cfg, &token, &p).unwrap();
+
+        assert!(check_exists(&cfg, &token, &created.ptype, created.ipn));
+
+        rm(&cfg, &token, &created.ptype, created.ipn).unwrap();
+
+        assert!(!check_exists(&cfg, &token, &created.ptype, created.ipn));
+    }
 }

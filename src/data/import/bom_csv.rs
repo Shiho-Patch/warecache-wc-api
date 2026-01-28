@@ -119,10 +119,14 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
     }
 
     let config = cache.read().unwrap().config.clone();
+    let token = match cache.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return Err("Not logged in".to_string())
+    };
 
     /* Add to cache */
     let mut write_lock = cache.write().unwrap();
-    match write_lock.bom.add_remote(&config, &ipn, &bom) {
+    match write_lock.bom.add_remote(&config, &token, &ipn, &bom) {
         Some(v) => return Ok(v),
         None => return Err("Could not add bom to cache".to_string())
     }
@@ -153,9 +157,13 @@ pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, 
     }
 
     let config = cache.read().unwrap().config.clone();
+    let token = match cache.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return Err("Not logged in".to_string())
+    };
     let mut write_lock = cache.write().unwrap();
     /* Add to cache */
-    if write_lock.bom.add_version_remote(&config, &ipn, &bom_version) {
+    if write_lock.bom.add_version_remote(&config, &token, &ipn, &bom_version) {
         return Ok(())
     }
     else {

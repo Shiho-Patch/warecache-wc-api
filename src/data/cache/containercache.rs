@@ -32,60 +32,60 @@ impl std::ops::DerefMut for ContainerCache {
 }
 
 impl cache::RemoteConnection<u64, containers::Container> for ContainerCache {
-    fn init_remote( self: &mut Self, config: &api::config::Config ) -> bool {
+    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all containers */
-        let container_vec = match api::container::get_all(config) {
+        let container_vec = match api::container::get_all(config, token) {
             Ok(v) => v,
             Err(_) => return false
         };
 
         /* Add to cache */
-        self.add_vec(&container_vec)           
+        self.add_vec(&container_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, key: &u64, value: &containers::Container ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &containers::Container ) -> Option<u64> {
         return None;
     }
 
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, items: &Vec<containers::Container> ) -> bool {
+    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<containers::Container> ) -> bool {
         return false;
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, key: &u64 ) -> bool {
+    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
         return false;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, key: &u64) -> bool {
-        match api::container::get(config, *key) {
+    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64) -> bool {
+        match api::container::get(config, token, *key) {
             Ok(v) => self.add(&v.ipn, &v),
             Err(_) => false
         }
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, key: &u64 ) -> bool {
-        let remote = match api::container::get(config, *key) {
+    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+        let remote = match api::container::get(config, token, *key) {
             Ok(v) => v,
             Err(_) => return false
         };
         self.edit(key, &remote)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, key: &u64 ) -> bool {
+    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
         return false;
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config ) -> &mut Self {
+    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
         /* Check if update is newer */
-        let all_containers = match api::container::get_all(config) {
+        let all_containers = match api::container::get_all(config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore the error  */
                 return self;
             }
         };
-        
+
         /* Only update if last_update is newer, or if local has not been updated */
         for container in all_containers {
             if self.exists(&container.ipn) {

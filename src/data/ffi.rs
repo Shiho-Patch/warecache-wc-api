@@ -46,6 +46,23 @@ pub extern "C" fn init_cache( ptr: *mut *mut data::DataCache ) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn cache_login( ptr: *mut *mut data::DataCache, user: *const c_char, pass: *const c_char ) -> bool {
+    if ptr.is_null() || user.is_null() || pass.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let user_str = ffi_string::const_cchar_to_string(user);
+    let pass_str = ffi_string::const_cchar_to_string(pass);
+
+    return cache_ref.login(&user_str, &pass_str);
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_status( ptr: *mut *mut data::DataCache) -> bool{
     if ptr.is_null(){
         return false;
@@ -427,7 +444,11 @@ pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const 
         part_ref = &mut **part;
     }
     let config = cache_ref.read().unwrap().config.clone();
-    match cache_ref.write().unwrap().part_type.add_remote_inner( &config,  &ptype_str, &part_ref.ipn, &part_ref.clone()) {
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+    match cache_ref.write().unwrap().part_type.add_remote_inner( &config, &token, &ptype_str, &part_ref.ipn, &part_ref.clone()) {
         Some(v) => v,
         None => 0
     }
@@ -446,8 +467,12 @@ pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
-    cache_ref.write().unwrap().part_type.rm_remote_inner( &config, &ptype_str, &ipn);
+    cache_ref.write().unwrap().part_type.rm_remote_inner( &config, &token, &ptype_str, &ipn);
 
 
     return true;
@@ -472,11 +497,15 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
 
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype_str, &ipn) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &ptype_str, &ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype_str, &ipn) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return ptr::null_mut()
         }
@@ -518,13 +547,17 @@ pub extern "C" fn cache_edit_part( ptr: *mut *mut data::DataCache, ptype: *const
         part_ref = &mut **part;
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
 
     let mut write_lock = cache_ref.write().unwrap();
     if !(write_lock.part_type.edit_inner(&ptype_str, &part_ref.ipn, &part_ref.clone()) ){
         return 0;
     }
 
-    if write_lock.part_type.edit_remote_inner( &config,  &ptype_str, &part_ref.ipn) {
+    if write_lock.part_type.edit_remote_inner( &config, &token, &ptype_str, &part_ref.ipn) {
         return part_ref.ipn;
     }
     else {
@@ -578,8 +611,12 @@ pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut 
     }
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
 
-    match cache_ref.write().unwrap().bom.add_remote( &config, &bom_ref.ipn, &bom_ref.clone()){
+    match cache_ref.write().unwrap().bom.add_remote( &config, &token, &bom_ref.ipn, &bom_ref.clone()){
         Some(v) => v,
         None => 0
     }
@@ -597,8 +634,12 @@ pub extern "C" fn cache_rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
         cache_ref = &mut **ptr;
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
-    cache_ref.write().unwrap().bom.rm_remote(&config, &ipn)
+    cache_ref.write().unwrap().bom.rm_remote(&config, &token, &ipn)
 }
 
 #[no_mangle]
@@ -614,11 +655,15 @@ pub extern "C" fn cache_get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     }
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
 
     /* Check if the BOM exists in the local cache; try to get from the remote if not found */
     if !cache_ref.read().unwrap().bom.exists(&ipn) {
         /* Not found locally, get from remote */
-        if !cache_ref.write().unwrap().bom.get_remote(&config, &ipn) {
+        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn) {
             /* Was not found on remote, doesn't exist */
             return ptr::null_mut()
         }
@@ -668,8 +713,12 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
         prj_ref = &mut **prj;
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
-    cache_ref.write().unwrap().prj.add_remote( &config,  &prj_ref.ipn, &prj_ref.clone());
+    cache_ref.write().unwrap().prj.add_remote( &config, &token, &prj_ref.ipn, &prj_ref.clone());
 
     return true;
 }
@@ -695,13 +744,17 @@ pub extern "C" fn cache_edit_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut
     }
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
 
     if !cache_ref.write().unwrap().prj.edit(&prj_ref.ipn, &prj_ref) {
         return false;
     }
 
-    return cache_ref.write().unwrap().prj.edit_remote( &config,  &prj_ref.ipn);
+    return cache_ref.write().unwrap().prj.edit_remote( &config, &token, &prj_ref.ipn);
 
 }
 
@@ -733,9 +786,13 @@ pub extern "C" fn cache_prj_add_version( ptr: *mut *mut data::DataCache, prj: *m
     };
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
 
-    cache_ref.write().unwrap().prj.add_version_remote(&config, &prj_ref.ipn, &prjver)
+    cache_ref.write().unwrap().prj.add_version_remote(&config, &token, &prj_ref.ipn, &prjver)
 }
 
 
@@ -822,8 +879,12 @@ pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
     }
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
-    cache_ref.write().unwrap().prj.rm_remote( &config, &ipn);
+    cache_ref.write().unwrap().prj.rm_remote( &config, &token, &ipn);
 
     return true;
 }
@@ -842,12 +903,16 @@ pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     }
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
 
 
     /* Getting a bit repetitive, just checking to see where the hell the project is and trying
      * to get it from the remote if not found */
     if !cache_ref.read().unwrap().prj.exists(&ipn) {
-        if !cache_ref.write().unwrap().prj.get_remote(&config, &ipn) {
+        if !cache_ref.write().unwrap().prj.get_remote(&config, &token, &ipn) {
             /* Nada; null pointers for you! */
             return ptr::null_mut()
         }
@@ -1436,11 +1501,15 @@ pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCac
 
     let ver_string = ffi_string::const_cchar_to_string(version);
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
 
     /* Check if the BOM exists in the local cache; try to get from the remote if not found */
     if !cache_ref.read().unwrap().bom.exists(&ipn) {
         /* Not found locally, get from remote */
-        if !cache_ref.write().unwrap().bom.get_remote(&config, &ipn) {
+        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn) {
             /* Was not found on remote, doesn't exist */
             return 0;
         }
@@ -1960,8 +2029,12 @@ pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn
     std::mem::forget(sn);
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
-    let retval = cache_ref.write().unwrap().sensor.register(&config, &serial_num_str, &ptype_str, part_ipn, Some(quantity));
+    let retval = cache_ref.write().unwrap().sensor.register(&config, &token, &serial_num_str, &ptype_str, part_ipn, Some(quantity));
     std::mem::forget(serial_num_str);
     std::mem::forget(ptype_str);
 
@@ -1981,9 +2054,13 @@ pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, 
         cache_ref = &mut **ptr;
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
     std::mem::forget(sn);
-    let retval = cache_ref.write().unwrap().sensor.unregister(&config, &serial_num_str);
+    let retval = cache_ref.write().unwrap().sensor.unregister(&config, &token, &serial_num_str);
     std::mem::forget(serial_num_str);
 
     return retval;
@@ -2001,9 +2078,13 @@ pub extern "C" fn cache_sensor_reset( ptr: *mut *mut data::DataCache, sn: *mut c
         cache_ref = &mut **ptr;
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
     std::mem::forget(sn);
-    let retval = cache_ref.write().unwrap().sensor.reset(&config, &serial_num_str);
+    let retval = cache_ref.write().unwrap().sensor.reset(&config, &token, &serial_num_str);
     std::mem::forget(serial_num_str);
 
     return retval;
@@ -2036,11 +2117,15 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
         return ptr::null_mut();
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
 
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &part_ipn) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &ptype, &part_ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &part_ipn) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return ptr::null_mut()
         }
@@ -2069,11 +2154,15 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
     let ptype = ffi_string::cchar_to_string(ptype);
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
 
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &ptype, &ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return 0;
         }
@@ -2105,11 +2194,15 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
     let ptype = ffi_string::cchar_to_string(ptype);
 
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &ptype, &ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return false;
         }
@@ -2147,8 +2240,12 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
         container_ref = &mut **container;
     }
     let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
 
-    let result = match api::container::get_new_cert(&config, &container_ref.sn) {
+    let result = match api::container::get_new_cert(&config, &token, &container_ref.sn) {
         Ok(v) => v,
         Err(_) => return false
     };
@@ -2176,7 +2273,9 @@ mod tests{
         let maxprjs = 10;
         let maxboms = 10;
         let maxptypes = 10;
-        return data::DataCache::new(&mock_config, maxprjs, maxboms, maxptypes);
+        let cache = data::DataCache::new(&mock_config, maxprjs, maxboms, maxptypes);
+        cache.write().unwrap().token = Some(api::auth::AuthToken("dummy-test-token".to_string()));
+        return cache;
     }
 
     fn setup_full_cache() -> data::DataCache {
@@ -2205,43 +2304,24 @@ mod tests{
         assert!( dc.read().unwrap().part_type.exists(&ptype_test_name) );
         assert!( dc.read().unwrap().part_type.is_empty_inner(&ptype_test_name) );
 
-        /* Convert cache into pointer to use for ffi */
-        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
-
-
         let mock = parts::mock_part();
 
-        /* Convert mock part to ptr */
-        let mock_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(mock.clone()))));
-
-        /* Add mock part */
-        //dc.add_part(ptype_test_name, mock.clone());
-        let new_ipn = cache_add_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), mock_ptr);
-
-        /* Update mock part with correct new ipn */
-        let mut new_mock = mock.clone();
-        new_mock.ipn = new_ipn;
+        /* Add mock part locally (no server needed) */
+        dc.write().unwrap().part_type.add_inner(&ptype_test_name, &mock.ipn, &mock);
 
         /* Should now contain the part */
-        unsafe {
-            assert!( !((**dc_ptr).read().unwrap().part_type.get_value(&ptype_test_name).unwrap().is_empty()) );
-            assert!( (**dc_ptr).read().unwrap().part_type.exists_inner(&ptype_test_name, &new_ipn) );
-        }
+        assert!( !(dc.read().unwrap().part_type.get_value(&ptype_test_name).unwrap().is_empty()) );
+        assert!( dc.read().unwrap().part_type.exists_inner(&ptype_test_name, &mock.ipn) );
 
-        /* Get part back from cache */
-        let dut_ptr = cache_get_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), new_ipn);
-        let part_dut = unsafe{ *Box::from_raw(*Box::from_raw(dut_ptr)) };
-        assert_eq!(new_mock, part_dut);
+        /* Get part back from cache and compare */
+        let part_dut = dc.read().unwrap().part_type.get_value_inner(&ptype_test_name, &mock.ipn).unwrap().clone();
+        assert_eq!(mock, part_dut);
 
-        /* Delete part */
-        // dc.rm_part(ptype_test_name, mock_ipn);
-        cache_rm_part(dc_ptr, std::ffi::CString::new(ptype_test_name.clone()).unwrap().into_raw(), new_ipn);
+        /* Delete part locally */
+        dc.write().unwrap().part_type.rm_inner(&ptype_test_name, &mock.ipn);
 
         /* Should no longer have any parts in the cache */
-        unsafe {
-            assert!( (**dc_ptr).read().unwrap().part_type.is_empty_inner(&ptype_test_name) );
-        }
-
+        assert!( dc.read().unwrap().part_type.is_empty_inner(&ptype_test_name) );
     }
 
     // #[test]

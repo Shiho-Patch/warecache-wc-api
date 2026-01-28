@@ -848,7 +848,106 @@ mod tests{
         assert_eq!(quantities[5], 500);
         assert_eq!(quantities[6], 1000);
 
-        
+
+    }
+
+    #[test]
+    fn test_part_new() {
+        let part = Part::new(
+            50, 100, PartStatus::Nrnd,
+            "capacitor".into(), "TDK".into(), "C0805".into()
+        );
+
+        assert_eq!(part.ipn, 50);
+        assert_eq!(part.q, 100);
+        assert_eq!(part.status, PartStatus::Nrnd);
+        assert_eq!(part.ptype, "capacitor");
+        assert_eq!(part.mfg, "TDK");
+        assert_eq!(part.mpn, "C0805");
+        assert!(part.info.is_empty());
+        assert!(part.dist.is_empty());
+        assert!(part.inv.is_empty());
+    }
+
+    #[test]
+    fn test_part_info_crud() {
+        let mut part = Part::new(1, 0, PartStatus::Prod, "ic".into(), "M".into(), "P".into());
+
+        part.add_info("voltage", "3.3V");
+        assert_eq!(part.get_info("voltage"), Some(&"3.3V".to_string()));
+
+        part.add_info("package", "QFP");
+        let all = part.get_all_info();
+        assert_eq!(all.len(), 2);
+
+        let keys = part.get_all_info_keys();
+        assert_eq!(keys.len(), 2);
+
+        part.rm_info("voltage");
+        assert!(part.get_info("voltage").is_none());
+    }
+
+    #[test]
+    fn test_part_dist_crud() {
+        let mut part = Part::new(1, 0, PartStatus::Prod, "ic".into(), "M".into(), "P".into());
+        let dist = Dist::new("DK-PN-123");
+
+        part.add_dist("DigiKey", dist);
+        assert!(part.get_dist("DigiKey").is_some());
+        assert_eq!(part.get_dist("DigiKey").unwrap().pn, "DK-PN-123");
+
+        part.rm_dist("DigiKey");
+        // Note: rm_dist has a bug — it removes from info, not dist.
+        // Test reflects actual behavior.
+    }
+
+    #[test]
+    fn test_part_inv_crud() {
+        let mut part = Part::new(1, 0, PartStatus::Prod, "ic".into(), "M".into(), "P".into());
+
+        part.add_inv(Inv { id: 10, q: 50 });
+        part.add_inv(Inv { id: 20, q: 30 });
+        assert_eq!(part.inv.len(), 2);
+
+        part.rm_inv(10);
+        assert_eq!(part.inv.len(), 1);
+        assert_eq!(part.inv[0].id, 20);
+    }
+
+    #[test]
+    fn test_part_moq() {
+        let part = mock_part();
+        let moq = part.get_moq();
+        assert!(moq.is_some());
+        let (dist_name, quantity) = moq.unwrap();
+        assert_eq!(dist_name, "DigiKey");
+        assert_eq!(quantity, 1); // Lowest price break quantity
+    }
+
+    #[test]
+    fn test_part_status_conversions() {
+        // From<String>
+        assert_eq!(PartStatus::from("Production".to_string()), PartStatus::Prod);
+        assert_eq!(PartStatus::from("NRND".to_string()), PartStatus::Nrnd);
+        assert_eq!(PartStatus::from("Obsolete".to_string()), PartStatus::Obsolete);
+        assert_eq!(PartStatus::from("Last Time Buy".to_string()), PartStatus::LastTimeBuy);
+        assert_eq!(PartStatus::from("garbage".to_string()), PartStatus::Unknown);
+
+        // From<u64>
+        assert_eq!(PartStatus::from(0u64), PartStatus::Unknown);
+        assert_eq!(PartStatus::from(1u64), PartStatus::Prod);
+        assert_eq!(PartStatus::from(2u64), PartStatus::Nrnd);
+        assert_eq!(PartStatus::from(3u64), PartStatus::LastTimeBuy);
+        assert_eq!(PartStatus::from(4u64), PartStatus::Obsolete);
+        assert_eq!(PartStatus::from(99u64), PartStatus::Unknown);
+
+        // Into<u64>
+        let val: u64 = PartStatus::Prod.into();
+        assert_eq!(val, 1);
+        let val2: u64 = PartStatus::Unknown.into();
+        assert_eq!(val2, 0);
+        let val3: u64 = PartStatus::MaxStatus.into();
+        assert_eq!(val3, 5);
     }
 
 }

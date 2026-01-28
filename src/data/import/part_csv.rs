@@ -77,6 +77,10 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
     let lines = super::csv_to_hash(file);
 
     let config = cache.read().unwrap().config.clone();
+    let token = match cache.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return Err("Not logged in".to_string())
+    };
     let mut write_lock = cache.write().unwrap();
     for line in lines.into_iter() {
         let p = parse_fields(ptype, line).unwrap();
@@ -84,7 +88,7 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
         match cache.read().unwrap().part_type.find_ipn_from_mpn(ptype, &p.mpn) {
             Some(_) => {},
             None => {
-                let ipn = match write_lock.part_type.add_remote_inner(&config, &ptype_string, &p.ipn, &p) {
+                let ipn = match write_lock.part_type.add_remote_inner(&config, &token, &ptype_string, &p.ipn, &p) {
                     Some(v) => v,
                     None => {
                         return Err(format!("Could not add part to database: {}:{}", ptype, p.mpn ));
