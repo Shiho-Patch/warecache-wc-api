@@ -60,7 +60,7 @@ pub extern "C" fn cache_prj_get_optimal_cost(ptr: *mut *mut data::DataCache, prj
         None => return 0.0
     };
 
-    match super::get_prj_optimal_cost(&cache_ref, &prj_version, q) {
+    match super::get_prj_optimal_cost(&cache_ref, &prj_version, q as i64) {
         Ok(v) => v,
         Err(_e) => 0.0
     }
@@ -89,7 +89,7 @@ pub extern "C" fn cache_prj_get_optimal_unit_cost(ptr: *mut *mut data::DataCache
         None => return 0.0
     };
 
-    match super::get_prj_optimal_unit_cost(&cache_ref, &prj_version, q) {
+    match super::get_prj_optimal_unit_cost(&cache_ref, &prj_version, q as i64) {
         Ok(v) => v,
         Err(_e) => 0.0
     }
@@ -118,7 +118,7 @@ pub extern "C" fn cache_prj_get_cost(ptr: *mut *mut data::DataCache, prj: *mut *
         None => return 0.0
     };
 
-    match super::get_prj_cost(&cache_ref, &prj_version, q) {
+    match super::get_prj_cost(&cache_ref, &prj_version, q as i64) {
         Ok(v) => v,
         Err(_e) => 0.0
     }
@@ -147,7 +147,7 @@ pub extern "C" fn cache_prj_get_unit_cost(ptr: *mut *mut data::DataCache, prj: *
         None => return 0.0
     };
 
-    match super::get_prj_unit_cost(&cache_ref, &prj_version, q) {
+    match super::get_prj_unit_cost(&cache_ref, &prj_version, q as i64) {
         Ok(v) => v,
         Err(_e) => 0.0
     }
@@ -176,9 +176,9 @@ impl Ord for PartQuantity {
     }
 }
 
-impl From<&(parts::Part, u64)> for PartQuantity {
-    fn from(value: &(parts::Part, u64)) -> Self {
-        Self { part: Box::into_raw(Box::new(Box::into_raw(Box::new(value.0.clone())))), quantity: value.1 }
+impl From<&(parts::Part, i64)> for PartQuantity {
+    fn from(value: &(parts::Part, i64)) -> Self {
+        Self { part: Box::into_raw(Box::new(Box::into_raw(Box::new(value.0.clone())))), quantity: value.1 as u64 }
     }
 }
 
@@ -241,7 +241,7 @@ pub extern "C" fn get_prj_insufficient_stock( ptr: *mut *mut data::DataCache, pr
     };
 
 
-    let item_vec = match super::get_prj_insufficient_stock(cache_ref, &prj_version, q) {
+    let item_vec = match super::get_prj_insufficient_stock(cache_ref, &prj_version, q as i64) {
         Ok(v) => v,
         Err(_e) => return -3
     };
@@ -261,7 +261,7 @@ pub extern "C" fn get_prj_insufficient_stock( ptr: *mut *mut data::DataCache, pr
 }
 
 #[no_mangle]
-pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, ptype: *const c_char, parts: *mut *mut *mut parts::Part, status: parts::PartStatus ) -> usize {
+pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, ptype: *const c_char, parts: *mut *mut *mut parts::Part, status: crate::lifecycle::Lifecycle ) -> usize {
     if ptr.is_null() || ptype.is_null() {
         return 0;
     }
@@ -289,7 +289,7 @@ pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, pty
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, parts: *mut *mut *mut parts::Part, status: parts::PartStatus ) -> i64 {
+pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, parts: *mut *mut *mut parts::Part, status: crate::lifecycle::Lifecycle ) -> i64 {
     if ptr.is_null() || prj.is_null() || version.is_null() {
         return -1;
     }

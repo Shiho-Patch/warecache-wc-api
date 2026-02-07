@@ -13,7 +13,7 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
     let mut mfg: String = "".into();
     let mut mpn: String = "".into();
     let mut ptype: String = "".into();
-    let mut quantity: u64 = 0;
+    let mut quantity: i64 = 0;
     let mut line = line_src.clone();
 
 
@@ -76,7 +76,8 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
         boms::Item {
             type_field: ptype,
             ipn: ipn,
-            q: quantity
+            q: quantity,
+            line_number: 0,
         }
     )
     
@@ -85,7 +86,7 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
 
 /// Create new bom from CSV import
 /// Rquires name and version to be specified
-pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &str) -> Result<u64, String> {
+pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &str) -> Result<i64, String> {
 
     let lines = super::csv_to_hash(file);
     let mut bom_version = boms::BomVersion::new(version);
@@ -110,7 +111,7 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
     }
     else if bom_search.len() == 0 {
         /* BOM wasn't found, can create new one */
-        bom = boms::Bom::new(0, name, Some(vec![bom_version]));
+        bom = boms::Bom::new(name, Some(vec![bom_version]));
         ipn = 0;
     }
     else {

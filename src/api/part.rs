@@ -1,4 +1,6 @@
 use crate::parts;
+use crate::parts::history;
+use crate::api::distributor;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
@@ -22,7 +24,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
             match response.status() {
                 reqwest::StatusCode::CREATED => {
                     /* Able to get the new IPN; add to part and return */
-                    match response.json::<u64>() {
+                    match response.json::<i64>() {
                         Ok(v) => {
                             let mut tmp = part.clone();
                             tmp.ipn = v;
@@ -56,7 +58,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> Result<parts::Part, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<parts::Part, String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
@@ -242,7 +244,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
     };
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> Result<(), String> {
+pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<(), String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
@@ -255,7 +257,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
             match response.status() {
                 reqwest::StatusCode::OK => {
                     /* Able to get the new IPN; add to part and return */
-                    match response.json::<u64>() {
+                    match response.json::<i64>() {
                         Ok(v) => {
                             if v != ipn {
                                 return Err(format!("Incorrect part was deleted! Received ipn: {}, expected: {}", v, ipn));
@@ -286,7 +288,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
     };
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> bool {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> bool {
     match get(config, token, ptype, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
@@ -294,6 +296,54 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &s
         }
         /* Still didn't get the part */
         Err(_) => return false
+    }
+}
+
+pub fn get_distributors( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<Vec<distributor::DistPart>, String> {
+    let api_call = format!("parts/{}/{}/distributors", ptype, ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<distributor::DistPart>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access part distributors")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Part does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+    }
+}
+
+pub fn get_stock_history( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<history::PartStockHistory, String> {
+    let api_call = format!("parts/{}/{}/history", ptype, ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<history::PartStockHistory>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access stock history")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Part does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
     }
 }
 
@@ -327,9 +377,8 @@ mod integration_tests {
         assert_eq!(dut_new.ptype, mock_part.ptype);
         assert_eq!(dut_new.mfg, mock_part.mfg);
         assert_eq!(dut_new.mpn, mock_part.mpn);
-        assert_eq!(dut_new.status, mock_part.status);
+        assert_eq!(dut_new.lifecycle, mock_part.lifecycle);
         assert_eq!(dut_new.info, mock_part.info);
-        assert_eq!(dut_new.inv, mock_part.inv);
         assert_eq!(dut_new.dist, mock_part.dist);
 
         /* Get part from database */

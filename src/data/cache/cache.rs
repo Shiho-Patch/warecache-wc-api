@@ -241,7 +241,7 @@ pub trait RemoteConnection<K, V> {
     fn init_remote( self: &mut Self, config: &config::Config, token: &auth::AuthToken ) -> bool;
 
     // Add key value pair with write through
-    fn add_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K, value: &V ) -> Option<u64>;
+    fn add_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K, value: &V ) -> Option<i64>;
 
     // Add vector of items to cache with write through
     fn add_vec_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, items: &Vec<V> ) -> bool;
@@ -347,7 +347,7 @@ pub trait RemoteInner<UK, K, V> {
     fn init_remote_inner( self: &mut Self, upper: &UK, config: &config::Config, token: &auth::AuthToken ) -> bool;
 
     // Add key value pair with write through for inner cache
-    fn add_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K, value: &V ) -> Option<u64>;
+    fn add_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K, value: &V ) -> Option<i64>;
 
     // Add vector of items to cache with write through for inner cache
     fn add_vec_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, items: &Vec<V> ) -> bool;

@@ -5,8 +5,8 @@ use crate::api;
 use serde::{Serialize, Deserialize};
 
 
-impl cache::IntoItem<u64> for prjs::Prj {
-    fn into_item(&self) -> cache::Item<u64, Self> {
+impl cache::IntoItem<i64> for prjs::Prj {
+    fn into_item(&self) -> cache::Item<i64, Self> {
         cache::Item{
             key: self.ipn,
             value: self.clone()
@@ -15,7 +15,7 @@ impl cache::IntoItem<u64> for prjs::Prj {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PrjCache(cache::Cache<u64, prjs::Prj>);
+pub struct PrjCache(cache::Cache<i64, prjs::Prj>);
 
 impl PrjCache {
     pub fn new(init_size: Option<usize>) -> Self {
@@ -26,7 +26,7 @@ impl PrjCache {
 }
 
 impl std::ops::Deref for PrjCache {
-    type Target = cache::Cache<u64, prjs::Prj>;
+    type Target = cache::Cache<i64, prjs::Prj>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -39,7 +39,7 @@ impl std::ops::DerefMut for PrjCache {
     }
 }
 
-impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
+impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
     fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
@@ -53,7 +53,7 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         self.add_vec(&prj_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &prjs::Prj ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &prjs::Prj ) -> Option<i64> {
         /* Check if project exists in server first */
         if *key != 0 && api::prj::check_exists(config, token, *key) {
             /* Part already exists, don't make a new one */
@@ -90,7 +90,7 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         return true;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64) -> bool {
+    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
         match api::prj::get(config, token, *key) {
             Ok(v) => {
                 return self.add(&v.ipn, &v)
@@ -99,7 +99,7 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         }
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get local copy to send to remote */
         let local_prj = match self.get_value(key) {
             Some(v) => v.clone(),
@@ -112,7 +112,7 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         }
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get remote project */
         let remote_prj = match api::prj::get(config, token, *key) {
             Ok(v) => v,
@@ -123,7 +123,7 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
         self.edit(key, &remote_prj)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* First try removing from remote */
         match api::prj::rm(config, token, *key) {
             Ok(_) => {
@@ -163,10 +163,10 @@ impl cache::RemoteConnection<u64, prjs::Prj> for PrjCache {
 
 impl PrjCache {
 
-    pub fn get_toplevel_ipns( self: &Self ) -> Vec<u64> {
+    pub fn get_toplevel_ipns( self: &Self ) -> Vec<i64> {
         use std::{collections::BTreeSet, iter::FromIterator};
-        let mut ipns: Vec<u64> = self.keys().clone();
-        let mut subprj_ipns: Vec<u64> = vec![];
+        let mut ipns: Vec<i64> = self.keys().clone();
+        let mut subprj_ipns: Vec<i64> = vec![];
         for prj in self.values() {
             if let Some(ver) = prj.get_latest_ver() {
                 for subprj in ver.subprjs {
@@ -180,7 +180,7 @@ impl PrjCache {
         return ipns;
     }
 
-    pub fn get_non_toplevel_ipns( self: &Self ) -> Vec<u64> {
+    pub fn get_non_toplevel_ipns( self: &Self ) -> Vec<i64> {
         use std::{collections::BTreeSet, iter::FromIterator};
         let top_ipns = BTreeSet::from_iter(self.get_toplevel_ipns());
         let mut ipns = self.keys();
@@ -210,7 +210,7 @@ impl PrjCache {
         return all;
     }
 
-    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &prjs::PrjVersion) -> bool {
+    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &prjs::PrjVersion) -> bool {
         /* Check if project exists in server first */
         if *key != 0 && !api::prj::check_exists(config, token, *key) {
             /* Project doesn't exist on the remote; need to create entire new project */
@@ -237,7 +237,7 @@ impl PrjCache {
 
     }
 
-    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &str) -> bool {
+    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &str) -> bool {
         /* Check if project exists in server first */
         if *key != 0 && !api::prj::check_exists(config, token, *key) {
             /* Project doesn't exist on the remote; need to create entire new project */

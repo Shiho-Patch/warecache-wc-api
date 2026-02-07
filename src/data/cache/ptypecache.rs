@@ -55,7 +55,7 @@ impl PartTypes {
         }
     }
 
-    pub fn find_ipn_from_mpn( self: &Self, name: &str, mpn: &str ) -> Option<u64> {
+    pub fn find_ipn_from_mpn( self: &Self, name: &str, mpn: &str ) -> Option<i64> {
         match self.search_inner(&(name.to_string()), mpn) {
             Some(parts) => {
                 let mut ipn = None;
@@ -111,7 +111,7 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
         self.add_vec(&ptype_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &partcache::PartCache ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &partcache::PartCache ) -> Option<i64> {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
@@ -160,7 +160,7 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
     }
 }
 
-impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
+impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
 
     fn init_remote_inner( self: &mut Self, upper: &String, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         let mut new_cache = partcache::PartCache::new(upper, Some(1));
@@ -168,7 +168,7 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         self.add(upper, &new_cache)
     }
 
-    fn add_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &u64, value: &parts::Part ) -> Option<u64> {
+    fn add_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64, value: &parts::Part ) -> Option<i64> {
 
         // let new_part = match api::part::new(config, value) {
         //     Ok(v) => v,
@@ -210,7 +210,7 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         return true;
     }
 
-    fn get_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &u64) -> bool {
+    fn get_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
                 v.get_remote(config, token, key)
@@ -226,7 +226,7 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn edit_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &u64 ) -> bool {
+    fn edit_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
                 v.edit_remote(config, token, key)
@@ -238,7 +238,7 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn update_local_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &u64 ) -> bool {
+    fn update_local_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
                 v.update_local(config, token, key)
@@ -254,7 +254,7 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn rm_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &u64 ) -> bool {
+    fn rm_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
                 v.rm_remote(config, token, key)
@@ -280,8 +280,8 @@ impl cache::RemoteInner<String, u64, parts::Part> for PartTypes {
     }
 }
 
-impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
-    fn add_inner(self: &mut Self, upper: &String, key: &u64, value: &parts::Part) -> bool {
+impl cache::NestedCache<String, i64, parts::Part> for PartTypes {
+    fn add_inner(self: &mut Self, upper: &String, key: &i64, value: &parts::Part) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
                 v.add(key, value)
@@ -297,7 +297,7 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn add_item_inner(self: &mut Self, upper: &String, item: cache::Item<u64, parts::Part>) -> bool {
+    fn add_item_inner(self: &mut Self, upper: &String, item: cache::Item<i64, parts::Part>) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
                 v.add_item(item)
@@ -323,7 +323,7 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
         return true;
     }
 
-    fn add_vec_item_inner( self: &mut Self, upper: &String, items: &Vec<cache::Item<u64, parts::Part>>) -> bool {
+    fn add_vec_item_inner( self: &mut Self, upper: &String, items: &Vec<cache::Item<i64, parts::Part>>) -> bool {
         let mut any_added = false;
 
         let ptype = match self.get_mut_value(upper){
@@ -353,42 +353,42 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn edit_inner(self: &mut Self, upper: &String, key: &u64, value: &parts::Part) -> bool {
+    fn edit_inner(self: &mut Self, upper: &String, key: &i64, value: &parts::Part) -> bool {
         match self.get_mut_value(upper){
             Some(v) => v.edit(key, value),
             None => false
         }
     }
 
-    fn exists_inner( self: &Self, upper: &String, key: &u64 ) -> bool {
+    fn exists_inner( self: &Self, upper: &String, key: &i64 ) -> bool {
         match self.get_value(upper){
             Some(v) => v.exists(key),
             None => false
         }
     }
 
-    fn get_inner( self: &Self, upper: &String, key: &u64 ) -> Option<&cache::Item<u64, parts::Part>> {
+    fn get_inner( self: &Self, upper: &String, key: &i64 ) -> Option<&cache::Item<i64, parts::Part>> {
         match self.get_value(upper){
             Some(v) => v.get(key),
             None => None
         }
     }
 
-    fn get_mut_inner( self: &mut Self, upper: &String, key: &u64 ) -> Option<&mut cache::Item<u64, parts::Part>> {
+    fn get_mut_inner( self: &mut Self, upper: &String, key: &i64 ) -> Option<&mut cache::Item<i64, parts::Part>> {
         match self.get_mut_value(upper){
             Some(v) => v.get_mut(key),
             None => None
         }
     }
 
-    fn get_value_inner( self: &Self, upper: &String, key: &u64 ) -> Option<&parts::Part> {
+    fn get_value_inner( self: &Self, upper: &String, key: &i64 ) -> Option<&parts::Part> {
         match self.get_value(upper){
             Some(v) => v.get_value(key),
             None => None
         }
     }
 
-    fn get_value_mut_inner( self: &mut Self, upper: &String, key: &u64 ) -> Option<&mut parts::Part> {
+    fn get_value_mut_inner( self: &mut Self, upper: &String, key: &i64 ) -> Option<&mut parts::Part> {
         match self.get_mut_value(upper){
             Some(v) => v.get_mut_value(key),
             None => None
@@ -402,28 +402,28 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn is_selected_inner( self: &Self, upper: &String, key: &u64) -> bool {
+    fn is_selected_inner( self: &Self, upper: &String, key: &i64) -> bool {
         match self.get_value(upper){
             Some(v) => v.is_selected(key),
             None => false
         }
     }
 
-    fn iter_inner( self: &Self, upper: &String) -> Option<std::slice::Iter<'_, cache::Item<u64, parts::Part>>> {
+    fn iter_inner( self: &Self, upper: &String) -> Option<std::slice::Iter<'_, cache::Item<i64, parts::Part>>> {
         match self.get_value(upper){
             Some(v) => Some( v.iter() ),
             None => None
         }
     }
 
-    fn iter_mut_inner( self: &mut Self, upper: &String) -> Option<std::slice::IterMut<'_, cache::Item<u64, parts::Part>>> {
+    fn iter_mut_inner( self: &mut Self, upper: &String) -> Option<std::slice::IterMut<'_, cache::Item<i64, parts::Part>>> {
         match self.get_mut_value(upper){
             Some(v) => Some( v.iter_mut() ),
             None => None
         }
     }
 
-    fn keys_inner( self: &Self, upper: &String) -> Vec<u64> {
+    fn keys_inner( self: &Self, upper: &String) -> Vec<i64> {
         match self.get_value(upper){
             Some(v) => v.keys(),
             None => Vec::new()
@@ -437,14 +437,14 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn rm_inner( self: &mut Self, upper: &String, key: &u64) {
+    fn rm_inner( self: &mut Self, upper: &String, key: &i64) {
         match self.get_mut_value(upper){
             Some(v) => v.rm(key),
             None => ()
         }
     }
 
-    fn select_inner( self: &mut Self, upper: &String, key: &u64) -> bool {
+    fn select_inner( self: &mut Self, upper: &String, key: &i64) -> bool {
         self.select(upper);
         match self.get_mut_value(upper){
             Some(v) => {
@@ -462,7 +462,7 @@ impl cache::NestedCache<String, u64, parts::Part> for PartTypes {
         }
     }
 
-    fn get_selected_inner( self: &Self, upper: &String) -> Option<u64> {
+    fn get_selected_inner( self: &Self, upper: &String) -> Option<i64> {
         match self.get_value(upper){
             Some(v) => v.get_selected(),
             None => None

@@ -100,7 +100,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &st
     };
 }
 
-pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> Result<sensors::Sensor, String> {
+pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptype: &str, part_ipn: i64, quantity: Option<i64>) -> Result<sensors::Sensor, String> {
     let part = sensors::SensorPartRegister {
         ptype: ptype.to_string(),
         ipn: part_ipn,
@@ -283,7 +283,6 @@ mod integration_tests {
 
         let fetched = get(&cfg, &token, &first.serial).unwrap();
         assert_eq!(fetched.serial, first.serial);
-        assert_eq!(fetched.ipn, first.ipn);
     }
 
     #[test]
@@ -296,8 +295,8 @@ mod integration_tests {
         /* Register sensor with a part */
         let registered = register(&cfg, &token, &sensor.serial, "resistor", 1, Some(100)).unwrap();
         assert_eq!(registered.serial, sensor.serial);
-        assert_eq!(registered.part_type, "resistor");
-        assert_eq!(registered.part_ipn, 1);
+        assert_eq!(registered.part_type, Some("resistor".to_string()));
+        assert_eq!(registered.part_ipn, Some(1));
 
         /* Unregister the sensor */
         let unregistered = unregister(&cfg, &token, &sensor.serial).unwrap();

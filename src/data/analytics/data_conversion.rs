@@ -39,7 +39,8 @@ impl From<parts::Part> for boms::Item {
         Self {
             type_field: value.ptype,
             ipn: value.ipn,
-            q: 0
+            q: 0,
+            line_number: 0,
         }
     }
 }

@@ -67,9 +67,9 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
 }
 
 /// Returns a vector of parts that have insufficient quantities, with the difference in amount that is required to fulfil the amount to make
-pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<Vec<(parts::Part, u64)>, String> {
+pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: i64) -> Result<Vec<(parts::Part, i64)>, String> {
     let items = get_all_parts_for_prjver(cache, prj);
-    let mut insufficient_parts: Vec<(parts::Part, u64)> = vec![];
+    let mut insufficient_parts: Vec<(parts::Part, i64)> = vec![];
     for item in items.iter() {
         let part = match parts::Part::from_cache(&item, cache) {
             Some(p) => p,
@@ -126,7 +126,7 @@ pub fn get_prj_insufficient_stock(cache: &DataCache, prj: &prjs::PrjVersion, q: 
 /// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
 /// of projects to order
 /// TODO: Need to determine optimal BOM to order from, as not clear how to provide information at the moment
-pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: i64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
     for item in items.iter() {
@@ -160,7 +160,7 @@ pub fn get_prj_optimal_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -
 /// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
 /// of projects to order
 /// TODO: Need to determine optimal BOM to order from, as not clear how to provide information at the moment
-pub fn get_prj_optimal_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+pub fn get_prj_optimal_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: i64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
     for item in items.iter() {
@@ -183,7 +183,7 @@ pub fn get_prj_optimal_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u
         total_cost += cost;
     }
 
-    let q_dec = match Decimal::from_u64(q) {
+    let q_dec = match Decimal::from_i64(q) {
         Some(v) => v,
         None => return Err(format!("Could not convert quantity {} to decimal type", q))
     };
@@ -200,7 +200,7 @@ pub fn get_prj_optimal_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u
 
 /// Determine the total cost of a project, with optimal values from distributors. Quantity is multiple
 /// of projects to order
-pub fn get_prj_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+pub fn get_prj_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: i64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
     for item in items.iter() {
@@ -233,7 +233,7 @@ pub fn get_prj_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result
 
 /// Determine the unit cost of a project, with optimal values from distributors. Quantity is multiple
 /// of projects to order
-pub fn get_prj_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> Result<f64, String> {
+pub fn get_prj_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: i64) -> Result<f64, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     let mut total_cost = Decimal::from(0);
     for item in items.iter() {
@@ -257,7 +257,7 @@ pub fn get_prj_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> R
 
     std::mem::drop(items);
 
-    let q_dec = match Decimal::from_u64(q) {
+    let q_dec = match Decimal::from_i64(q) {
         Some(v) => v,
         None => return Err(format!("Could not convert quantity {} to decimal type", q))
     };
@@ -274,7 +274,7 @@ pub fn get_prj_unit_cost(cache: &DataCache, prj: &prjs::PrjVersion, q: u64) -> R
 }
 
 /// Get all parts of a specific part type with a certain lifecycle status
-pub fn get_ptype_parts_lifecycle(cache: &DataCache, ptype: &str, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
+pub fn get_ptype_parts_lifecycle(cache: &DataCache, ptype: &str, status: crate::lifecycle::Lifecycle ) -> Result<Vec<parts::Part>, String> {
     let read_lock = cache.read().unwrap();
     let part_type = match read_lock.part_type.get_value(&ptype.to_string()) {
         Some(v) => v,
@@ -282,7 +282,7 @@ pub fn get_ptype_parts_lifecycle(cache: &DataCache, ptype: &str, status: parts::
     };
 
     let parts = part_type.values().iter()
-        .filter(|x| x.status == status )
+        .filter(|x| x.lifecycle == status )
         .map(|x| x.clone())
         .collect::<Vec<parts::Part>>();
 
@@ -290,7 +290,7 @@ pub fn get_ptype_parts_lifecycle(cache: &DataCache, ptype: &str, status: parts::
 }
 
 /// Get number of parts that are in a specific lifecycle
-pub fn get_ptype_parts_lifecycle_len(cache: &DataCache, ptype: &str, status: parts::PartStatus ) -> Result<usize, String> {
+pub fn get_ptype_parts_lifecycle_len(cache: &DataCache, ptype: &str, status: crate::lifecycle::Lifecycle ) -> Result<usize, String> {
     let parts = get_ptype_parts_lifecycle(cache, ptype, status)?;
     return Ok(parts.len());
 }
@@ -332,7 +332,7 @@ pub fn get_related_part( cache: &DataCache, ptype: &str, key: &str, val: &str ) 
 }
 
 /// Returns a vector of parts that have a specific lifecycle
-pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, status: parts::PartStatus ) -> Result<Vec<parts::Part>, String> {
+pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, status: crate::lifecycle::Lifecycle ) -> Result<Vec<parts::Part>, String> {
     let items = get_all_parts_for_prjver(cache, prj);
     // let len = items.len();
     let mut parts: Vec<parts::Part> = vec![];
@@ -344,7 +344,7 @@ pub fn get_prj_part_for_lifecycle(cache: &DataCache, prj: &prjs::PrjVersion, sta
                 return Err(format!("Missing part: {}:{}", item.type_field, item.ipn))
             }
         };
-        if part.status == status {
+        if part.lifecycle == status {
             parts.push(part);
         }
     }

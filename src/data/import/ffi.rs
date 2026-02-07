@@ -46,7 +46,7 @@ pub extern "C" fn import_bom_csv(ptr: *mut *mut data::DataCache, name: *mut c_ch
 
 
     match super::bom_csv::import_csv_bom(cache_ref, &name_str, &version_str, &file_str) {
-        Ok(v) => return v,
+        Ok(v) => return v as u64,
         Err(_) => return 0
     }
 

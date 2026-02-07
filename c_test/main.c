@@ -80,10 +80,6 @@ Part** mock_part( void ){
         return NULL;
     }
 
-    if( !part_add_inv(part, 1, q)){
-        printf("Failed to add inventory location\n");
-        return NULL;
-    }
     return part;
 }
 
@@ -139,10 +135,10 @@ bool test_part_getters(void) {
     /* IPN — mock starts at 0 (no server assignment) */
     uint64_t ipn = part_get_ipn(part);
 
-    /* Status — should be Prod (1) */
-    PartStatus st = part_get_status(part);
-    if (st != Prod) {
-        printf("Expected Prod status, got %lu\n", (unsigned long)st);
+    /* Status — should be Production (1) */
+    enum Lifecycle st = part_get_status(part);
+    if (st != Production) {
+        printf("Expected Production status, got %d\n", (int)st);
         free_part(part);
         return false;
     }
@@ -323,34 +319,7 @@ bool test_part_dist_operations(void) {
     return true;
 }
 
-bool test_part_inv_operations(void) {
-    Part **part = new_part(0, 0, "mpn", "mfg", "ptype");
-    if (part == NULL) return false;
-
-    /* Add inventory */
-    if (!part_add_inv(part, 10, 50)) {
-        free_part(part);
-        return false;
-    }
-
-    /* Get inventory quantity */
-    uint64_t inv_q = part_get_inv_q(part, 10);
-    if (inv_q != 50) {
-        printf("Expected inv q 50, got %lu\n", (unsigned long)inv_q);
-        free_part(part);
-        return false;
-    }
-
-    /* Remove inventory */
-    if (!part_rm_inv(part, 10)) {
-        printf("part_rm_inv failed\n");
-        free_part(part);
-        return false;
-    }
-
-    free_part(part);
-    return true;
-}
+/* test_part_inv_operations removed — inventory was removed from Part type */
 
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -1436,6 +1405,552 @@ bool test_cache_search_ptype(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  New Part field getters (Phase 6 — type sync)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_part_new_getters(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* time_created — should be nonzero (set by Rust constructor) */
+    uint64_t tc = part_get_time_created(part);
+    if (tc == 0) {
+        printf("part_get_time_created returned 0\n");
+        free_part(part);
+        return false;
+    }
+
+    /* time_modified — should be nonzero */
+    uint64_t tm = part_get_time_modified(part);
+    if (tm == 0) {
+        printf("part_get_time_modified returned 0\n");
+        free_part(part);
+        return false;
+    }
+
+    /* prj_version — mock part has no project link, should be NULL */
+    char **pv = part_get_prj_version(part);
+    if (pv != NULL) {
+        printf("Expected prj_version NULL for unlinked part\n");
+        free_string(pv);
+        free_part(part);
+        return false;
+    }
+
+    /* prj_ipn — should be -1 for unlinked part */
+    int64_t pi = part_get_prj_ipn(part);
+    if (pi != -1) {
+        printf("Expected prj_ipn -1, got %ld\n", (long)pi);
+        free_part(part);
+        return false;
+    }
+
+    /* lifecycle — mock uses status=1 (Production) */
+    int64_t lc = part_get_lifecycle(part);
+    if (lc < 0) {
+        printf("part_get_lifecycle returned negative: %ld\n", (long)lc);
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+bool test_part_new_getters_null_safety(void) {
+    /* All getters should handle NULL gracefully */
+    if (part_get_time_created(NULL) != 0) return false;
+    if (part_get_time_modified(NULL) != 0) return false;
+    if (part_get_prj_version(NULL) != NULL) return false;
+    if (part_get_prj_ipn(NULL) != -1) return false;
+    if (part_get_lifecycle(NULL) != -1) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  New Sensor field getters (Phase 6 — type sync)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_sensor_new_getters(void) {
+    Sensor **sensor = new_sensor("SN-NEW-GETTER", 10);
+    if (sensor == NULL) return false;
+
+    /* sensor_type — default is empty string */
+    char **st = sensor_get_sensor_type(sensor);
+    if (st == NULL) {
+        printf("sensor_get_sensor_type returned NULL\n");
+        free_sensor(sensor);
+        return false;
+    }
+    free_string(st);
+
+    /* part_type — should be NULL (not registered) */
+    char **pt = sensor_get_part_type(sensor);
+    if (pt != NULL) {
+        printf("Expected part_type NULL for unregistered sensor\n");
+        free_string(pt);
+        free_sensor(sensor);
+        return false;
+    }
+
+    /* part_ipn — should be -1 (not registered) */
+    int64_t pi = sensor_get_part_ipn(sensor);
+    if (pi != -1) {
+        printf("Expected part_ipn -1, got %ld\n", (long)pi);
+        free_sensor(sensor);
+        return false;
+    }
+
+    free_sensor(sensor);
+    return true;
+}
+
+bool test_sensor_new_getters_null_safety(void) {
+    if (sensor_get_sensor_type(NULL) != NULL) return false;
+    if (sensor_get_part_type(NULL) != NULL) return false;
+    if (sensor_get_part_ipn(NULL) != -1) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  New Container field getters (Phase 6 — type sync)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_container_new_getters(void) {
+    Container **c = new_container("CTR-NEW-GETTER", 3, 3);
+    if (c == NULL) return false;
+
+    /* location — default is empty string */
+    char **loc = container_get_location(c);
+    if (loc == NULL) {
+        printf("container_get_location returned NULL\n");
+        free_container(c);
+        return false;
+    }
+    free_string(loc);
+
+    /* container_type — default is empty string */
+    char **ct = container_get_container_type(c);
+    if (ct == NULL) {
+        printf("container_get_container_type returned NULL\n");
+        free_container(c);
+        return false;
+    }
+    free_string(ct);
+
+    free_container(c);
+    return true;
+}
+
+bool test_container_new_getters_null_safety(void) {
+    if (container_get_location(NULL) != NULL) return false;
+    if (container_get_container_type(NULL) != NULL) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Production type tests (Phase 6 — type sync)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_order_source(void) {
+    OrderSource **src = new_order_source("TestSource");
+    if (src == NULL) {
+        printf("new_order_source returned NULL\n");
+        return false;
+    }
+
+    char **name = order_source_get_name(src);
+    if (name == NULL || strcmp(*name, "TestSource") != 0) {
+        printf("order_source_get_name mismatch\n");
+        if (name) free_string(name);
+        free_order_source(src);
+        return false;
+    }
+    free_string(name);
+
+    if (!free_order_source(src)) {
+        printf("free_order_source failed\n");
+        return false;
+    }
+    return true;
+}
+
+bool test_order_source_null_safety(void) {
+    if (new_order_source(NULL) != NULL) return false;
+    if (free_order_source(NULL)) return false;
+    if (order_source_get_name(NULL) != NULL) return false;
+    return true;
+}
+
+bool test_status_update(void) {
+    /* Valid status values 0-5 */
+    for (int32_t i = 0; i <= 5; i++) {
+        StatusUpdate **su = new_status_update(i);
+        if (su == NULL) {
+            printf("new_status_update(%d) returned NULL\n", i);
+            return false;
+        }
+        if (!free_status_update(su)) {
+            printf("free_status_update failed for status %d\n", i);
+            return false;
+        }
+    }
+
+    /* Invalid status should return NULL */
+    if (new_status_update(-1) != NULL) {
+        printf("new_status_update(-1) should return NULL\n");
+        return false;
+    }
+    if (new_status_update(6) != NULL) {
+        printf("new_status_update(6) should return NULL\n");
+        return false;
+    }
+
+    return true;
+}
+
+bool test_production_order_null_safety(void) {
+    if (free_production_order(NULL)) return false;
+    if (production_order_get_id(NULL) != -1) return false;
+    if (production_order_get_requestor(NULL) != NULL) return false;
+    if (production_order_get_status(NULL) != -1) return false;
+    if (production_order_get_time_created(NULL) != 0) return false;
+    if (production_order_get_time_completed(NULL) != 0) return false;
+    if (production_order_get_line_count(NULL) != 0) return false;
+    if (production_order_get_line_project_mpn(NULL, 0) != NULL) return false;
+    if (production_order_get_line_q_ordered(NULL, 0) != 0) return false;
+    if (production_order_get_line_q_completed(NULL, 0) != 0) return false;
+    return true;
+}
+
+bool test_produced_project_null_safety(void) {
+    if (free_produced_project(NULL)) return false;
+    if (produced_project_get_id(NULL) != -1) return false;
+    if (produced_project_get_serial_number(NULL) != -1) return false;
+    if (produced_project_get_project_mpn(NULL) != NULL) return false;
+    if (produced_project_get_project_version(NULL) != NULL) return false;
+    if (produced_project_get_prj_ipn(NULL) != -1) return false;
+    if (produced_project_get_order_id(NULL) != -1) return false;
+    if (produced_project_get_time_completed(NULL) != 0) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Changelog type null-safety tests (Phase 6 — type sync)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_changelog_null_safety(void) {
+    if (free_changelog_entry(NULL)) return false;
+    if (changelog_entry_get_entity_type(NULL) != -1) return false;
+    if (changelog_entry_get_change_type(NULL) != -1) return false;
+    if (changelog_entry_get_changed_at(NULL) != 0) return false;
+    if (changelog_entry_get_entity_data(NULL) != NULL) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Sync hook tests (Phase 6 — type sync)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_sync_hooks_null_safety(void) {
+    /* NULL cache pointer should not crash */
+    if (cache_check_sync_needed(NULL)) return false;
+    if (cache_sync_incremental(NULL)) return false;
+    if (cache_get_last_sync_time(NULL) != 0) return false;
+    return true;
+}
+
+bool test_sync_hooks_local_cache(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* No server, so sync_needed should return false */
+    bool needed = cache_check_sync_needed(cache);
+    (void)needed; /* May fail due to no server — that's OK */
+
+    /* Last sync time should be 0 (never synced) */
+    uint64_t last = cache_get_last_sync_time(cache);
+    if (last != 0) {
+        printf("Expected last_sync_time 0, got %lu\n", (unsigned long)last);
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  BOM null safety & extended tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_bom_null_safety(void) {
+    /* free_bom with NULL */
+    if (free_bom(NULL)) return false;
+
+    /* free_item with NULL */
+    if (free_item(NULL)) return false;
+
+    /* bom_to_json with NULL */
+    char **json = malloc(sizeof(char*));
+    if (bom_to_json(NULL, json) != 0) { free(json); return false; }
+    if (bom_to_json(NULL, NULL) != 0) { free(json); return false; }
+    free(json);
+
+    /* bom_from_json with NULL — should return ptr to null inner */
+    /* Note: bom_from_json dereferences, so can't pass NULL safely */
+
+    /* bom_get_name with NULL */
+    char *name = NULL;
+    if (bom_get_name(NULL, &name) != 0) return false;
+
+    /* bom_get_ipn with NULL */
+    if (bom_get_ipn(NULL) != 0) return false;
+
+    /* bom_new_version with NULL */
+    if (bom_new_version(NULL, "v1")) return false;
+
+    /* bom_rm_version with NULL */
+    if (bom_rm_version(NULL, "v1")) return false;
+
+    /* bom_version_item_len with NULL */
+    if (bom_version_item_len(NULL, "v1") != 0) return false;
+
+    /* bom_version_add_item with NULL */
+    if (bom_version_add_item(NULL, "v1", "ptype", 1, 1)) return false;
+
+    /* bom_version_edit_item with NULL */
+    if (bom_version_edit_item(NULL, "v1", "ptype", 1, 1)) return false;
+
+    /* bom_version_get_item with NULL */
+    if (bom_version_get_item(NULL, "v1", 0) != NULL) return false;
+
+    /* bom_version_rm_item with NULL */
+    if (bom_version_rm_item(NULL, "v1", "ptype", 1)) return false;
+
+    /* bom_get_latest_version_name with NULL */
+    char *latest = NULL;
+    if (bom_get_latest_version_name(NULL, &latest) != 0) return false;
+
+    /* bom_get_version_len with NULL */
+    if (bom_get_version_len(NULL) != 0) return false;
+
+    /* bom_get_version_names with NULL */
+    char **names = NULL;
+    if (bom_get_version_names(NULL, &names) != 0) return false;
+
+    /* bom_get_time_created with NULL */
+    if (bom_get_time_created(NULL) != 0) return false;
+
+    /* bom_get_time_mod with NULL */
+    if (bom_get_time_mod(NULL) != 0) return false;
+
+    /* bom_get_version_time_created with NULL */
+    if (bom_get_version_time_created(NULL, "v1") != 0) return false;
+
+    /* bom_item_get_ipn with NULL */
+    if (bom_item_get_ipn(NULL) != 0) return false;
+
+    /* bom_item_get_q with NULL */
+    if (bom_item_get_q(NULL) != 0) return false;
+
+    /* bom_item_get_ptype with NULL */
+    if (bom_item_get_ptype(NULL) != NULL) return false;
+
+    return true;
+}
+
+bool test_bom_version_time_created(void) {
+    Bom **bom = mock_bom_c();
+    if (bom == NULL) return false;
+
+    /* mock_bom_c creates version "1.0" — check its time_created */
+    uint64_t vtc = bom_get_version_time_created(bom, "1.0");
+    if (vtc == 0) {
+        printf("bom_get_version_time_created returned 0 for valid version\n");
+        free_bom(bom);
+        return false;
+    }
+
+    /* Non-existent version should return 0 */
+    uint64_t bad_vtc = bom_get_version_time_created(bom, "9.9.9");
+    if (bad_vtc != 0) {
+        printf("Expected 0 for non-existent version, got %lu\n", (unsigned long)bad_vtc);
+        free_bom(bom);
+        return false;
+    }
+
+    free_bom(bom);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Project null safety & extended tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_prj_null_safety(void) {
+    /* free_prj with NULL */
+    if (free_prj(NULL)) return false;
+
+    /* prj_to_json with NULL */
+    char **json = malloc(sizeof(char*));
+    if (prj_to_json(NULL, json) != 0) { free(json); return false; }
+    if (prj_to_json(NULL, NULL) != 0) { free(json); return false; }
+    free(json);
+
+    /* prj_get_name with NULL */
+    char *name = NULL;
+    if (prj_get_name(NULL, &name) != 0) return false;
+
+    /* prj_get_pn with NULL */
+    char *pn = NULL;
+    if (prj_get_pn(NULL, &pn) != 0) return false;
+
+    /* prj_get_ipn with NULL */
+    if (prj_get_ipn(NULL) != 0) return false;
+
+    /* prj_get_time_created with NULL */
+    if (prj_get_time_created(NULL) != 0) return false;
+
+    /* prj_get_time_mod with NULL */
+    if (prj_get_time_mod(NULL) != 0) return false;
+
+    /* prj_add_version with NULL */
+    if (prj_add_version(NULL, "v1", "Author")) return false;
+
+    /* prj_rm_version with NULL */
+    if (prj_rm_version(NULL, "v1")) return false;
+
+    /* prj_get_latest_version_name with NULL */
+    char *latest = NULL;
+    if (prj_get_latest_version_name(NULL, &latest) != 0) return false;
+
+    /* prj_get_version_len with NULL */
+    if (prj_get_version_len(NULL) != 0) return false;
+
+    /* prj_get_version_names with NULL */
+    char **names = NULL;
+    if (prj_get_version_names(NULL, &names) != 0) return false;
+
+    /* prj_get_version_subprjs_len with NULL */
+    if (prj_get_version_subprjs_len(NULL, "v1") != 0) return false;
+
+    /* prj_get_version_subprjs_ipns with NULL */
+    uint64_t *sub_ipns = NULL;
+    if (prj_get_version_subprjs_ipns(NULL, "v1", &sub_ipns) != 0) return false;
+
+    /* prj_version_add_subprj with NULL */
+    if (prj_version_add_subprj(NULL, "v1", "sv1", 1, 1)) return false;
+
+    /* prj_version_edit_subprj with NULL */
+    if (prj_version_edit_subprj(NULL, "v1", "sv1", 1, 1)) return false;
+
+    /* prj_version_rm_subprj with NULL */
+    if (prj_version_rm_subprj(NULL, "v1", "sv1", 1)) return false;
+
+    /* prj_get_version_author with NULL */
+    char *author = NULL;
+    if (prj_get_version_author(NULL, "v1", &author) != 0) return false;
+
+    /* prj_version_add_bom with NULL */
+    if (prj_version_add_bom(NULL, "v1", "bv1", 1)) return false;
+
+    /* prj_version_rm_bom with NULL */
+    if (prj_version_rm_bom(NULL, "v1", "bv1", 1)) return false;
+
+    /* prj_version_edit_bom with NULL */
+    if (prj_version_edit_bom(NULL, "v1", "bv1", 1)) return false;
+
+    /* prj_get_version_boms_len with NULL */
+    if (prj_get_version_boms_len(NULL, "v1") != 0) return false;
+
+    /* prj_get_version_boms with NULL */
+    uint64_t *bom_ipns = NULL;
+    if (prj_get_version_boms(NULL, "v1", &bom_ipns) != 0) return false;
+
+    return true;
+}
+
+bool test_prj_bom_edit_and_remove(void) {
+    Prj **prj = new_prj("BomEditTest", "PN-010");
+    if (prj == NULL) return false;
+
+    prj_add_version(prj, "v1", "Author");
+
+    /* Add a bom */
+    if (!prj_version_add_bom(prj, "v1", "bom_v1", 100)) {
+        printf("prj_version_add_bom failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Edit the bom (replaces with same IPN, different version) */
+    if (!prj_version_edit_bom(prj, "v1", "bom_v1", 100)) {
+        printf("prj_version_edit_bom failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Should still have 1 bom after edit */
+    size_t bom_len = prj_get_version_boms_len(prj, "v1");
+    if (bom_len != 1) {
+        printf("Expected 1 bom after edit, got %zu\n", bom_len);
+        free_prj(prj);
+        return false;
+    }
+
+    /* Remove the bom */
+    if (!prj_version_rm_bom(prj, "v1", "bom_v1", 100)) {
+        printf("prj_version_rm_bom failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Should have 0 boms after remove */
+    bom_len = prj_get_version_boms_len(prj, "v1");
+    if (bom_len != 0) {
+        printf("Expected 0 boms after rm, got %zu\n", bom_len);
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+bool test_prj_subprj_edit(void) {
+    Prj **prj = new_prj("SubEditTest", "PN-011");
+    if (prj == NULL) return false;
+
+    prj_add_version(prj, "v1", "Author");
+
+    /* Add a subproject */
+    if (!prj_version_add_subprj(prj, "v1", "sub_v1", 400, 3)) {
+        printf("prj_version_add_subprj failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Edit subproject (change quantity to 5) */
+    if (!prj_version_edit_subprj(prj, "v1", "sub_v1", 400, 5)) {
+        printf("prj_version_edit_subprj failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Should still have 1 subprj after edit */
+    size_t sub_len = prj_get_version_subprjs_len(prj, "v1");
+    if (sub_len != 1) {
+        printf("Expected 1 subprj after edit, got %zu\n", sub_len);
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Main — run all tests
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -1449,7 +1964,7 @@ int main(void) {
     RUN_TEST(test_part_setters);
     RUN_TEST(test_part_info_operations);
     RUN_TEST(test_part_dist_operations);
-    RUN_TEST(test_part_inv_operations);
+    /* test_part_inv_operations removed — inventory was removed from Part type */
 
     printf("\n=== BOM FFI Tests ===\n");
     RUN_TEST(test_bom_json_parsing);
@@ -1463,6 +1978,15 @@ int main(void) {
     RUN_TEST(test_prj_version_management);
     RUN_TEST(test_prj_bom_management);
     RUN_TEST(test_prj_subprj_management);
+
+    printf("\n=== BOM Null Safety & Extended Tests ===\n");
+    RUN_TEST(test_bom_null_safety);
+    RUN_TEST(test_bom_version_time_created);
+
+    printf("\n=== Project Null Safety & Extended Tests ===\n");
+    RUN_TEST(test_prj_null_safety);
+    RUN_TEST(test_prj_bom_edit_and_remove);
+    RUN_TEST(test_prj_subprj_edit);
 
     printf("\n=== Sensor FFI Tests ===\n");
     RUN_TEST(test_sensor_creation);
@@ -1479,6 +2003,32 @@ int main(void) {
     RUN_TEST(test_part_dist_names_and_pn);
     RUN_TEST(test_part_moq);
     RUN_TEST(test_part_string_setters);
+
+    printf("\n=== New Part Getter Tests ===\n");
+    RUN_TEST(test_part_new_getters);
+    RUN_TEST(test_part_new_getters_null_safety);
+
+    printf("\n=== New Sensor Getter Tests ===\n");
+    RUN_TEST(test_sensor_new_getters);
+    RUN_TEST(test_sensor_new_getters_null_safety);
+
+    printf("\n=== New Container Getter Tests ===\n");
+    RUN_TEST(test_container_new_getters);
+    RUN_TEST(test_container_new_getters_null_safety);
+
+    printf("\n=== Production Type Tests ===\n");
+    RUN_TEST(test_order_source);
+    RUN_TEST(test_order_source_null_safety);
+    RUN_TEST(test_status_update);
+    RUN_TEST(test_production_order_null_safety);
+    RUN_TEST(test_produced_project_null_safety);
+
+    printf("\n=== Changelog Type Tests ===\n");
+    RUN_TEST(test_changelog_null_safety);
+
+    printf("\n=== Sync Hook Tests ===\n");
+    RUN_TEST(test_sync_hooks_null_safety);
+    RUN_TEST(test_sync_hooks_local_cache);
 
     printf("\n=== Local Cache Tests ===\n");
     RUN_TEST(test_cache_lifecycle);
