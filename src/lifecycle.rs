@@ -50,7 +50,8 @@ impl Into<i64> for Lifecycle {
             Lifecycle::Nrnd => 2,
             Lifecycle::LastTimeBuy => 3,
             Lifecycle::Obsolete => 4,
-            Lifecycle::Unknown => 0,
+            //Lifecycle::Unknown => 0,
+            _ => 0
         }
     }
 }
@@ -58,11 +59,13 @@ impl Into<i64> for Lifecycle {
 impl std::fmt::Display for Lifecycle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Lifecycle::Unknown => write!(f, "Unknown"),
             Lifecycle::Production => write!(f, "Production"),
             Lifecycle::Nrnd => write!(f, "NRND"),
             Lifecycle::LastTimeBuy => write!(f, "Last Time Buy"),
             Lifecycle::Obsolete => write!(f, "Obsolete"),
+            //Lifecycle::Unknown => write!(f, "Unknown"),
+            _ => write!(f, "Unknown"),
+
         }
     }
 }
