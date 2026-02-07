@@ -10,6 +10,7 @@ pub enum Lifecycle {
     Nrnd,
     LastTimeBuy,
     Obsolete,
+    MaxStatus
 }
 
 impl From<String> for Lifecycle {
