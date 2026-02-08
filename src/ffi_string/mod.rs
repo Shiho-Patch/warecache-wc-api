@@ -194,6 +194,16 @@ pub fn vec_to_ptr<T>( vector: Vec<T> ) -> (*mut T, usize) where T: Clone + std::
 
 }
 
+/// Convert vector to pointer array without sorting (preserves original order)
+pub fn vec_to_ptr_unsorted<T>( vector: Vec<T> ) -> (*mut T, usize) where T: Clone {
+    let mut copy = vector.clone();
+    copy.shrink_to_fit();
+    let ptr = copy.as_mut_ptr();
+    let len = copy.len();
+    std::mem::forget(copy);
+    return (ptr, len);
+}
+
 /// Convert vector to double pointer array
 pub fn vec_to_dptr<T>( vector: Vec<T> ) -> (*mut *mut T, usize) where T: Clone + std::cmp::Ord {
     let mut copy = vector.clone();

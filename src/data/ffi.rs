@@ -2351,12 +2351,12 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
         Err(_) => return false
     };
 
-    let cert_val = ffi_string::vec_to_ptr(result.cert);
-    let privkey_val = ffi_string::vec_to_ptr(result.privkey);
+    let cert_val = ffi_string::vec_to_ptr_unsorted(result.cert);
+    let privkey_val = ffi_string::vec_to_ptr_unsorted(result.privkey);
 
     unsafe {
-        *cert = cert_val.0 as *mut i8;
-        *privkey = privkey_val.0 as *mut i8;
+        *cert = cert_val.0 as *mut c_char;
+        *privkey = privkey_val.0 as *mut c_char;
     }
     return true;
 
