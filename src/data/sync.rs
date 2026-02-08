@@ -42,6 +42,10 @@ impl DataCache {
             return true;
         }
 
+        /* Server returns entries newest-first; reverse to apply in chronological order */
+        let mut entries = entries;
+        entries.reverse();
+
         let mut write_lock = self.write().unwrap();
 
         for entry in &entries {

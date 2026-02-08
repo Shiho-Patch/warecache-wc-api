@@ -181,7 +181,8 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         for item in all {
             if self.exists(&item.ipn) {
                 let local = self.get_value(&item.ipn).unwrap();
-                if item != *local {
+                /* Only update local if remote is newer */
+                if item != *local && item.time_modified > local.time_modified {
                     self.edit(&item.ipn, &item);
                 }
             }
