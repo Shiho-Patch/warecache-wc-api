@@ -4,6 +4,7 @@ use crate::api::distributor;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use serde_json;
 
 
 pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<parts::Part, String> {
@@ -14,6 +15,8 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
     let api_call = format!("parts/{}", ptype);
     let uri = config.get_uri(&api_call);
 
+    eprintln!("[wc-api] POST {} payload: {}", api_call,
+        serde_json::to_string(&newpart).unwrap_or_else(|e| format!("(serialize error: {})", e)));
 
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
@@ -23,12 +26,10 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<i64>() {
-                        Ok(v) => {
-                            let mut tmp = part.clone();
-                            tmp.ipn = v;
-                            return Ok(tmp);
+                    /* Server returns the full created part */
+                    match response.json::<parts::Part>() {
+                        Ok(p) => {
+                            return Ok(p);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -37,7 +38,9 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
                     }
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
-                    return Err(String::from("Client sent incorrect data"));
+                    let body = response.text().unwrap_or_default();
+                    eprintln!("[wc-api] Server 400 response body: {}", body);
+                    return Err(format!("Server rejected part data (400): {}", body));
                 },
                 reqwest::StatusCode::FORBIDDEN => {
                     return Err(String::from("Client user is not allowed to create new parts"));

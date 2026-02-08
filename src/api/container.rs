@@ -117,7 +117,7 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 
 pub struct RegisteredContainer {
     pub cert: Vec<u8>,
     pub privkey: Vec<u8>,
-    pub ipn: i64
+    pub sn: String
 }
 
 pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str ) -> Result<RegisteredContainer, String> {

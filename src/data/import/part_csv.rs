@@ -85,7 +85,7 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
     for line in lines.into_iter() {
         let p = parse_fields(ptype, line).unwrap();
         /* Check if part exists in database */
-        match cache.read().unwrap().part_type.find_ipn_from_mpn(ptype, &p.mpn) {
+        match write_lock.part_type.find_ipn_from_mpn(ptype, &p.mpn) {
             Some(_) => {},
             None => {
                 let ipn = match write_lock.part_type.add_remote_inner(&config, &token, &ptype_string, &p.ipn, &p) {

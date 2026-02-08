@@ -20,13 +20,13 @@ pub extern "C" fn import_part_csv(ptr: *mut *mut data::DataCache, ptype: *mut c_
     let file_str = ffi_string::const_cchar_to_string(file);
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
 
-    let _ = super::part_csv::import_csv_parts(cache_ref, &ptype_str, &file_str);
-
-    /* Leaving commented out, unless needed */
-    // std::mem::drop(ptype_str);
-    // std::mem::drop(file_str);
-
-    return true;
+    match super::part_csv::import_csv_parts(cache_ref, &ptype_str, &file_str) {
+        Ok(_) => return true,
+        Err(e) => {
+            eprintln!("[wc-api] import_csv_parts failed: {}", e);
+            return false;
+        }
+    }
 }
 
 #[no_mangle]

@@ -88,7 +88,10 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
         let new_part = match api::part::new(config, token, value) {
             Ok(p) => p,
-            Err(_) => return None
+            Err(e) => {
+                eprintln!("[wc-api] add_remote failed: {}", e);
+                return None
+            }
         };
 
         if !self.add( &new_part.ipn, &new_part) {

@@ -18,12 +18,10 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) 
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<i64>() {
-                        Ok(v) => {
-                            let mut tmp = prj.clone();
-                            tmp.ipn = v;
-                            return Ok(tmp);
+                    /* Server returns the full created project */
+                    match response.json::<prjs::Prj>() {
+                        Ok(p) => {
+                            return Ok(p);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -205,19 +203,8 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<i64>() {
-                        Ok(v) => {
-                            if v != ipn {
-                                return Err(format!("Incorrect project was deleted! Received ipn: {}, expected: {}", v, ipn));
-                            }
-                            return Ok(());
-                        }
-                        Err(e) => {
-                            let string = format!("Error parsing json: {:?}", e);
-                            return Err(string);
-                        }
-                    }
+                    /* Server returns the deleted project identifier */
+                    return Ok(());
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
                     return Err(String::from("Client sent incorrect data"));
@@ -287,10 +274,10 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<prjs::Prj>() {
-                        Ok(v) => {
-                            return Ok(v);
+                    /* Server returns the created ProjectVersion; re-fetch full project */
+                    match response.json::<prjs::PrjVersion>() {
+                        Ok(_) => {
+                            return get(config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -331,10 +318,10 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<prjs::Prj>() {
-                        Ok(v) => {
-                            return Ok(v);
+                    /* Server returns the deleted version string; re-fetch full project */
+                    match response.json::<String>() {
+                        Ok(_) => {
+                            return get(config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);

@@ -581,14 +581,15 @@ impl DataCache {
     }
 
     pub fn bom_line_to_part(self: &mut Self, line: &boms::Item) -> Option<parts::Part> {
-        let read_lock = self.read().unwrap();
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
             Some(t) => t,
             None => return None
         };
+
         /* Check if it exists in the local cache */
-        if !read_lock.part_type.exists_inner(&line.type_field, &line.ipn) {
+        let exists = self.read().unwrap().part_type.exists_inner(&line.type_field, &line.ipn);
+        if !exists {
             /* Try to get from remote */
             if !self.write().unwrap().part_type.get_remote_inner(&config, &token, &line.type_field, &line.ipn) {
                 /* Couldn't get the part from the remote, it doesn't exist */
@@ -597,11 +598,7 @@ impl DataCache {
         }
 
         /* Whether or not the cache was updated properly from the remote, try and get the new part */
-        match read_lock.part_type.get_value_inner(&line.type_field, &line.ipn) {
-            Some(v) => return Some(v.clone()),
-            /* Something weird happened, just return a null pointer */
-            None => return None
-        }
+        self.read().unwrap().part_type.get_value_inner(&line.type_field, &line.ipn).cloned()
     }
 
 }

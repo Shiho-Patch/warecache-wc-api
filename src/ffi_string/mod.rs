@@ -11,7 +11,23 @@ pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
         }
     }
 
-    
+    return true;
+}
+
+/// Free a Box-allocated string pointer (from string_to_cchar_ptr).
+/// Unlike free_string, this also frees the outer Box allocation.
+#[no_mangle]
+pub extern "C" fn free_string_boxed( ptr: *mut *mut c_char ) -> bool {
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let inner = Box::from_raw(ptr);
+        if !(*inner).is_null(){
+            let _ = std::ffi::CString::from_raw(*inner);
+        }
+    }
+
     return true;
 }
 

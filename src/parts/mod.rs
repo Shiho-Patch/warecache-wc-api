@@ -203,6 +203,7 @@ impl NewPart {
 
 pub struct Part {
     pub ipn: i64,               /* Internal Part Number */
+    #[serde(default)]
     pub q: i64,                 /* Quantity available */
 
     pub lifecycle: Lifecycle,   /* Current lifecycle status */
