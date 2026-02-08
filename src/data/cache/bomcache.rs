@@ -37,7 +37,10 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
         /* Get all boms */
         let bom_vec = match api::bom::get_all(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] bomcache init_remote: get_all failed: {}", e);
+                return false;
+            }
         };
 
         /* Add to cache */
@@ -54,7 +57,10 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
         /* Add to server to ensure that the bom is added properly, and the correrct ipn is given */
         let new_bom = match api::bom::new(config, token, value) {
             Ok(p) => p,
-            Err(_) => return None
+            Err(e) => {
+                eprintln!("[wc-api] bomcache add_remote failed: {}", e);
+                return None;
+            }
         };
 
 

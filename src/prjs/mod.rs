@@ -18,10 +18,12 @@ pub struct Prj {
     pub name: String,
     pub ipn: i64,
     pub mfg: String,
+    #[serde(alias = "mpn")]
     pub pn: String,
     pub output_ptype: Option<String>,
     pub time_created: DateTime<Utc>,
     pub time_modified: DateTime<Utc>,
+    #[serde(default)]
     pub versions: Vec<PrjVersion>,
 }
 
@@ -350,13 +352,19 @@ impl Prj {
 pub struct NewPrj {
     pub name: String,
     pub mfg: String,
+    #[serde(rename = "mpn")]
     pub pn: String,
+    pub output_ptype: Option<String>,
+    #[serde(default)]
     pub versions: Vec<PrjVersion>,
 }
 
 impl From<NewPrj> for Prj {
     fn from(p: NewPrj) -> Self {
-        Prj::new( 0, &p.name, &p.pn, if p.versions.is_empty() { None } else { Some(p.versions) } )
+        let mut prj = Prj::new( 0, &p.name, &p.pn, if p.versions.is_empty() { None } else { Some(p.versions) } );
+        prj.mfg = p.mfg;
+        prj.output_ptype = p.output_ptype;
+        prj
     }
 }
 
@@ -366,6 +374,7 @@ impl Into<NewPrj> for Prj {
             name: self.name,
             mfg: self.mfg,
             pn: self.pn,
+            output_ptype: self.output_ptype,
             versions: self.versions
         }
     }
@@ -643,13 +652,14 @@ mod tests {
         let np: NewPrj = prj.clone().into();
         assert_eq!(np.name, prj.name);
         assert_eq!(np.pn, prj.pn);
+        assert_eq!(np.output_ptype, prj.output_ptype);
         assert_eq!(np.versions, prj.versions);
     }
 
     #[test]
     fn test_prj_from_newprj_with_versions() {
         let ver = PrjVersion::new("v1", "A", None, None);
-        let np = NewPrj { name: "NP".into(), mfg: "M".into(), pn: "PN".into(), versions: vec![ver] };
+        let np = NewPrj { name: "NP".into(), mfg: "M".into(), pn: "PN".into(), output_ptype: None, versions: vec![ver] };
         let prj: Prj = np.into();
         assert_eq!(prj.ipn, 0);
         assert_eq!(prj.versions.len(), 1);
@@ -657,7 +667,7 @@ mod tests {
 
     #[test]
     fn test_prj_from_newprj_no_versions() {
-        let np = NewPrj { name: "NP".into(), mfg: "M".into(), pn: "PN".into(), versions: vec![] };
+        let np = NewPrj { name: "NP".into(), mfg: "M".into(), pn: "PN".into(), output_ptype: None, versions: vec![] };
         let prj: Prj = np.into();
         assert!(prj.versions.is_empty());
     }

@@ -45,7 +45,10 @@ impl cache::RemoteConnection<String, production::OrderSource> for ProductionSour
 
         let sources = match api::production::get_all_sources(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] productioncache init_remote: get_all_sources failed: {}", e);
+                return false;
+            }
         };
 
         self.add_vec(&sources)
@@ -173,7 +176,10 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
 
         let orders = match api::production::get_all_orders(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] productioncache init_remote: get_all_orders failed: {}", e);
+                return false;
+            }
         };
 
         self.add_vec(&orders)

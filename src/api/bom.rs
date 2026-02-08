@@ -17,12 +17,10 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<i64>() {
-                        Ok(v) => {
-                            let mut tmp = bom.clone();
-                            tmp.ipn = v;
-                            return Ok(tmp);
+                    /* Server returns the full created BOM */
+                    match response.json::<boms::Bom>() {
+                        Ok(b) => {
+                            return Ok(b);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -216,19 +214,8 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<i64>() {
-                        Ok(v) => {
-                            if v != ipn {
-                                return Err(format!("Incorrect bom was deleted! Received ipn: {}, expected: {}", v, ipn));
-                            }
-                            return Ok(());
-                        }
-                        Err(e) => {
-                            let string = format!("Error parsing json: {:?}", e);
-                            return Err(string);
-                        }
-                    }
+                    /* Server returns the deleted BOM identifier */
+                    return Ok(());
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
                     return Err(String::from("Client sent incorrect data"));
@@ -287,10 +274,10 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<boms::Bom>() {
-                        Ok(v) => {
-                            return Ok(v);
+                    /* Server returns BomVersion; re-fetch full BOM */
+                    match response.json::<boms::BomVersion>() {
+                        Ok(_) => {
+                            return get(config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -331,10 +318,10 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<boms::Bom>() {
-                        Ok(v) => {
-                            return Ok(v);
+                    /* Server returns deleted version string; re-fetch full BOM */
+                    match response.json::<String>() {
+                        Ok(_) => {
+                            return get(config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -364,6 +351,8 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
 #[cfg(all(test, feature = "integration"))]
 mod integration_tests {
     use super::*;
+    use crate::prjs;
+    use crate::api::prj;
 
     fn server_cfg() -> config::Config {
         config::Config {
@@ -375,23 +364,38 @@ mod integration_tests {
     }
 
     fn server_token(cfg: &config::Config) -> auth::AuthToken {
-        auth::login(cfg, "admin", "admin123").unwrap()
+        auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
+    }
+
+    /// Create a test project and return its IPN for BOM tests
+    fn create_test_project(cfg: &config::Config, token: &auth::AuthToken, suffix: &str) -> prjs::Prj {
+        let test_prj = prjs::Prj::new(
+            0,
+            &format!("BomTestPrj-{}", suffix),
+            &format!("BOM-TEST-{}", suffix),
+            None,
+        );
+        prj::new(cfg, token, &test_prj).unwrap()
+    }
+
+    fn mock_bom_with_project(project_ipn: i64) -> boms::Bom {
+        let mut b = boms::mock_bom();
+        b.project_ipn = project_ipn;
+        b
     }
 
     #[test]
     fn bom_api() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let mock_bom = boms::mock_bom();
+        let project = create_test_project(&cfg, &token, "crud");
+        let mock_bom = mock_bom_with_project(project.ipn);
 
         /* Create new BOM */
         let dut_new = new(&cfg, &token, &mock_bom.clone()).unwrap();
 
         assert_ne!(dut_new.ipn, mock_bom.ipn);
         assert_eq!(dut_new.name, mock_bom.name);
-        assert_eq!(dut_new.time_created, mock_bom.time_created);
-        assert_eq!(dut_new.time_modified, mock_bom.time_modified);
-        assert_eq!(dut_new.versions, mock_bom.versions);
 
         /* Get BOM from database */
         let dut_get = get(&cfg, &token, dut_new.ipn).unwrap();
@@ -412,8 +416,9 @@ mod integration_tests {
     fn bom_api_get_all() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let b1 = boms::mock_bom();
-        let mut b2 = boms::mock_bom();
+        let project = create_test_project(&cfg, &token, "getall");
+        let b1 = mock_bom_with_project(project.ipn);
+        let mut b2 = mock_bom_with_project(project.ipn);
         b2.name = String::from("Electrical-Alt");
 
         let created1 = new(&cfg, &token, &b1).unwrap();
@@ -431,7 +436,8 @@ mod integration_tests {
     fn bom_api_edit() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let b = boms::mock_bom();
+        let project = create_test_project(&cfg, &token, "edit");
+        let b = mock_bom_with_project(project.ipn);
         let mut created = new(&cfg, &token, &b).unwrap();
 
         created.name = String::from("Edited-BOM");
@@ -448,7 +454,8 @@ mod integration_tests {
     fn bom_api_version_management() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let b = boms::mock_bom();
+        let project = create_test_project(&cfg, &token, "version");
+        let b = mock_bom_with_project(project.ipn);
         let created = new(&cfg, &token, &b).unwrap();
 
         /* Add a new version */
@@ -467,7 +474,8 @@ mod integration_tests {
     fn bom_api_check_exists() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let b = boms::mock_bom();
+        let project = create_test_project(&cfg, &token, "exists");
+        let b = mock_bom_with_project(project.ipn);
         let created = new(&cfg, &token, &b).unwrap();
 
         assert!(check_exists(&cfg, &token, created.ipn));

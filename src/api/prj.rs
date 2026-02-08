@@ -362,7 +362,7 @@ mod integration_tests {
     }
 
     fn server_token(cfg: &config::Config) -> auth::AuthToken {
-        auth::login(cfg, "admin", "admin123").unwrap()
+        auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
     }
 
     #[test]

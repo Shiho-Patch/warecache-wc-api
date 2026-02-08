@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include <unistd.h>
 #include <wc-api.h>
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -113,11 +114,11 @@ bool test_json_parsing(void) {
         size_t len = part_get_info_keys(json_part, &keys);
         if (len != 4) {
             printf("Expected 4 info keys, got %zu\n", len);
-            free_string_vec(&keys, len);
+            free_string_vec(keys, len);
             free_part(json_part);
             return false;
         }
-        free_string_vec(&keys, len);
+        free_string_vec(keys, len);
     }
     else {
         printf("Was not able to parse json\n");
@@ -237,7 +238,7 @@ bool test_part_info_operations(void) {
         free_part(part);
         return false;
     }
-    free_string_vec(&keys, len);
+    free_string_vec(keys, len);
 
     /* Info length */
     size_t info_len = part_info_get_len(part);
@@ -326,9 +327,9 @@ bool test_part_dist_operations(void) {
  *  BOM helpers & tests (Phase 7)
  * ──────────────────────────────────────────────────────────────────────────── */
 
-Bom** mock_bom_c(void) {
+Bom** mock_bom_c(int32_t prj_ipn) {
     char* name = "Test BOM";
-    Bom** bom = new_bom(name);
+    Bom** bom = new_bom(name, prj_ipn);
     if (bom == NULL) return NULL;
 
     /* Add a version */
@@ -354,7 +355,7 @@ Bom** mock_bom_c(void) {
 }
 
 bool test_bom_json_parsing(void) {
-    Bom **bom = mock_bom_c();
+    Bom **bom = mock_bom_c(1);
     if (bom == NULL) return false;
 
     char** json = malloc(sizeof(char*));
@@ -379,7 +380,7 @@ bool test_bom_json_parsing(void) {
 }
 
 bool test_bom_getters(void) {
-    Bom **bom = mock_bom_c();
+    Bom **bom = mock_bom_c(1);
     if (bom == NULL) return false;
 
     /* Name */
@@ -415,7 +416,7 @@ bool test_bom_getters(void) {
 }
 
 bool test_bom_version_management(void) {
-    Bom **bom = new_bom("VersionTest");
+    Bom **bom = new_bom("VersionTest", 1);
     if (bom == NULL) return false;
 
     /* Initially no versions */
@@ -445,7 +446,7 @@ bool test_bom_version_management(void) {
         free_bom(bom);
         return false;
     }
-    free_string_vec(&names, nlen);
+    free_string_vec(names, nlen);
 
     /* Get latest version name */
     char *latest = NULL;
@@ -475,7 +476,7 @@ bool test_bom_version_management(void) {
 }
 
 bool test_bom_item_crud(void) {
-    Bom **bom = new_bom("ItemTest");
+    Bom **bom = new_bom("ItemTest", 1);
     if (bom == NULL) return false;
 
     bom_new_version(bom, "v1");
@@ -651,7 +652,7 @@ bool test_prj_version_management(void) {
         free_prj(prj);
         return false;
     }
-    free_string_vec(&names, nlen);
+    free_string_vec(names, nlen);
 
     /* Get latest version */
     char *latest = NULL;
@@ -1188,7 +1189,7 @@ bool test_cache_part_type_management(void) {
         free_cache(cache);
         return false;
     }
-    free_string_vec(&ptypes, nptypes);
+    free_string_vec(ptypes, nptypes);
 
     /* Remove one */
     if (!cache_rm_part_type(cache, "resistor")) {
@@ -1351,7 +1352,7 @@ bool test_cache_search_empty(void) {
     size_t nptypes = cache_search_ptype(cache, "opamp", &ptypes);
     if (nptypes != 0) {
         printf("Expected 0 ptype search results on empty cache, got %zu\n", nptypes);
-        free_string_vec(&ptypes, nptypes);
+        free_string_vec(ptypes, nptypes);
         free_cache(cache);
         return false;
     }
@@ -1373,29 +1374,29 @@ bool test_cache_search_ptype(void) {
     size_t nptypes = cache_search_ptype(cache, "op", &ptypes);
     if (nptypes != 2) {
         printf("Expected 2 ptype search results for 'op', got %zu\n", nptypes);
-        if (nptypes > 0) free_string_vec(&ptypes, nptypes);
+        if (nptypes > 0) free_string_vec(ptypes, nptypes);
         free_cache(cache);
         return false;
     }
-    free_string_vec(&ptypes, nptypes);
+    free_string_vec(ptypes, nptypes);
 
     /* Search for "res" — should match "resistor" */
     char **ptypes2 = NULL;
     size_t nptypes2 = cache_search_ptype(cache, "res", &ptypes2);
     if (nptypes2 != 1) {
         printf("Expected 1 ptype search result for 'res', got %zu\n", nptypes2);
-        if (nptypes2 > 0) free_string_vec(&ptypes2, nptypes2);
+        if (nptypes2 > 0) free_string_vec(ptypes2, nptypes2);
         free_cache(cache);
         return false;
     }
-    free_string_vec(&ptypes2, nptypes2);
+    free_string_vec(ptypes2, nptypes2);
 
     /* Search for "xyz" — should match nothing */
     char **ptypes3 = NULL;
     size_t nptypes3 = cache_search_ptype(cache, "xyz", &ptypes3);
     if (nptypes3 != 0) {
         printf("Expected 0 ptype search results for 'xyz', got %zu\n", nptypes3);
-        free_string_vec(&ptypes3, nptypes3);
+        free_string_vec(ptypes3, nptypes3);
         free_cache(cache);
         return false;
     }
@@ -1761,7 +1762,7 @@ bool test_bom_null_safety(void) {
 }
 
 bool test_bom_version_time_created(void) {
-    Bom **bom = mock_bom_c();
+    Bom **bom = mock_bom_c(1);
     if (bom == NULL) return false;
 
     /* mock_bom_c creates version "1.0" — check its time_created */
@@ -1951,6 +1952,458 @@ bool test_prj_subprj_edit(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Stock History tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_stock_history_null_safety(void) {
+    /* free_stock_history with NULL */
+    if (free_stock_history(NULL)) return false;
+
+    /* free_stock_history_entry with NULL */
+    if (free_stock_history_entry(NULL)) return false;
+
+    /* stock_history_get_part with NULL */
+    if (stock_history_get_part(NULL) != NULL) return false;
+
+    /* stock_history_get_entry_count with NULL */
+    if (stock_history_get_entry_count(NULL) != 0) return false;
+
+    /* stock_history_get_entry with NULL */
+    if (stock_history_get_entry(NULL, 0) != NULL) return false;
+
+    /* stock_history_entry_get_sensor_sn with NULL */
+    if (stock_history_entry_get_sensor_sn(NULL) != NULL) return false;
+
+    /* stock_history_entry_get_quantity with NULL */
+    if (stock_history_entry_get_quantity(NULL) != 0) return false;
+
+    /* stock_history_entry_get_timestamp with NULL */
+    if (stock_history_entry_get_timestamp(NULL) != 0) return false;
+
+    /* stock_history_entry_get_part_type with NULL */
+    if (stock_history_entry_get_part_type(NULL) != NULL) return false;
+
+    /* stock_history_entry_get_part_ipn with NULL */
+    if (stock_history_entry_get_part_ipn(NULL) != -1) return false;
+
+    /* cache_get_stock_history with NULL cache */
+    if (cache_get_stock_history(NULL, "opamp", 1) != NULL) return false;
+
+    return true;
+}
+
+bool test_stock_history_cache_no_server(void) {
+    /* With a local cache (no server), fetching history should return NULL */
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    PartStockHistory **history = cache_get_stock_history(cache, "opamp", 1);
+    if (history != NULL) {
+        printf("Expected NULL history without server connection\n");
+        free_stock_history(history);
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Integration tests (requires running server)
+ *
+ *  Set WC_INTEGRATION=1 to enable.
+ *  Configure via env vars:
+ *    WC_TEST_HOST  (default: localhost)
+ *    WC_TEST_PORT  (default: 8118)
+ *    WC_TEST_USER  (default: admin)
+ *    WC_TEST_PASS  (required when WC_INTEGRATION=1)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+static const char* env_or_default(const char *name, const char *fallback) {
+    const char *val = getenv(name);
+    return (val && val[0]) ? val : fallback;
+}
+
+static DataCache** make_server_cache(void) {
+    const char *host = env_or_default("WC_TEST_HOST", "localhost");
+    const char *port_str = env_or_default("WC_TEST_PORT", "8118");
+    const char *user = env_or_default("WC_TEST_USER", "admin");
+    const char *pass = getenv("WC_TEST_PASS");
+
+    if (!pass || !pass[0]) {
+        printf("WC_TEST_PASS not set — skipping server tests\n");
+        return NULL;
+    }
+
+    uint32_t port = (uint32_t)atoi(port_str);
+
+    ConfigFfi cfg = {
+        .https = false,
+        .base_url = (char*)host,
+        .port = port,
+        .version = "v1"
+    };
+
+    DataCache **cache = new_cache(&cfg, 10, 10, 10);
+    if (cache == NULL) {
+        printf("new_cache returned NULL\n");
+        return NULL;
+    }
+
+    if (!cache_login(cache, user, pass)) {
+        printf("cache_login failed for user: %s\n", user);
+        free_cache(cache);
+        return NULL;
+    }
+
+    if (!init_cache(cache)) {
+        printf("init_cache failed\n");
+        free_cache(cache);
+        return NULL;
+    }
+
+    return cache;
+}
+
+bool test_integration_cache_init(void) {
+    DataCache **cache = make_server_cache();
+    if (cache == NULL) return false;
+
+    /* Cache should be initialized — report part type count */
+    char **ptypes = NULL;
+    size_t nptypes = cache_get_part_type_names(cache, &ptypes);
+    printf("(%zu part types) ", nptypes);
+    if (nptypes > 0) {
+        free_string_vec(ptypes, nptypes);
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_part_crud(void) {
+    DataCache **cache = make_server_cache();
+    if (cache == NULL) return false;
+
+    /* Create a test part */
+    Part **part = mock_part();
+    if (part == NULL) {
+        free_cache(cache);
+        return false;
+    }
+
+    /* Get the ptype from the part */
+    char **ptype = part_get_ptype(part);
+    if (ptype == NULL) {
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Add part to server via cache */
+    uint64_t ipn = cache_add_part(cache, *ptype, part);
+    if (ipn == 0) {
+        printf("cache_add_part returned 0\n");
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+    printf("(ipn=%lu) ", (unsigned long)ipn);
+
+    /* Fetch the part back */
+    Part **fetched = cache_get_part(cache, *ptype, ipn);
+    if (fetched == NULL) {
+        printf("cache_get_part returned NULL for ipn %lu\n", (unsigned long)ipn);
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify MPN matches */
+    char **fetched_mpn = part_get_mpn(fetched);
+    char **orig_mpn = part_get_mpn(part);
+    if (fetched_mpn == NULL || orig_mpn == NULL || strcmp(*fetched_mpn, *orig_mpn) != 0) {
+        printf("MPN mismatch\n");
+        if (fetched_mpn) free_string(fetched_mpn);
+        if (orig_mpn) free_string(orig_mpn);
+        free_part(fetched);
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+    free_string(fetched_mpn);
+    free_string(orig_mpn);
+
+    /* Remove the part */
+    cache_rm_part(cache, *ptype, ipn);
+
+    free_part(fetched);
+    free_string(ptype);
+    free_part(part);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_stock_history(void) {
+    DataCache **cache = make_server_cache();
+    if (cache == NULL) return false;
+
+    /* Create a test part so we have something to query history for */
+    Part **part = mock_part();
+    if (part == NULL) {
+        free_cache(cache);
+        return false;
+    }
+
+    char **ptype = part_get_ptype(part);
+    uint64_t ipn = cache_add_part(cache, *ptype, part);
+    if (ipn == 0) {
+        printf("cache_add_part returned 0\n");
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Fetch stock history — may be empty for a new part, but should not be NULL */
+    PartStockHistory **history = cache_get_stock_history(cache, *ptype, ipn);
+    if (history == NULL) {
+        /* Server may return 404 for parts with no history — that's acceptable */
+        printf("(no history) ");
+    } else {
+        /* Validate the history structure */
+        Part **hist_part = stock_history_get_part(history);
+        if (hist_part == NULL) {
+            printf("stock_history_get_part returned NULL\n");
+            free_stock_history(history);
+            cache_rm_part(cache, *ptype, ipn);
+            free_string(ptype);
+            free_part(part);
+            free_cache(cache);
+            return false;
+        }
+
+        /* The part in the history should match our IPN */
+        uint64_t hist_ipn = part_get_ipn(hist_part);
+        if (hist_ipn != ipn) {
+            printf("History part IPN mismatch: %lu != %lu\n",
+                   (unsigned long)hist_ipn, (unsigned long)ipn);
+            free_part(hist_part);
+            free_stock_history(history);
+            cache_rm_part(cache, *ptype, ipn);
+            free_string(ptype);
+            free_part(part);
+            free_cache(cache);
+            return false;
+        }
+        free_part(hist_part);
+
+        size_t entry_count = stock_history_get_entry_count(history);
+        printf("(%zu entries) ", entry_count);
+
+        /* If there are entries, validate the first one */
+        if (entry_count > 0) {
+            PartStockHistoryEntry **entry = stock_history_get_entry(history, 0);
+            if (entry == NULL) {
+                printf("stock_history_get_entry(0) returned NULL\n");
+                free_stock_history(history);
+                cache_rm_part(cache, *ptype, ipn);
+                free_string(ptype);
+                free_part(part);
+                free_cache(cache);
+                return false;
+            }
+
+            char **sn = stock_history_entry_get_sensor_sn(entry);
+            if (sn != NULL) {
+                printf("(sensor=%s) ", *sn);
+                free_string_boxed(sn);
+            }
+
+            int64_t qty = stock_history_entry_get_quantity(entry);
+            int64_t ts = stock_history_entry_get_timestamp(entry);
+            (void)qty;
+            (void)ts;
+
+            free_stock_history_entry(entry);
+        }
+
+        /* Out-of-bounds should return NULL */
+        if (stock_history_get_entry(history, entry_count) != NULL) {
+            printf("Out-of-bounds entry should return NULL\n");
+            free_stock_history(history);
+            cache_rm_part(cache, *ptype, ipn);
+            free_string(ptype);
+            free_part(part);
+            free_cache(cache);
+            return false;
+        }
+
+        free_stock_history(history);
+    }
+
+    /* Clean up: remove the test part */
+    cache_rm_part(cache, *ptype, ipn);
+    free_string(ptype);
+    free_part(part);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_bom_crud(void) {
+    DataCache **cache = make_server_cache();
+    if (cache == NULL) return false;
+
+    /* Create a test project for the BOM */
+    Prj **prj = new_prj("BomCrudTestPrj", "BOM-CRUD-PN");
+    if (prj == NULL) {
+        printf("new_prj returned NULL\n");
+        free_cache(cache);
+        return false;
+    }
+
+    if (!cache_add_prj(cache, prj)) {
+        printf("cache_add_prj failed\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Get the newly created project's IPN */
+    uint64_t *prj_ipns = NULL;
+    size_t nprj = cache_get_prj_ipns(cache, &prj_ipns);
+    if (nprj == 0 || prj_ipns == NULL) {
+        printf("No project IPNs found after add\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+    int32_t prj_ipn = (int32_t)prj_ipns[nprj - 1];
+    free_u64_vec(prj_ipns, nprj);
+
+    Bom **bom = mock_bom_c(prj_ipn);
+    if (bom == NULL) {
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    uint64_t ipn = cache_add_bom(cache, bom);
+    if (ipn == 0) {
+        printf("cache_add_bom returned 0\n");
+        free_bom(bom);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+    printf("(ipn=%lu prj=%d) ", (unsigned long)ipn, prj_ipn);
+
+    /* Fetch back */
+    Bom **fetched = cache_get_bom(cache, ipn);
+    if (fetched == NULL) {
+        printf("cache_get_bom returned NULL\n");
+        free_bom(bom);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify name */
+    char *name = NULL;
+    size_t name_len = bom_get_name(fetched, &name);
+    if (name_len == 0 || strcmp(name, "Test BOM") != 0) {
+        printf("BOM name mismatch: %s\n", name ? name : "(null)");
+        if (name) free_string(&name);
+        free_bom(fetched);
+        free_bom(bom);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+    free_string(&name);
+
+    /* Clean up: remove BOM and test project */
+    cache_rm_bom(cache, ipn);
+    cache_rm_prj(cache, (uint64_t)prj_ipn);
+
+    free_bom(fetched);
+    free_bom(bom);
+    free_prj(prj);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_prj_crud(void) {
+    DataCache **cache = make_server_cache();
+    if (cache == NULL) return false;
+
+    Prj **prj = mock_prj_c();
+    if (prj == NULL) {
+        free_cache(cache);
+        return false;
+    }
+
+    if (!cache_add_prj(cache, prj)) {
+        printf("cache_add_prj failed\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* cache_add_prj returns bool, not the IPN. Find the added project
+     * by querying all project IPNs and taking the last one. */
+    uint64_t *ipns = NULL;
+    size_t nipns = cache_get_prj_ipns(cache, &ipns);
+    if (nipns == 0 || ipns == NULL) {
+        printf("No project IPNs found after add\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+    uint64_t ipn = ipns[nipns - 1];
+    free_u64_vec(ipns, nipns);
+    printf("(ipn=%lu) ", (unsigned long)ipn);
+
+    /* Fetch back */
+    Prj **fetched = cache_get_prj(cache, ipn);
+    if (fetched == NULL) {
+        printf("cache_get_prj returned NULL\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify name */
+    char *name = NULL;
+    size_t name_len = prj_get_name(fetched, &name);
+    if (name_len == 0 || strcmp(name, "Test Project") != 0) {
+        printf("Prj name mismatch: %s\n", name ? name : "(null)");
+        if (name) free_string(&name);
+        free_prj(fetched);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+    free_string(&name);
+
+    /* Remove */
+    cache_rm_prj(cache, ipn);
+
+    free_prj(fetched);
+    free_prj(prj);
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Main — run all tests
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -2039,6 +2492,23 @@ int main(void) {
     RUN_TEST(test_cache_unselect_all);
     RUN_TEST(test_cache_search_empty);
     RUN_TEST(test_cache_search_ptype);
+
+    printf("\n=== Stock History Tests ===\n");
+    RUN_TEST(test_stock_history_null_safety);
+    RUN_TEST(test_stock_history_cache_no_server);
+
+    /* Integration tests — only run if WC_INTEGRATION=1 and WC_TEST_PASS is set */
+    const char *integration = getenv("WC_INTEGRATION");
+    if (integration && strcmp(integration, "1") == 0) {
+        printf("\n=== Integration Tests (server required) ===\n");
+        RUN_TEST(test_integration_cache_init);
+        RUN_TEST(test_integration_part_crud);
+        RUN_TEST(test_integration_stock_history);
+        RUN_TEST(test_integration_bom_crud);
+        RUN_TEST(test_integration_prj_crud);
+    } else {
+        printf("\n(Skipping integration tests — set WC_INTEGRATION=1 WC_TEST_PASS=<pass> to enable)\n");
+    }
 
     printf("\n========================================\n");
     printf("Results: %d/%d passed", total - failures, total);

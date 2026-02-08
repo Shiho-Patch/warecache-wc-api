@@ -94,7 +94,10 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
         /* Get all parts for the part type */
         let ptype_name_vec = match api::part::get_all_ptypes(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] ptypecache init_remote: get_all_ptypes failed: {}", e);
+                return false;
+            }
         };
 
         /* Create new part type and initialize them as well */

@@ -70,7 +70,10 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         /* Get all parts for the part type */
         let part_vec = match api::part::get_all(config, token, &self.ptype) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] partcache init_remote for '{}': get_all failed: {}", self.ptype, e);
+                return false;
+            }
         };
 
         /* Add to cache */

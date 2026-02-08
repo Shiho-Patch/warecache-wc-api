@@ -36,7 +36,10 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
 
         let distributors = match distributor::get_all(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] distributorcache init_remote: get_all failed: {}", e);
+                return false;
+            }
         };
 
         self.add_vec(&distributors)

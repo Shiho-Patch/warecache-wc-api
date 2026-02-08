@@ -28,11 +28,12 @@ use crate::ffi_string;
 
 
 #[no_mangle]
-pub extern "C" fn new_bom( name: *const c_char ) -> *mut *mut boms::Bom {
+pub extern "C" fn new_bom( name: *const c_char, prj_ipn: i32 ) -> *mut *mut boms::Bom {
     let name_string = ffi_string::const_cchar_to_string(name);
 
     let bom_data = boms::Bom::new(
         name_string.as_str(),
+        prj_ipn as i64,
         None
      );
 
@@ -543,7 +544,7 @@ mod tests{
     fn ffi_new_bom(){
 
         let name = std::ffi::CString::new("PCB BOM").unwrap().into_raw();
-        let result = new_bom(name);
+        let result = new_bom(name, 42);
 
         let b: boms::Bom;
         unsafe {
@@ -553,6 +554,7 @@ mod tests{
 
         assert_eq!(b.ipn, 0);
         assert_eq!(b.name, String::from("PCB BOM"));
+        assert_eq!(b.project_ipn, 42);
         assert!(b.versions.is_empty());
 
     }
@@ -579,7 +581,7 @@ mod tests{
         let name = "PCB-BOM";
         let version_str = "1.2.3";
         let version = boms::BomVersion::new(version_str);
-        let bom = boms::Bom::new(name, Some(vec![version]));
+        let bom = boms::Bom::new(name, 42, Some(vec![version]));
 
         let expected = bom.clone().to_json();
 
@@ -600,7 +602,7 @@ mod tests{
         let name = "PCB-BOM";
         let version_str = "1.2.3";
         let version = boms::BomVersion::new(version_str);
-        let bom = boms::Bom::new(name, Some(vec![version]));
+        let bom = boms::Bom::new(name, 42, Some(vec![version]));
 
         let expected_json = bom.clone().to_json();
         let expected = boms::Bom::from_json( &expected_json ).unwrap();

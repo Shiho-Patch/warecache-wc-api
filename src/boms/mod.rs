@@ -13,10 +13,10 @@ use serde_json;
 pub struct Bom {
     pub name: String,
     pub ipn: i64,
-    pub project_ipn: Option<i64>,
-    pub project_mpn: Option<String>,
+    pub project_ipn: i64,
     pub time_created: DateTime<Utc>,
     pub time_modified: DateTime<Utc>,
+    #[serde(default)]
     pub versions: Vec<BomVersion>,
 }
 
@@ -47,7 +47,6 @@ pub struct FlatBom {
     pub ipn: i64,
     pub name: String,
     pub project_ipn: i64,
-    pub project_mpn: String,
     pub time_created: DateTime<Utc>,
     pub time_modified: DateTime<Utc>,
 }
@@ -126,7 +125,7 @@ impl Bom {
         return serde_json::to_string( &vector ).unwrap();
     }
 
-    pub fn new( name: &str, vers: Option<Vec<BomVersion>> ) -> Self {
+    pub fn new( name: &str, project_ipn: i64, vers: Option<Vec<BomVersion>> ) -> Self {
         match vers {
             Some(v) => {
                 Self {
@@ -134,8 +133,7 @@ impl Bom {
                     time_created: Utc::now(),
                     time_modified: Utc::now(),
                     name: name.to_string(),
-                    project_ipn: None,
-                    project_mpn: None,
+                    project_ipn,
                     versions: v.clone()
                 }
             },
@@ -145,8 +143,7 @@ impl Bom {
                     time_created: Utc::now(),
                     time_modified: Utc::now(),
                     name: name.to_string(),
-                    project_ipn: None,
-                    project_mpn: None,
+                    project_ipn,
                     versions: Vec::new()
                 }
             }
@@ -214,24 +211,19 @@ pub fn mock_bom() -> Bom {
     };
     let mut version = BomVersion::new("Electrical");
     version.add_item(item);
-    Bom::new("Electrical", Some(vec![version]))
+    Bom::new("Electrical", 12345, Some(vec![version]))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewBom {
     pub name: String,
-    pub versions: Vec<BomVersion>,
+    pub project_ipn: i64,
 }
 
 impl From<NewBom> for Bom {
     fn from(b: NewBom) -> Self {
-        if ( b.versions.len() > 0 ){
-            Bom::new( &b.name, Some(b.versions) )
-        }
-        else {
-            Bom::new( &b.name, None )
-        }
+        Bom::new( &b.name, b.project_ipn, None )
     }
 }
 
@@ -239,7 +231,7 @@ impl Into<NewBom> for Bom {
     fn into(self) -> NewBom {
         NewBom {
             name: self.name,
-            versions: self.versions
+            project_ipn: self.project_ipn,
         }
     }
 }
@@ -279,19 +271,18 @@ mod tests {
     #[test]
     fn test_bom_new_with_versions() {
         let ver = BomVersion::new("1.0");
-        let bom = Bom::new("TestBom", Some(vec![ver.clone()]));
+        let bom = Bom::new("TestBom", 12345, Some(vec![ver.clone()]));
 
         assert_eq!(bom.ipn, 0);
         assert_eq!(bom.name, "TestBom");
         assert_eq!(bom.versions.len(), 1);
         assert_eq!(bom.versions[0].version, "1.0");
-        assert!(bom.project_ipn.is_none());
-        assert!(bom.project_mpn.is_none());
+        assert_eq!(bom.project_ipn, 12345);
     }
 
     #[test]
     fn test_bom_new_without_versions() {
-        let bom = Bom::new("EmptyBom", None);
+        let bom = Bom::new("EmptyBom", 12345, None);
 
         assert_eq!(bom.ipn, 0);
         assert_eq!(bom.name, "EmptyBom");
@@ -302,7 +293,7 @@ mod tests {
 
     #[test]
     fn test_bom_add_ver() {
-        let mut bom = Bom::new("B", None);
+        let mut bom = Bom::new("B", 1, None);
         let ver = BomVersion::new("2.0");
 
         bom.add_ver(ver);
@@ -313,7 +304,7 @@ mod tests {
 
     #[test]
     fn test_bom_add_mult_ver() {
-        let mut bom = Bom::new("B", None);
+        let mut bom = Bom::new("B", 1, None);
         let mut vers = vec![BomVersion::new("a"), BomVersion::new("b")];
 
         bom.add_mult_ver(&mut vers);
@@ -323,7 +314,7 @@ mod tests {
 
     #[test]
     fn test_bom_rm_ver() {
-        let mut bom = Bom::new("B", Some(vec![
+        let mut bom = Bom::new("B", 1, Some(vec![
             BomVersion::new("keep"),
             BomVersion::new("drop"),
         ]));
@@ -336,7 +327,7 @@ mod tests {
 
     #[test]
     fn test_bom_get_ver_found() {
-        let bom = Bom::new("B", Some(vec![BomVersion::new("x")]));
+        let bom = Bom::new("B", 1, Some(vec![BomVersion::new("x")]));
         let result = bom.get_ver("x");
 
         assert!(result.is_some());
@@ -345,7 +336,7 @@ mod tests {
 
     #[test]
     fn test_bom_get_ver_not_found() {
-        let bom = Bom::new("B", None);
+        let bom = Bom::new("B", 1, None);
         assert!(bom.get_ver("missing").is_none());
     }
 
@@ -354,7 +345,7 @@ mod tests {
         let v1 = BomVersion::new("old");
         // v2 is created after v1, so its time_created >= v1.time_created
         let v2 = BomVersion::new("new");
-        let mut bom = Bom::new("B", Some(vec![v1, v2]));
+        let mut bom = Bom::new("B", 1, Some(vec![v1, v2]));
 
         let latest = bom.get_latest_ver();
         assert!(latest.is_some());
@@ -363,27 +354,27 @@ mod tests {
 
     #[test]
     fn test_bom_get_latest_ver_empty() {
-        let mut bom = Bom::new("B", None);
+        let mut bom = Bom::new("B", 1, None);
         assert!(bom.get_latest_ver().is_none());
     }
 
     #[test]
     fn test_bom_get_latest_ver_name() {
         let ver = BomVersion::new("only");
-        let mut bom = Bom::new("B", Some(vec![ver]));
+        let mut bom = Bom::new("B", 1, Some(vec![ver]));
 
         assert_eq!(bom.get_latest_ver_name(), Some("only".to_string()));
     }
 
     #[test]
     fn test_bom_get_latest_ver_name_empty() {
-        let mut bom = Bom::new("B", None);
+        let mut bom = Bom::new("B", 1, None);
         assert!(bom.get_latest_ver_name().is_none());
     }
 
     #[test]
     fn test_bom_get_version_names_some() {
-        let bom = Bom::new("B", Some(vec![
+        let bom = Bom::new("B", 1, Some(vec![
             BomVersion::new("v1"),
             BomVersion::new("v2"),
         ]));
@@ -395,7 +386,7 @@ mod tests {
 
     #[test]
     fn test_bom_get_version_names_none() {
-        let bom = Bom::new("B", None);
+        let bom = Bom::new("B", 1, None);
         assert!(bom.get_version_names().is_none());
     }
 
@@ -488,26 +479,20 @@ mod tests {
 
     #[test]
     fn test_newbom_from_bom() {
-        let bom = mock_bom();
+        let mut bom = mock_bom();
+        bom.project_ipn = 42;
         let new_bom: NewBom = bom.clone().into();
         assert_eq!(new_bom.name, bom.name);
-        assert_eq!(new_bom.versions, bom.versions);
+        assert_eq!(new_bom.project_ipn, 42);
     }
 
     #[test]
-    fn test_bom_from_newbom_with_versions() {
-        let ver = BomVersion::new("v1");
-        let nb = NewBom { name: "NB".into(), versions: vec![ver] };
+    fn test_bom_from_newbom() {
+        let nb = NewBom { name: "NB".into(), project_ipn: 100 };
         let bom: Bom = nb.into();
         assert_eq!(bom.ipn, 0);
         assert_eq!(bom.name, "NB");
-        assert_eq!(bom.versions.len(), 1);
-    }
-
-    #[test]
-    fn test_bom_from_newbom_no_versions() {
-        let nb = NewBom { name: "NB".into(), versions: vec![] };
-        let bom: Bom = nb.into();
+        assert_eq!(bom.project_ipn, 100);
         assert!(bom.versions.is_empty());
     }
 
@@ -529,13 +514,11 @@ mod tests {
             ipn: 42,
             name: "Electrical".to_string(),
             project_ipn: 100,
-            project_mpn: "PRJ-001".to_string(),
             time_created: Utc::now(),
             time_modified: Utc::now(),
         };
         let json = serde_json::to_string(&fb).unwrap();
         assert!(json.contains("\"projectIpn\":100"));
-        assert!(json.contains("\"projectMpn\":\"PRJ-001\""));
         let back: FlatBom = serde_json::from_str(&json).unwrap();
         assert_eq!(back, fb);
     }

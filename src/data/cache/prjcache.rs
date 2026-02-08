@@ -46,7 +46,10 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         /* Get all projects */
         let prj_vec = match api::prj::get_all(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] prjcache init_remote: get_all failed: {}", e);
+                return false;
+            }
         };
 
         /* Add to cache */
@@ -63,7 +66,10 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
         let new_prj = match api::prj::new(config, token, value) {
             Ok(p) => p,
-            Err(_) => return None
+            Err(e) => {
+                eprintln!("[wc-api] prjcache add_remote failed: {}", e);
+                return None;
+            }
         };
 
         if ! self.add( &new_prj.ipn, &new_prj) {

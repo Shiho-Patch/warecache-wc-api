@@ -260,12 +260,38 @@ impl DataCache {
 
             let mut write_lock = self.write().unwrap();
 
-            write_lock.part_type.init_remote(&config, &token);
-            write_lock.bom.init_remote(&config, &token);
-            write_lock.prj.init_remote(&config, &token);
-            write_lock.production_sources.init_remote(&config, &token);
-            write_lock.production_orders.init_remote(&config, &token);
-            write_lock.distributors.init_remote(&config, &token);
+            let mut all_ok = true;
+
+            if !write_lock.part_type.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: part_type.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.bom.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: bom.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.prj.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: prj.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.production_sources.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: production_sources.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.production_orders.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: production_orders.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.distributors.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: distributors.init_remote failed");
+                all_ok = false;
+            }
+
+            if !all_ok {
+                eprintln!("[wc-api] init: one or more cache types failed to initialize");
+                return false;
+            }
+
             write_lock.state.store(true, Ordering::SeqCst);
             let now = Utc::now();
             write_lock.last_updated = Some(now);

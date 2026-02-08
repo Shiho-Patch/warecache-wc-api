@@ -7,6 +7,7 @@ use std::{ffi::c_char, ptr};
 
 use crate::api::config;
 use crate::parts;
+use crate::parts::history;
 use crate::boms;
 use crate::prjs;
 use crate::sensors;
@@ -1783,6 +1784,16 @@ pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, cont
 
 
 #[no_mangle]
+pub extern "C" fn free_container_vec( ptr: *mut *mut containers::Container, len: usize ) -> bool {
+    ffi_string::free_boxed_vec(ptr, len)
+}
+
+#[no_mangle]
+pub extern "C" fn free_sensor_vec( ptr: *mut *mut sensors::Sensor, len: usize ) -> bool {
+    ffi_string::free_boxed_vec(ptr, len)
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_num_container( ptr: *mut *mut data::DataCache ) -> usize {
     if ptr.is_null() {
         return 0;
@@ -2414,6 +2425,199 @@ pub extern "C" fn cache_get_last_sync_time(ptr: *mut *mut data::DataCache) -> u6
     let cache_ref: &data::DataCache;
     unsafe { cache_ref = & **ptr; }
     cache_ref.get_last_sync_time() as u64
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Stock History FFI
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/// Fetch the stock history for a part from the server.
+/// Returns a PartStockHistory** on success, NULL on failure.
+#[no_mangle]
+pub extern "C" fn cache_get_stock_history(
+    ptr: *mut *mut data::DataCache,
+    ptype: *const c_char,
+    ipn: u64,
+) -> *mut *mut history::PartStockHistory {
+    if ptr.is_null() || ptype.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
+
+    match api::part::get_stock_history(&config, &token, &ptype_str, ipn as i64) {
+        Ok(h) => Box::into_raw(Box::new(Box::into_raw(Box::new(h)))),
+        Err(e) => {
+            eprintln!("[wc-api] cache_get_stock_history failed: {}", e);
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Free a PartStockHistory allocated by cache_get_stock_history.
+#[no_mangle]
+pub extern "C" fn free_stock_history( ptr: *mut *mut history::PartStockHistory ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let inner = Box::from_raw(ptr);
+        if !(*inner).is_null() {
+            let _ = Box::from_raw(*inner);
+        }
+    }
+    true
+}
+
+/// Get the Part from a PartStockHistory.
+/// The returned Part** is a new allocation that must be freed with free_part.
+#[no_mangle]
+pub extern "C" fn stock_history_get_part( ptr: *mut *mut history::PartStockHistory ) -> *mut *mut parts::Part {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        let history_ref = &**ptr;
+        Box::into_raw(Box::new(Box::into_raw(Box::new(history_ref.part.clone()))))
+    }
+}
+
+/// Get the number of entries in a PartStockHistory.
+#[no_mangle]
+pub extern "C" fn stock_history_get_entry_count( ptr: *mut *mut history::PartStockHistory ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        (**ptr).entries.len()
+    }
+}
+
+/// Get a stock history entry by index.
+/// The returned PartStockHistoryEntry** is a new allocation that must be freed with free_stock_history_entry.
+#[no_mangle]
+pub extern "C" fn stock_history_get_entry(
+    ptr: *mut *mut history::PartStockHistory,
+    index: usize,
+) -> *mut *mut history::PartStockHistoryEntry {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        let history_ref = &**ptr;
+        if index >= history_ref.entries.len() {
+            return ptr::null_mut();
+        }
+        Box::into_raw(Box::new(Box::into_raw(Box::new(history_ref.entries[index].clone()))))
+    }
+}
+
+/// Free a PartStockHistoryEntry allocated by stock_history_get_entry.
+#[no_mangle]
+pub extern "C" fn free_stock_history_entry( ptr: *mut *mut history::PartStockHistoryEntry ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let inner = Box::from_raw(ptr);
+        if !(*inner).is_null() {
+            let _ = Box::from_raw(*inner);
+        }
+    }
+    true
+}
+
+/// Get the sensor serial number from a stock history entry.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_sensor_sn( ptr: *mut *mut history::PartStockHistoryEntry ) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        ffi_string::string_to_cchar_ptr((**ptr).sensor_sn.clone())
+    }
+}
+
+/// Get the quantity from a stock history entry.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_quantity( ptr: *mut *mut history::PartStockHistoryEntry ) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        (**ptr).quantity
+    }
+}
+
+/// Get the timestamp (unix seconds) from a stock history entry.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_timestamp( ptr: *mut *mut history::PartStockHistoryEntry ) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        (**ptr).timestamp.timestamp()
+    }
+}
+
+/// Get the part type from a stock history entry. Returns NULL if not set.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_part_type( ptr: *mut *mut history::PartStockHistoryEntry ) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        match &(**ptr).part_type {
+            Some(pt) => ffi_string::string_to_cchar_ptr(pt.clone()),
+            None => ptr::null_mut()
+        }
+    }
+}
+
+/// Get the part IPN from a stock history entry. Returns -1 if not set.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_part_ipn( ptr: *mut *mut history::PartStockHistoryEntry ) -> i64 {
+    if ptr.is_null() {
+        return -1;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return -1;
+        }
+        match (**ptr).part_ipn {
+            Some(ipn) => ipn,
+            None => -1
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use crate::parts;
 use crate::parts::history;
 use crate::api::distributor;
+use crate::api::part_type;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
@@ -158,7 +159,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
 
 pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<String>, String> {
 
-    let uri = config.get_uri("parts");
+    let uri = config.get_uri("part_types");
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
@@ -166,10 +167,10 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<Vec<String>>() {
+                    match response.json::<Vec<part_type::PartType>>() {
                         Ok(v) => {
-                            return Ok(v);
+                            let names: Vec<String> = v.into_iter().map(|pt| pt.name).collect();
+                            return Ok(names);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -181,7 +182,7 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
                     return Err(String::from("Client sent incorrect data"));
                 },
                 reqwest::StatusCode::FORBIDDEN => {
-                    return Err(String::from("Client user is not allowed to access part"));
+                    return Err(String::from("Client user is not allowed to access part types"));
                 },
                 reqwest::StatusCode::NOT_FOUND => {
                     return Err(String::from("No part types exist"));
@@ -364,7 +365,7 @@ mod integration_tests {
     }
 
     fn server_token(cfg: &config::Config) -> auth::AuthToken {
-        auth::login(cfg, "admin", "admin123").unwrap()
+        auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
     }
 
     #[test]

@@ -32,13 +32,17 @@ pub extern "C" fn free_string_boxed( ptr: *mut *mut c_char ) -> bool {
 }
 
 #[no_mangle]
-pub extern "C" fn free_string_vec( ptr: *mut *mut *mut c_char, len: usize ) -> bool {
+pub extern "C" fn free_string_vec( ptr: *mut *mut c_char, len: usize ) -> bool {
     if ptr.is_null(){
         return false;
     }
-    unsafe {        
-        let data = Box::from_raw(*ptr);
-        let _ = Vec::from_raw_parts(*data, len, len);
+    unsafe {
+        let vec = Vec::from_raw_parts(ptr, len, len);
+        for s in vec {
+            if !s.is_null() {
+                let _ = std::ffi::CString::from_raw(s);
+            }
+        }
     }
     return true;
 }
@@ -55,17 +59,22 @@ pub extern "C" fn free_u64_vec( ptr: *mut u64, len: usize ) -> bool {
     return true;
 }
 
-// #[no_mangle]
-// pub extern "C" fn free_rust_vec<T>( ptr: *mut T, len: usize ) -> bool {
-//     if ptr.is_null(){
-//         return false;
-//     }
-//     unsafe {
-//         //let data = Box::from_raw(ptr);
-//         let _ = Vec::from_raw_parts(ptr, len, len);
-//     }
-//     return true;
-// }
+/// Free a Vec of Box-allocated items produced by vec_to_dptr.
+/// Each element was allocated with Box::into_raw, outer array with Vec::as_mut_ptr + mem::forget.
+pub fn free_boxed_vec<T>( ptr: *mut *mut T, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let vec = Vec::from_raw_parts(ptr, len, len);
+        for item in vec {
+            if !item.is_null() {
+                let _ = Box::from_raw(item);
+            }
+        }
+    }
+    return true;
+}
 
 pub fn ptr_to_vec<T>( ptr: *mut *mut T, len: usize) -> Option<Vec<T>> {
     if ptr.is_null(){
