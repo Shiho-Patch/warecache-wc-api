@@ -177,7 +177,7 @@ impl PrjCache {
         for prj in self.values() {
             if let Some(ver) = prj.get_latest_ver() {
                 for subprj in ver.subprjs {
-                    subprj_ipns.push(subprj.ipn);
+                    subprj_ipns.push(subprj.ipn as i64);
                 }
             }
         }

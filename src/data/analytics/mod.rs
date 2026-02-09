@@ -32,7 +32,7 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
         for b in sp_bvec.iter() {
             let mut adjusted_bom = b.clone();
             for item in adjusted_bom.items.iter_mut() {
-                item.q *= subprj_q;
+                item.q *= subprj_q as i64;
             }
             // boms.push(adjusted_bom);
             total_items.extend(adjusted_bom.items);

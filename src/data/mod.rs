@@ -386,9 +386,9 @@ impl DataCache {
     }
 
     /// Login with a configurable TTL (in seconds). Pass 0 for no expiry.
-    pub fn login_with_ttl( self: &mut Self, user: &str, pass: &str, ttl_seconds: i64 ) -> bool {
+    pub fn login_with_ttl( self: &mut Self, user: &str, pass: &str, _ttl_seconds: i64 ) -> bool {
         let config = self.read().unwrap().config.clone();
-        match api::auth::login_with_ttl(&config, user, pass, ttl_seconds) {
+        match api::auth::login(&config, user, pass) {
             Ok(token) => {
                 self.write().unwrap().token = Some(token);
                 return true;

@@ -18,7 +18,7 @@ pub struct Prj {
     pub name: String,
     pub ipn: i64,
     pub mfg: String,
-    #[serde(alias = "mpn")]
+    #[serde(rename = "mpn")]
     pub pn: String,
     pub output_ptype: Option<String>,
     pub time_created: DateTime<Utc>,
@@ -102,7 +102,7 @@ impl PrjVersion {
         self.subprjs.push(subprj);
     }
 
-    pub fn rm_subprj( &mut self, ipn: i64, version: &str ) {
+    pub fn rm_subprj( &mut self, ipn: i32, version: &str ) {
         self.subprjs.retain( |x| (x.ipn != ipn)&&(x.version != version) );
     }
 
@@ -110,7 +110,7 @@ impl PrjVersion {
         return self.subprjs.len();
     }
 
-    pub fn get_all_subprj_ipns( self: &mut Self ) -> Vec<i64> {
+    pub fn get_all_subprj_ipns( self: &mut Self ) -> Vec<i32> {
         self.subprjs.iter().map(|x| x.ipn ).collect()
     }
 
@@ -118,7 +118,7 @@ impl PrjVersion {
         return self.subprjs[idx].clone();
     }
 
-    pub fn get_subprj_from_ipn( &self, ipn: i64 ) -> Subprj {
+    pub fn get_subprj_from_ipn( &self, ipn: i32 ) -> Subprj {
         return self.subprjs.iter().find( |v| v.ipn == ipn).unwrap().clone();
     }
 
@@ -159,11 +159,10 @@ impl Display for PrjBom {
 
 #[serde(rename_all = "camelCase")]
 pub struct Subprj {
-    pub child_mpn: String,
-    #[serde(rename = "childVersion")]
+    pub ipn: i32,
     pub version: String,
-    pub ipn: i64,
-    pub q: i64,
+    #[serde(rename = "quantity")]
+    pub q: i32,
 }
 
 impl Display for Subprj {
@@ -273,7 +272,7 @@ impl Prj {
     }
 
     /// Takes version number, returns all subprojects of that version number
-    pub fn get_all_subprj_ipns( self: &mut Self, ver: &str) -> Option<Vec<i64>> {
+    pub fn get_all_subprj_ipns( self: &mut Self, ver: &str) -> Option<Vec<i32>> {
         match self.get_ver_mut(ver) {
             Some(v) => Some(v.get_all_subprj_ipns()),
             None => None
@@ -325,7 +324,7 @@ impl Prj {
     }
 
     /// Wrapper for removing version subprj
-    pub fn rm_version_subprj( self: &mut Self, ver: &str, sub_ver: &str, ipn: i64 ) -> bool {
+    pub fn rm_version_subprj( self: &mut Self, ver: &str, sub_ver: &str, ipn: i32 ) -> bool {
         match self.get_ver_mut(ver) {
             Some(v) => {
                 v.rm_subprj(ipn, sub_ver);
@@ -415,7 +414,6 @@ pub fn mock_prj() -> Prj{
         quantity: 1,
     };
     let subprj = Subprj {
-        child_mpn: String::from("20-2000-0001"),
         ipn: 13458,
         version: String::from("6.2.1"),
         q: 2
@@ -580,7 +578,7 @@ mod tests {
     #[test]
     fn test_prj_version_subprj_crud() {
         let mut pv = PrjVersion::new("1.0", "A", None, None);
-        let sub = Subprj { child_mpn: "PN".into(), ipn: 200, version: "s1".into(), q: 5 };
+        let sub = Subprj { ipn: 200, version: "s1".into(), q: 5 };
 
         pv.add_subprj(sub.clone());
         assert_eq!(pv.get_total_subprjs(), 1);
@@ -627,15 +625,15 @@ mod tests {
         let mut prj = Prj::new(1, "P", "PN", Some(vec![
             PrjVersion::new("v1", "A", None, None),
         ]));
-        let sub = Subprj { child_mpn: "PN".into(), ipn: 300, version: "sv".into(), q: 1 };
+        let sub = Subprj { ipn: 300, version: "sv".into(), q: 1 };
 
         assert!(prj.add_version_subprj("v1", sub));
-        assert!(!prj.add_version_subprj("nonexistent", Subprj { child_mpn: "X".into(), ipn: 1, version: "x".into(), q: 1 }));
+        assert!(!prj.add_version_subprj("nonexistent", Subprj { ipn: 1, version: "x".into(), q: 1 }));
     }
 
     #[test]
     fn test_prj_rm_version_subprj() {
-        let sub = Subprj { child_mpn: "PN".into(), ipn: 300, version: "sv".into(), q: 1 };
+        let sub = Subprj { ipn: 300, version: "sv".into(), q: 1 };
         let mut prj = Prj::new(1, "P", "PN", Some(vec![
             PrjVersion::new("v1", "A", None, Some(vec![sub])),
         ]));

@@ -410,10 +410,9 @@ pub extern "C" fn prj_version_add_subprj(ptr: *mut *mut prjs::Prj, prj_version: 
     }
 
     let subprj = prjs::Subprj {
-        child_mpn: String::new(),
-        ipn: ipn as i64,
+        ipn: ipn as i32,
         version: subver_string,
-        q: q as i64
+        q: q as i32
     };
 
     /* Find the specific version, and add the item to it */
@@ -446,12 +445,11 @@ pub extern "C" fn prj_version_edit_subprj(ptr: *mut *mut prjs::Prj, prj_version:
     }
 
     let subprj = prjs::Subprj {
-        child_mpn: String::new(),
-        ipn: ipn as i64,
+        ipn: ipn as i32,
         version: subver_string.clone(),
-        q: q as i64
+        q: q as i32
     };
-    if (prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn as i64) ) {
+    if (prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn as i32) ) {
         return prj_ref.add_version_subprj(&prjver_string, subprj);
     }
     else {
@@ -486,7 +484,7 @@ pub extern "C" fn prj_version_rm_subprj(ptr: *mut *mut prjs::Prj, prj_version: *
         prj_ref = &mut **ptr;
     }
 
-    return prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn as i64);
+    return prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn as i32);
 }
 
 #[no_mangle]
