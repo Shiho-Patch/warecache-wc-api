@@ -57,13 +57,7 @@ pub extern "C" fn free_part_vec( ptr: *mut *mut *mut parts::Part, len: usize ) -
         return false;
     }
 
-    unsafe {
-        let _ = Vec::from_raw_parts(ptr, len, len);
-    }
-
-    // let _ = ffi_string::dptr_to_vec::<parts::Part>(ptr, len);
-    // let _ = ptr;
-    return true;
+    return ffi_string::free_boxed_vec(ptr, len);
 }
 
 /* Serialize the part */

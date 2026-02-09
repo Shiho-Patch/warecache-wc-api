@@ -1515,27 +1515,12 @@ pub extern "C" fn cache_get_bom_from_prj_version( ptr: *mut *mut data::DataCache
     let ver_str = ffi_string::const_cchar_to_string(version);
     let name_str = ffi_string::const_cchar_to_string(name);
 
+    let boms = cache_ref.get_boms_for_prj_version(ipn as i64, &ver_str);
 
-    // TODO: Broken, need to figure out why there are issues with trying to find the correct BOM
-    // let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
-
-    // /* Check for name in bom_vec */
-    // if bom_vec.contains(&name_str) {
-    //     return std::ptr::null_mut();
-    // }
-
-    std::mem::forget(version);
-    std::mem::forget(name);
-
-    let boms = cache_ref.read().unwrap().bom.search(&name_str);
-
-    if boms.len() == 1 {
-        return Box::into_raw(Box::new(Box::into_raw(Box::new(boms[0].clone()))));
+    match boms.into_iter().find(|b| b.name == name_str) {
+        Some(bom) => Box::into_raw(Box::new(Box::into_raw(Box::new(bom)))),
+        None => std::ptr::null_mut(),
     }
-    else {
-        return std::ptr::null_mut();
-    }
-
 }
 
 /// Use Query string to search for bom by name

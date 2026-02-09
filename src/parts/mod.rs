@@ -417,7 +417,7 @@ impl Part{
     }
 
     pub fn rm_dist( self: &mut Self, dist: &str) {
-        self.info.remove( dist );
+        self.dist.remove( dist );
     }
 
     pub fn add_dist_price( self: &mut Self, name: &str, price: f64, q: i64 ) {

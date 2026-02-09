@@ -90,7 +90,7 @@ impl BomVersion {
     }
 
     pub fn rm_item( &mut self, ptype: &str, ipn: i64) {
-        self.items.retain( |x| (x.ipn != ipn)&&(x.type_field != ptype) );
+        self.items.retain( |x| !(x.ipn == ipn && x.type_field == ptype) );
     }
 
     pub fn get_total_items( &self ) -> usize {
