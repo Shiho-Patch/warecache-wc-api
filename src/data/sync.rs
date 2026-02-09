@@ -6,10 +6,27 @@ use chrono::Utc;
 use super::DataCache;
 
 impl DataCache {
-    /// Check if incremental sync is needed (i.e., there is a last_sync_time set).
+    /// Check if incremental sync is needed by querying the changelog for entries
+    /// since the last sync time. Returns false if never synced, no token, or
+    /// the server is unreachable.
     pub fn check_sync_needed( self: &Self ) -> bool {
-        let read_lock = self.read().unwrap();
-        read_lock.last_sync_time.is_some() && read_lock.state.load(std::sync::atomic::Ordering::SeqCst)
+        let (config, token, since) = {
+            let read_lock = self.read().unwrap();
+            let since = match read_lock.last_sync_time {
+                Some(dt) => dt,
+                None => return false
+            };
+            let token = match read_lock.token.clone() {
+                Some(t) => t,
+                None => return false
+            };
+            (read_lock.config.clone(), token, since)
+        };
+        // Read lock released before network call
+        match api::changelog::get_since(&config, &token, since) {
+            Ok(entries) => !entries.is_empty(),
+            Err(_) => false
+        }
     }
 
     /// Get the last sync timestamp as Unix epoch seconds. Returns 0 if never synced.

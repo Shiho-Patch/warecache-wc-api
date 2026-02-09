@@ -1339,6 +1339,29 @@ pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, p
     return retval.1;
 }
 
+/// Search for parts by MPN across all part types
+#[no_mangle]
+pub extern "C" fn cache_search_all_part_mpn( ptr: *mut *mut data::DataCache, query: *const c_char, parts: *mut *mut *mut *mut parts::Part ) -> usize {
+    if ptr.is_null() || query.is_null() || parts.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+
+    let part_vec = cache_ref.read().unwrap().part_type.search_all_inner(&query_str);
+
+    let retval = ffi_string::vec_to_tptr(part_vec);
+    unsafe {
+        *parts = retval.0;
+    }
+    return retval.1;
+}
+
 /// Use Query string to search for part type
 #[no_mangle]
 pub extern "C" fn cache_search_ptype( ptr: *mut *mut data::DataCache, query: *const c_char, ptypes: *mut *mut *mut c_char) -> usize {
