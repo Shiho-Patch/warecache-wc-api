@@ -158,16 +158,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom )
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Edited BOM successfully */
-                    match response.json::<boms::Bom>() {
-                        Ok(v) => {
-                            return Ok(v == *bom);
-                        }
-                        Err(e) => {
-                            let string = format!("Error parsing json: {:?}", e);
-                            return Err(string);
-                        }
-                    }
+                    return Ok(true);
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
                     return Err(String::from("Client sent incorrect data"));

@@ -784,9 +784,13 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
         None => return false
     };
 
-    let _ = cache_ref.write().unwrap().prj.add_remote( &config, &token, &prj_ref.ipn, &prj_ref.clone());
-
-    return true;
+    match cache_ref.write().unwrap().prj.add_remote( &config, &token, &prj_ref.ipn, &prj_ref.clone()) {
+        Some(new_ipn) => {
+            prj_ref.ipn = new_ipn;
+            true
+        }
+        None => false
+    }
 }
 
 #[no_mangle]
