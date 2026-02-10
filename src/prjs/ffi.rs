@@ -385,6 +385,34 @@ pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, versio
 }
 
 #[no_mangle]
+pub extern "C" fn prj_get_version_subprjs_versions( ptr: *mut *mut prjs::Prj, version: *const c_char, versions_out: *mut *mut *mut c_char ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() || versions_out.is_null() {
+            return 0;
+        }
+    }
+
+    let prj_ref: &prjs::Prj;
+    unsafe{
+        prj_ref = &**ptr;
+    }
+
+    let version_string = ffi_string::const_cchar_to_string(version);
+
+    let ver_strings: Vec<String> = match prj_ref.get_all_subprj_versions(&version_string) {
+        Some(v) => v,
+        None => return 0
+    };
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(ver_strings);
+    unsafe {
+        *versions_out = retval.0;
+    }
+
+    return retval.1;
+}
+
+#[no_mangle]
 pub extern "C" fn prj_version_add_subprj(ptr: *mut *mut prjs::Prj, prj_version: *const c_char, sub_version: *const c_char, ipn: u64, q: u64) -> bool {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {

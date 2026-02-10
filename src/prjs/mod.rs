@@ -114,6 +114,10 @@ impl PrjVersion {
         self.subprjs.iter().map(|x| x.ipn ).collect()
     }
 
+    pub fn get_all_subprj_versions( &self ) -> Vec<String> {
+        self.subprjs.iter().map(|x| x.version.clone() ).collect()
+    }
+
     pub fn get_subprj_from_idx( &self, idx: usize) -> Subprj {
         return self.subprjs[idx].clone();
     }
@@ -275,6 +279,14 @@ impl Prj {
     pub fn get_all_subprj_ipns( self: &mut Self, ver: &str) -> Option<Vec<i32>> {
         match self.get_ver_mut(ver) {
             Some(v) => Some(v.get_all_subprj_ipns()),
+            None => None
+        }
+    }
+
+    /// Takes version number, returns all subproject version strings
+    pub fn get_all_subprj_versions( &self, ver: &str) -> Option<Vec<String>> {
+        match self.get_ver(ver) {
+            Some(v) => Some(v.get_all_subprj_versions()),
             None => None
         }
     }
