@@ -1,3 +1,5 @@
+#![allow(forgetting_copy_types)]
+
 use std::{ffi::c_char, ptr};
 use crate::boms;
 use crate::ffi_string;
@@ -26,12 +28,12 @@ use crate::ffi_string;
 
 
 #[no_mangle]
-pub extern "C" fn new_bom( name: *mut c_char ) -> *mut *mut boms::Bom {
-    let name_string= ffi_string::cchar_to_string(name);
+pub extern "C" fn new_bom( name: *const c_char, prj_ipn: i32 ) -> *mut *mut boms::Bom {
+    let name_string = ffi_string::const_cchar_to_string(name);
 
     let bom_data = boms::Bom::new(
-        0,
-        name_string.clone().as_str(),
+        name_string.as_str(),
+        prj_ipn as i64,
         None
      );
 
@@ -44,7 +46,30 @@ pub extern "C" fn free_bom( ptr: *mut *mut boms::Bom  ) -> bool {
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
+        }
+        else {
+            let _ = Box::from_raw(*reference);
+        }
+    }
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn free_item( ptr: *mut *mut boms::Item  ) -> bool {
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
+        }
+        else {
+            let _ = Box::from_raw(*reference);
+        }
     }
     return true;
 }
@@ -90,6 +115,44 @@ pub extern "C" fn bom_from_json( json: *mut *mut c_char ) -> *mut *mut boms::Bom
     }
 }
 
+#[no_mangle]
+pub extern "C" fn bom_get_name( ptr: *mut *mut boms::Bom, name: *mut *mut c_char ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || name.is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    let len = bom_ref.name.len();
+    let name_string = ffi_string::string_to_cchar(bom_ref.name.clone());
+    unsafe {
+        *name = name_string;
+    }
+    return len;
+
+}
+
+#[no_mangle]
+pub extern "C" fn bom_get_ipn( ptr: *mut *mut boms::Bom) -> u64 {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return 0;
+        }
+    }
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    return bom_ref.ipn as u64;
+
+}
 
 
 #[no_mangle]
@@ -139,6 +202,28 @@ pub extern "C" fn bom_rm_version( ptr: *mut *mut boms::Bom, version: *const c_ch
 }
 
 #[no_mangle]
+pub extern "C" fn bom_version_item_len(ptr: *mut *mut boms::Bom, version: *const c_char) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() {
+            return 0;
+        }
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    match bom_ref.get_ver(&ver_string) {
+        Some(bver) => bver.items.len(),
+        None => 0
+    }
+
+}
+
+#[no_mangle]
 pub extern "C" fn bom_version_add_item(ptr: *mut *mut boms::Bom, version: *const c_char,  ptype: *const c_char, ipn: u64, q: u64) -> bool {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
@@ -164,12 +249,13 @@ pub extern "C" fn bom_version_add_item(ptr: *mut *mut boms::Bom, version: *const
 
     let item = boms::Item {
         type_field: ffi_string::const_cchar_to_string(ptype),
-        ipn: ipn,
-        q: q
+        ipn: ipn as i64,
+        q: q as i64,
+        line_number: 0,
     };
 
     /* Find the specific version, and add the item to it */
-    match bom_ref.get_ver(&ver_string){
+    match bom_ref.get_ver_mut(&ver_string){
         Some(v) => v.add_item(item),
         None => return false
     };
@@ -205,18 +291,50 @@ pub extern "C" fn bom_version_edit_item(ptr: *mut *mut boms::Bom, version: *cons
 
     let item = boms::Item {
         type_field: ffi_string::const_cchar_to_string(ptype),
-        ipn: ipn,
-        q: q
+        ipn: ipn as i64,
+        q: q as i64,
+        line_number: 0,
     };
 
     /* Find the specific version, and add the item to it */
-    match bom_ref.get_ver(&ver_string){
+    match bom_ref.get_ver_mut(&ver_string){
         Some(v) => v.edit_item(item),
         None => return false
     };
 
 
     return true;
+
+}
+
+#[no_mangle]
+pub extern "C" fn bom_version_get_item(ptr: *mut *mut boms::Bom, version: *const c_char,  idx: usize) -> *mut *mut boms::Item {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+
+        if version.is_null() {
+            return ptr::null_mut();
+        }
+
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let bom_ref: &mut boms::Bom;
+    unsafe{
+        bom_ref = &mut **ptr;
+    }
+
+    /* Find the specific version, and add the item to it */
+    let item = match bom_ref.get_ver(&ver_string) {
+        Some(v) => v.get_item_from_idx(idx),
+        None => return ptr::null_mut()
+
+    };
+
+    return Box::into_raw(Box::new(Box::into_raw(Box::new(item.clone()))));
 
 }
 
@@ -245,8 +363,8 @@ pub extern "C" fn bom_version_rm_item(ptr: *mut *mut boms::Bom, version: *const 
     }
 
     /* Find the specific version, and add the item to it */
-    match bom_ref.get_ver(&ver_string) {
-        Some(v) => v.rm_item(ffi_string::const_cchar_to_string(ptype).as_str(), ipn),
+    match bom_ref.get_ver_mut(&ver_string) {
+        Some(v) => v.rm_item(ffi_string::const_cchar_to_string(ptype).as_str(), ipn as i64),
         None => return false
     }
 
@@ -335,7 +453,7 @@ pub extern "C" fn bom_get_time_created( ptr: *mut *mut boms::Bom ) -> u64 {
         bom_ref = &mut **ptr;
     }
 
-    return bom_ref.time_created;
+    return bom_ref.time_created.timestamp() as u64;
 }
 
 #[no_mangle]
@@ -351,7 +469,7 @@ pub extern "C" fn bom_get_time_mod( ptr: *mut *mut boms::Bom ) -> u64 {
         bom_ref = &mut **ptr;
     }
 
-    return bom_ref.time_mod;
+    return bom_ref.time_modified.timestamp() as u64;
 }
 
 #[no_mangle]
@@ -373,7 +491,49 @@ pub extern "C" fn bom_get_version_time_created( ptr: *mut *mut boms::Bom, versio
         None => return 0
     };
 
-    return ver.time_created;
+    return ver.time_created.timestamp() as u64;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_item_get_ipn(ptr: *mut *mut boms::Item ) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe {
+        item_ref = &mut **ptr;
+    }
+    return item_ref.ipn as u64;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_item_get_q(ptr: *mut *mut boms::Item ) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe {
+        item_ref = &mut **ptr;
+    }
+    return item_ref.q as u64;
+}
+
+#[no_mangle]
+pub extern "C" fn bom_item_get_ptype(ptr: *mut *mut boms::Item ) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let item_ref: &mut boms::Item;
+    unsafe {
+        item_ref = &mut **ptr;
+    }
+    let ptype = item_ref.type_field.clone();
+
+    return ffi_string::string_to_cchar_ptr(ptype);
+
 }
 
 #[cfg(test)]
@@ -384,7 +544,7 @@ mod tests{
     fn ffi_new_bom(){
 
         let name = std::ffi::CString::new("PCB BOM").unwrap().into_raw();
-        let result = new_bom(name);
+        let result = new_bom(name, 42);
 
         let b: boms::Bom;
         unsafe {
@@ -394,8 +554,7 @@ mod tests{
 
         assert_eq!(b.ipn, 0);
         assert_eq!(b.name, String::from("PCB BOM"));
-        assert_ne!(b.time_created, 0);
-        assert_ne!(b.time_mod, 0);
+        assert_eq!(b.project_ipn, 42);
         assert!(b.versions.is_empty());
 
     }
@@ -419,11 +578,10 @@ mod tests{
 
     #[test]
     fn ffi_bom_to_json(){
-        let ipn = 100;
         let name = "PCB-BOM";
         let version_str = "1.2.3";
         let version = boms::BomVersion::new(version_str);
-        let bom = boms::Bom::new(ipn, name, Some(vec![version]));
+        let bom = boms::Bom::new(name, 42, Some(vec![version]));
 
         let expected = bom.clone().to_json();
 
@@ -441,11 +599,10 @@ mod tests{
 
     #[test]
     fn ffi_bom_from_json(){
-        let ipn = 100;
         let name = "PCB-BOM";
         let version_str = "1.2.3";
         let version = boms::BomVersion::new(version_str);
-        let bom = boms::Bom::new(ipn, name, Some(vec![version]));
+        let bom = boms::Bom::new(name, 42, Some(vec![version]));
 
         let expected_json = bom.clone().to_json();
         let expected = boms::Bom::from_json( &expected_json ).unwrap();

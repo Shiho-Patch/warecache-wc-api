@@ -1,9 +1,12 @@
 use std::collections::HashMap;
 
+use serde::{Serialize, Deserialize};
+
 // use crate::data::search;
 use crate::api::config;
+use crate::api::auth;
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Item<K, V> {
     pub key: K,
     pub value: V
@@ -27,9 +30,12 @@ pub trait IntoItem<K> {
     fn into_item(&self) -> Item<K, Self> where Self: Sized;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(bound(serialize = "K: Serialize + PartialEq + Clone, V: Serialize + Clone",
+              deserialize = "K: Deserialize<'de> + PartialEq + Clone, V: Deserialize<'de> + Clone"))]
 pub struct Cache<K: PartialEq + Clone, V: Clone> {
     data: Vec<Item<K, V>>,
+    #[serde(skip)]
     selected: Option<K>,
 }
 
@@ -232,25 +238,28 @@ impl<K: PartialEq + Clone, V: Clone + IntoItem<K>> Cache<K, V> {
 /// Synchronized writethrough options for cache
 pub trait RemoteConnection<K, V> {
     /// Initialize cache from remote server
-    fn init_remote( self: &mut Self, config: &config::Config ) -> bool;
+    fn init_remote( self: &mut Self, config: &config::Config, token: &auth::AuthToken ) -> bool;
 
     // Add key value pair with write through
-    fn add_remote(self: &mut Self, config: &config::Config, key: &K, value: &V ) -> Option<u64>;
-    
+    fn add_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K, value: &V ) -> Option<i64>;
+
     // Add vector of items to cache with write through
-    fn add_vec_remote(self: &mut Self, config: &config::Config, items: &Vec<V> ) -> bool;
+    fn add_vec_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, items: &Vec<V> ) -> bool;
 
     /// Get item from server, add to local. Fails if exists
-    fn get_remote(self: &mut Self, config: &config::Config, key: &K) -> bool;
+    fn get_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K) -> bool;
 
-    /// Edit remote from local; opposite of update 
-    fn edit_remote(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+    /// Edit remote from local; opposite of update
+    fn edit_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K ) -> bool;
 
     /// Update local from remote; opposite of edit
-    fn update_local(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+    fn update_local(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K ) -> bool;
 
     /// Remove key value pair with write through
-    fn rm_remote(self: &mut Self, config: &config::Config, key: &K ) -> bool;
+    fn rm_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken, key: &K ) -> bool;
+
+    /// Import new items from remote
+    fn import_remote(self: &mut Self, config: &config::Config, token: &auth::AuthToken ) -> &mut Self;
 }
 
 
@@ -335,25 +344,28 @@ pub trait NestedCache<UK, K, V> {
 
 pub trait RemoteInner<UK, K, V> {
     /// Initialize cache from remote server for inner cache
-    fn init_remote_inner( self: &mut Self, upper: &UK, config: &config::Config ) -> bool;
+    fn init_remote_inner( self: &mut Self, upper: &UK, config: &config::Config, token: &auth::AuthToken ) -> bool;
 
     // Add key value pair with write through for inner cache
-    fn add_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K, value: &V ) -> Option<u64>;
-    
+    fn add_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K, value: &V ) -> Option<i64>;
+
     // Add vector of items to cache with write through for inner cache
-    fn add_vec_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, items: &Vec<V> ) -> bool;
+    fn add_vec_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, items: &Vec<V> ) -> bool;
 
     /// Get item from server, add to local inner cache. Fails if exists
-    fn get_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K) -> bool;
+    fn get_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K) -> bool;
 
-    /// Edit remote from local for inner cache; opposite of update 
-    fn edit_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+    /// Edit remote from local for inner cache; opposite of update
+    fn edit_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K ) -> bool;
 
     /// Update local from remote for inner cache; opposite of edit
-    fn update_local_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+    fn update_local_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K ) -> bool;
 
     /// Remove key value pair with write through for inner cache
-    fn rm_remote_inner(self: &mut Self, config: &config::Config, upper: &UK, key: &K ) -> bool;
+    fn rm_remote_inner(self: &mut Self, config: &config::Config, token: &auth::AuthToken, upper: &UK, key: &K ) -> bool;
+
+    /// Import new items from remote, into inner cache
+    fn import_remote_inner(self: &mut Self, upper: &UK, config: &config::Config, token: &auth::AuthToken ) -> bool;
 }
 
 #[cfg(test)]
@@ -386,6 +398,21 @@ mod tests{
         fn into_item(&self) -> Item<u64, Self> where Self: Sized {
             Item {
                 key: self.ipn,
+                value: self.clone()
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    struct TestItemStringString {
+        ipn: String,
+        data: String
+    }
+
+    impl IntoItem<String> for TestItemStringString{
+        fn into_item(&self) -> Item<String, Self> where Self: Sized {
+            Item {
+                key: self.ipn.clone(),
                 value: self.clone()
             }
         }
@@ -479,6 +506,83 @@ mod tests{
         assert_eq!(edited.value.data, String::from("35hw36hw36j"));
 
         assert_eq!(edited.key, 4524);
+
+    }
+
+    #[test]
+    fn cache_exists_u64_test() {
+        let mut c: Cache<u64, TestItemString> = Cache::new(None);
+        assert_eq!(c.len(), 0);
+        assert_eq!(c.is_empty(), true);
+
+
+        let titem1 = TestItemString {
+            ipn: 13957124,
+            data: String::from("SEORTGUHAW")
+        };
+
+        let titem2 = TestItemString {
+            ipn: 4524,
+            data: String::from("awefhht5aj")
+        };
+
+        let titem3 = TestItemString {
+            ipn: 578357,
+            data: String::from("aw24atjetgjzerwrh")
+        };
+
+        c.add(&titem1.ipn, &titem1);
+        c.add(&titem2.ipn, &titem2);
+        c.add(&titem3.ipn, &titem3);
+
+        assert_eq!(c.len(), 3);
+        assert_eq!(c.is_empty(), false);
+
+        assert!(c.exists(&13957124));
+        assert!(c.exists(&4524));
+        assert!(c.exists(&578357));
+        assert!(!c.exists(&96834870346926));
+    }
+
+    #[test]
+    fn cache_exists_string_test() {
+        let mut c: Cache<String, TestItemStringString> = Cache::new(None);
+        assert_eq!(c.len(), 0);
+        assert_eq!(c.is_empty(), true);
+
+        let ipn1 = String::from("test_item1");
+        let ipn2 = String::from("test_item2");
+        let ipn3 = String::from("test_item3");
+        let ipn_fake = String::from("test_item4");
+
+
+        let titem1 = TestItemStringString {
+            ipn: ipn1.clone(),
+            data: String::from("SEORTGUHAW")
+        };
+
+        let titem2 = TestItemStringString {
+            ipn: ipn2.clone(),
+            data: String::from("awefhht5aj")
+        };
+
+        let titem3 = TestItemStringString {
+            ipn: ipn3.clone(),
+            data: String::from("aw24atjetgjzerwrh")
+        };
+
+        c.add(&titem1.ipn, &titem1);
+        c.add(&titem2.ipn, &titem2);
+        c.add(&titem3.ipn, &titem3);
+
+        assert_eq!(c.len(), 3);
+        assert_eq!(c.is_empty(), false);
+
+        assert!(c.exists(&ipn1));
+        assert!(c.exists(&ipn2));
+        assert!(c.exists(&ipn3));
+        assert!(!c.exists(&ipn_fake));
+
 
     }
 }

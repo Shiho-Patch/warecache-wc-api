@@ -1,6 +1,8 @@
 use std::ffi::c_char;
 use crate::ffi_string;
-#[derive(Debug, Clone)]
+use serde::{Serialize, Deserialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub https: bool,
     pub base_url: String,
@@ -19,6 +21,19 @@ impl Config {
         }
         else {
             return format!("http://{}/api/{}/{}", url, self.version, data);
+        }
+    }
+
+    pub fn get_base_uri(self: &Self, data: &str) -> String {
+        let url = match self.port {
+            Some(port) => format!("{}:{port}", self.base_url),
+            None => self.base_url.clone()
+        };
+        if self.https {
+            return format!("https://{}/{}", url, data);
+        }
+        else {
+            return format!("http://{}/{}", url, data);
         }
     }
 }
@@ -58,12 +73,17 @@ impl Into<Config> for ConfigFfi {
         else {
             port = Some(self.port);
         }
-        Config {
+        let cfg = Config {
             https: self.https,
             port: port,
             base_url: ffi_string::cchar_to_string(self.base_url),
             version: ffi_string::cchar_to_string(self.version)
-        }
+        };
+        let _ = self.base_url;
+        let _ = self.version;
+
+        std::mem::forget(self);
+        return cfg;
     }
 }
 
@@ -71,10 +91,13 @@ pub fn convert_config(config: *const ConfigFfi ) -> Option<Config> {
     if config.is_null() {
         return None;
     }
-    
+    let cfg_ptr: ConfigFfi;
     unsafe{
-        return Some( (*config).clone().into() )
+        cfg_ptr = (*config).clone();
     }
+
+    Some(cfg_ptr.into())
+
 }
 
 
@@ -83,6 +106,15 @@ pub fn mock_config() -> Config {
         https: false,
         base_url: String::from("localhost"),
         port: Some(8118),
+        version: String::from("v1")
+    }
+}
+
+pub fn mock_config_ssl() -> Config {
+    Config {
+        https: true,
+        base_url: String::from("demo.warecache.com"),
+        port: Some(443),
         version: String::from("v1")
     }
 }

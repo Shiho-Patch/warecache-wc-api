@@ -66,7 +66,13 @@ pub extern "C" fn free_prj( ptr: *mut *mut prjs::Prj  ) -> bool {
         return false;
     }
     unsafe {
-        let _ = Box::from_raw(ptr);
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
+        }
+        else {
+            let _ = Box::from_raw(*reference);
+        }
     }
     return true;
 }
@@ -166,7 +172,7 @@ pub extern "C" fn prj_get_ipn( ptr: *mut *mut prjs::Prj) -> u64 {
         prj_ref = &mut **ptr;
     }
 
-    return prj_ref.ipn;
+    return prj_ref.ipn as u64;
 
 }
 
@@ -184,7 +190,7 @@ pub extern "C" fn prj_get_time_created( ptr: *mut *mut prjs::Prj ) -> u64 {
         prj_ref = &mut **ptr;
     }
 
-    return prj_ref.time_created;
+    return prj_ref.time_created.timestamp() as u64;
 }
 
 #[no_mangle]
@@ -200,7 +206,7 @@ pub extern "C" fn prj_get_time_mod( ptr: *mut *mut prjs::Prj ) -> u64 {
         prj_ref = &mut **ptr;
     }
 
-    return prj_ref.time_mod;
+    return prj_ref.time_modified.timestamp() as u64;
 }
 
 
@@ -362,8 +368,8 @@ pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, versio
 
     let version_string = ffi_string::const_cchar_to_string(version);
 
-    let ipns_vec = match prj_ref.get_all_subprj_ipns(&version_string) {
-        Some(v) => v,
+    let ipns_vec: Vec<u64> = match prj_ref.get_all_subprj_ipns(&version_string) {
+        Some(v) => v.into_iter().map(|x| x as u64).collect(),
         None => {
             return 0;
         }
@@ -376,6 +382,34 @@ pub extern "C" fn prj_get_version_subprjs_ipns( ptr: *mut *mut prjs::Prj, versio
 
     return retval.1;
 
+}
+
+#[no_mangle]
+pub extern "C" fn prj_get_version_subprjs_versions( ptr: *mut *mut prjs::Prj, version: *const c_char, versions_out: *mut *mut *mut c_char ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() || versions_out.is_null() {
+            return 0;
+        }
+    }
+
+    let prj_ref: &prjs::Prj;
+    unsafe{
+        prj_ref = &**ptr;
+    }
+
+    let version_string = ffi_string::const_cchar_to_string(version);
+
+    let ver_strings: Vec<String> = match prj_ref.get_all_subprj_versions(&version_string) {
+        Some(v) => v,
+        None => return 0
+    };
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(ver_strings);
+    unsafe {
+        *versions_out = retval.0;
+    }
+
+    return retval.1;
 }
 
 #[no_mangle]
@@ -404,9 +438,9 @@ pub extern "C" fn prj_version_add_subprj(ptr: *mut *mut prjs::Prj, prj_version: 
     }
 
     let subprj = prjs::Subprj {
-        ipn: ipn,
+        ipn: ipn as i32,
         version: subver_string,
-        q: q
+        q: q as i32
     };
 
     /* Find the specific version, and add the item to it */
@@ -439,11 +473,11 @@ pub extern "C" fn prj_version_edit_subprj(ptr: *mut *mut prjs::Prj, prj_version:
     }
 
     let subprj = prjs::Subprj {
-        ipn: ipn,
+        ipn: ipn as i32,
         version: subver_string.clone(),
-        q: q
+        q: q as i32
     };
-    if (prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn) ) {
+    if (prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn as i32) ) {
         return prj_ref.add_version_subprj(&prjver_string, subprj);
     }
     else {
@@ -478,7 +512,7 @@ pub extern "C" fn prj_version_rm_subprj(ptr: *mut *mut prjs::Prj, prj_version: *
         prj_ref = &mut **ptr;
     }
 
-    return prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn);
+    return prj_ref.rm_version_subprj(&prjver_string, &subver_string, ipn as i32);
 }
 
 #[no_mangle]
@@ -535,8 +569,9 @@ pub extern "C" fn prj_version_add_bom(ptr: *mut *mut prjs::Prj, prj_version: *co
     }
 
     let bom = prjs::PrjBom {
-        ipn: ipn,
-        version: subver_string
+        ipn: ipn as i64,
+        version: subver_string,
+        quantity: 1,
     };
 
     /* Find the specific version, and add the item to it */
@@ -571,7 +606,7 @@ pub extern "C" fn prj_version_rm_bom(ptr: *mut *mut prjs::Prj, prj_version: *con
 
     match prj_ref.get_ver_mut(&prjver_string) {
         Some(v) => {
-            v.rm_subprj(ipn, &bomver_string);
+            v.rm_bom(ipn as i64, &bomver_string);
             return true;
         },
         None => return true
@@ -605,11 +640,12 @@ pub extern "C" fn prj_version_edit_bom(ptr: *mut *mut prjs::Prj, prj_version: *c
     }
 
     let bom = prjs::PrjBom {
-        ipn: ipn,
-        version: bomver_string.clone()
+        ipn: ipn as i64,
+        version: bomver_string.clone(),
+        quantity: 1,
     };
 
-    if (prj_ref.rm_version_bom(&prjver_string, &bomver_string, ipn) ) {
+    if (prj_ref.rm_version_bom(&prjver_string, &bomver_string, ipn as i64) ) {
         return prj_ref.add_version_bom(&prjver_string, bom);
     }
     else {
@@ -658,8 +694,8 @@ pub extern "C" fn prj_get_version_boms( ptr: *mut *mut prjs::Prj, version: *cons
 
     let version_string = ffi_string::const_cchar_to_string(version);
 
-    let ipns = match prj_ref.get_all_bom_ipns(&version_string) {
-        Some(v) => v,
+    let ipns: Vec<u64> = match prj_ref.get_all_bom_ipns(&version_string) {
+        Some(v) => v.into_iter().map(|x| x as u64).collect(),
         None => {
             return 0;
         }
