@@ -8,7 +8,7 @@ use crate::{data::{cache::RemoteInner, DataCache}, parts};
 
 
 fn parse_fields(ptype: &str, line_src: CsvLine) -> Result<parts::Part, String> {
-    let mut status  = parts::PartStatus::Unknown;
+    let mut status  = crate::lifecycle::Lifecycle::Unknown;
     let mut mfg: String = "".into();
     let mut mpn: String = "".into();
     let mut line = line_src.clone();
@@ -36,7 +36,7 @@ fn parse_fields(ptype: &str, line_src: CsvLine) -> Result<parts::Part, String> {
     for (key, value) in line.clone().into_iter().filter(|x| x.0.ends_with(":PN") ) {
         let key_split: Vec<&str> = key.split(':').collect();
         let dist_name = key_split[0];
-        let dist = parts::Dist::new(&value);
+        let dist = parts::DistPart::new(dist_name, &value);
         part.add_dist(dist_name, dist);
         line.remove(&key);
     }
@@ -66,7 +66,7 @@ fn parse_fields(ptype: &str, line_src: CsvLine) -> Result<parts::Part, String> {
 }
 
 /// Import parts of specific type to database
-pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Result<Vec<u64>, String> {
+pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Result<Vec<i64>, String> {
     let mut ipns = vec![];
     /* Check that part type exists */
     let ptype_string: String = ptype.to_string();
@@ -85,7 +85,7 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
     for line in lines.into_iter() {
         let p = parse_fields(ptype, line).unwrap();
         /* Check if part exists in database */
-        match cache.read().unwrap().part_type.find_ipn_from_mpn(ptype, &p.mpn) {
+        match write_lock.part_type.find_ipn_from_mpn(ptype, &p.mpn) {
             Some(_) => {},
             None => {
                 let ipn = match write_lock.part_type.add_remote_inner(&config, &token, &ptype_string, &p.ipn, &p) {

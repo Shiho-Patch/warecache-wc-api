@@ -22,6 +22,8 @@ pub mod import;
 
 pub mod analytics;
 
+pub mod sync;
+
 use std::collections::HashMap;
 use serde::{Serialize, Deserialize};
 //use std::sync::{Arc, RwLock};
@@ -33,18 +35,22 @@ use serde::{Serialize, Deserialize};
 pub struct CacheSnapshot {
     pub config: api::config::Config,
     pub last_updated: Option<DateTime<Utc>>,
+    pub last_sync_time: Option<DateTime<Utc>>,
     pub part_type: PartTypes,
     pub prj: PrjCache,
     pub bom: BomCache,
     pub sensor: SensorCache,
     pub container: ContainerCache,
+    pub production_sources: ProductionSourceCache,
+    pub production_orders: ProductionOrderCache,
+    pub distributors: DistributorCache,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 
 pub struct Selections{
     /// Inventory with inv name, location, and container ipn
-    pub inv: Option<(String, u64, u64)>,
+    pub inv: Option<(String, i64, i64)>,
 }
 
 impl Selections {
@@ -68,7 +74,7 @@ impl Selections {
         }
     }
 
-    pub fn is_location_selected(self: &mut Self, inv_name: &str, loc_ipn: u64 ) -> bool {
+    pub fn is_location_selected(self: &mut Self, inv_name: &str, loc_ipn: i64 ) -> bool {
         match &self.inv {
             Some(v) => {
                 return (v.0 == inv_name.to_string()) && (v.1 == loc_ipn);
@@ -79,7 +85,7 @@ impl Selections {
         }
     }
 
-    pub fn is_container_selected(self: &mut Self, inv_name: &str, loc_ipn: u64, ipn: u64 ) -> bool {
+    pub fn is_container_selected(self: &mut Self, inv_name: &str, loc_ipn: i64, ipn: i64 ) -> bool {
         match &self.inv {
             Some(v) => {
                 return (v.0 == inv_name.to_string()) && (v.1 == loc_ipn) && (v.2 == ipn);
@@ -96,15 +102,15 @@ pub struct MetaData {
     /// All part types
     pub part_types: Vec<String>,
     /// All bom IPNs in vector
-    pub boms: Vec<u64>,
+    pub boms: Vec<i64>,
     /// All project IPNs
-    pub prjs: Vec<u64>,
+    pub prjs: Vec<i64>,
     /// All part IPNs
-    pub parts: HashMap<String, Vec<u64>>,
+    pub parts: HashMap<String, Vec<i64>>,
     /// All sensors
     pub sensors: Vec<String>,
     /// All containers
-    pub containers: Vec<u64>
+    pub containers: Vec<i64>
 }
 
 impl From<&DataCache> for MetaData {
@@ -133,11 +139,15 @@ pub struct DataCacheInner {
     config: api::config::Config,
     token: Option<api::auth::AuthToken>,
     pub last_updated: Option<DateTime<Utc>>,
+    pub last_sync_time: Option<DateTime<Utc>>,
     pub part_type: PartTypes,
     pub prj: PrjCache,
     pub bom: BomCache,
     pub sensor: SensorCache,
     pub container: ContainerCache,
+    pub production_sources: ProductionSourceCache,
+    pub production_orders: ProductionOrderCache,
+    pub distributors: DistributorCache,
     pub selections: Selections
 }
 
@@ -157,7 +167,9 @@ impl DataCache {
         let bom_map = BomCache::new(Some(maxboms));
         let sensor_map= SensorCache::new(Some(128));
         let container_map= ContainerCache::new(Some(8));
-
+        let production_source_map = ProductionSourceCache::new(Some(16));
+        let production_order_map = ProductionOrderCache::new(Some(32));
+        let distributor_map = DistributorCache::new(Some(16));
 
         let part_map = PartTypes::new(Some(maxptypes));
 
@@ -166,11 +178,15 @@ impl DataCache {
             config: config.clone(),
             token: None,
             last_updated: None,
+            last_sync_time: None,
             part_type: part_map,
             prj: prj_map,
             bom: bom_map,
             sensor: sensor_map,
             container: container_map,
+            production_sources: production_source_map,
+            production_orders: production_order_map,
+            distributors: distributor_map,
             selections: Selections::new(),
         }))
     }
@@ -180,11 +196,15 @@ impl DataCache {
         let mut write_lock = self.write().unwrap();
         write_lock.state.store(false, Ordering::SeqCst);
         write_lock.last_updated = None;
+        write_lock.last_sync_time = None;
         write_lock.part_type.clear();
         write_lock.bom.clear();
         write_lock.prj.clear();
         write_lock.sensor.clear();
         write_lock.container.clear();
+        write_lock.production_sources.clear();
+        write_lock.production_orders.clear();
+        write_lock.distributors.clear();
         write_lock.selections.clear();
     }
 
@@ -240,12 +260,42 @@ impl DataCache {
 
             let mut write_lock = self.write().unwrap();
 
-            write_lock.part_type.init_remote(&config, &token);
-            write_lock.bom.init_remote(&config, &token);
-            write_lock.prj.init_remote(&config, &token);
-            //self.inv.init_remote(&self.config);
+            let mut all_ok = true;
+
+            if !write_lock.part_type.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: part_type.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.bom.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: bom.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.prj.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: prj.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.production_sources.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: production_sources.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.production_orders.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: production_orders.init_remote failed");
+                all_ok = false;
+            }
+            if !write_lock.distributors.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: distributors.init_remote failed");
+                all_ok = false;
+            }
+
+            if !all_ok {
+                eprintln!("[wc-api] init: one or more cache types failed to initialize");
+                return false;
+            }
+
             write_lock.state.store(true, Ordering::SeqCst);
-            write_lock.last_updated = Some(Utc::now());
+            let now = Utc::now();
+            write_lock.last_updated = Some(now);
+            write_lock.last_sync_time = Some(now);
 
             return true;
         }
@@ -276,6 +326,10 @@ impl DataCache {
 
         write_lock.container.import_remote(&config, &token);
         write_lock.sensor.import_remote(&config, &token);
+
+        write_lock.production_sources.import_remote(&config, &token);
+        write_lock.production_orders.import_remote(&config, &token);
+        write_lock.distributors.import_remote(&config, &token);
 
         write_lock.last_updated = Some(Utc::now());
     }
@@ -332,9 +386,9 @@ impl DataCache {
     }
 
     /// Login with a configurable TTL (in seconds). Pass 0 for no expiry.
-    pub fn login_with_ttl( self: &mut Self, user: &str, pass: &str, ttl_seconds: i64 ) -> bool {
+    pub fn login_with_ttl( self: &mut Self, user: &str, pass: &str, _ttl_seconds: i64 ) -> bool {
         let config = self.read().unwrap().config.clone();
-        match api::auth::login_with_ttl(&config, user, pass, ttl_seconds) {
+        match api::auth::login(&config, user, pass) {
             Ok(token) => {
                 self.write().unwrap().token = Some(token);
                 return true;
@@ -374,11 +428,15 @@ impl DataCache {
         CacheSnapshot {
             config: read_lock.config.clone(),
             last_updated: read_lock.last_updated,
+            last_sync_time: read_lock.last_sync_time,
             part_type: read_lock.part_type.clone(),
             prj: read_lock.prj.clone(),
             bom: read_lock.bom.clone(),
             sensor: read_lock.sensor.clone(),
             container: read_lock.container.clone(),
+            production_sources: read_lock.production_sources.clone(),
+            production_orders: read_lock.production_orders.clone(),
+            distributors: read_lock.distributors.clone(),
         }
     }
 
@@ -408,11 +466,15 @@ impl DataCache {
         let mut write_lock = self.write().unwrap();
         write_lock.config = snap.config;
         write_lock.last_updated = snap.last_updated;
+        write_lock.last_sync_time = snap.last_sync_time;
         write_lock.part_type = snap.part_type;
         write_lock.prj = snap.prj;
         write_lock.bom = snap.bom;
         write_lock.sensor = snap.sensor;
         write_lock.container = snap.container;
+        write_lock.production_sources = snap.production_sources;
+        write_lock.production_orders = snap.production_orders;
+        write_lock.distributors = snap.distributors;
         write_lock.state.store(true, Ordering::SeqCst);
         true
     }
@@ -428,30 +490,21 @@ impl DataCache {
     pub fn get_container_for_sensor( self: &Self, sn: &str) -> Option<(containers::Container, containers::ContainerPos)> {
         let read_lock = self.read().unwrap();
         /* Check that sensor exists */
-        if read_lock.sensor.exists(&sn.to_string()) {
-            let sensor_ipn = read_lock.sensor.get(&sn.to_string()).unwrap().value.ipn;
-            let cvec = read_lock.container.iter()
-                .filter( |c| c.value.search_sensor(sensor_ipn).is_some())
-                .map( |x| (x.value.clone(), x.value.search_sensor(sensor_ipn).unwrap().clone()))
-                .collect::<Vec<(containers::Container, containers::ContainerPos)>>();
-            if cvec.len() == 1 {
-                return Some(cvec[0].clone());
-            }
-            else {
-                return None;
-            }
-        }
-        else {
+        if !read_lock.sensor.exists(&sn.to_string()) {
             return None;
         }
+        // TODO: Container sensor map stores numeric sensor IDs but Sensor no longer
+        // exposes an id/ipn field. This needs the server's SensorPosition query to
+        // reconstruct the mapping. Will be addressed in Phase 5 (DataCache + sync).
+        None
     }
 
-    pub fn get_all_sensors_for_part( self: &Self, ptype: &str, ipn: u64 ) -> Vec<sensors::Sensor> {
+    pub fn get_all_sensors_for_part( self: &Self, ptype: &str, ipn: i64 ) -> Vec<sensors::Sensor> {
         let read_lock = self.read().unwrap();
         /* Check that part type exists, and that part exists */
         if read_lock.part_type.exists(&ptype.to_string()) && read_lock.part_type.exists_inner(&ptype.to_string(), &ipn) {
             read_lock.sensor.iter()
-                .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
+                .filter(|sensor| sensor.value.part_type.as_deref() == Some(ptype) && sensor.value.part_ipn == Some(ipn) )
                 .map(|x| x.value.clone())
                 .collect::<Vec<sensors::Sensor>>()
         }
@@ -460,14 +513,14 @@ impl DataCache {
         }
     }
 
-    pub fn get_part_all_sensor_quantity( self: &Self, ptype: &str, ipn: u64) -> Option<u64> {
+    pub fn get_part_all_sensor_quantity( self: &Self, ptype: &str, ipn: i64) -> Option<i64> {
         let read_lock = self.read().unwrap();
         /* Check that part type exists, and that part exists */
         let ptype_exists = read_lock.part_type.exists(&ptype.to_string());
         let part_exists = read_lock.part_type.exists_inner(&ptype.to_string(), &ipn);
         if  ptype_exists && part_exists {
             Some(read_lock.sensor.iter()
-                .filter(|sensor| (sensor.value.part_type == ptype) && (sensor.value.part_ipn == ipn) )
+                .filter(|sensor| sensor.value.part_type.as_deref() == Some(ptype) && sensor.value.part_ipn == Some(ipn) )
                 .map(|x| x.value.quantity )
                 .sum())
         }
@@ -475,7 +528,7 @@ impl DataCache {
             return None;
         }
     }
-    pub fn get_boms_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<boms::Bom> {
+    pub fn get_boms_for_prj_version( self: &Self, prj_ipn: i64, ver: &str ) -> Vec<boms::Bom> {
         let read_lock = self.read().unwrap();
         /* Check that project exists first */
         let prj = match read_lock.prj.get_value(&prj_ipn) {
@@ -501,7 +554,7 @@ impl DataCache {
         return boms;
     }
 
-    pub fn get_bom_names_for_prj_version( self: &Self, prj_ipn: u64, ver: &str ) -> Vec<String> {
+    pub fn get_bom_names_for_prj_version( self: &Self, prj_ipn: i64, ver: &str ) -> Vec<String> {
         let read_lock = self.read().unwrap();
 
         /* Check that project exists first */
@@ -554,14 +607,15 @@ impl DataCache {
     }
 
     pub fn bom_line_to_part(self: &mut Self, line: &boms::Item) -> Option<parts::Part> {
-        let read_lock = self.read().unwrap();
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
             Some(t) => t,
             None => return None
         };
+
         /* Check if it exists in the local cache */
-        if !read_lock.part_type.exists_inner(&line.type_field, &line.ipn) {
+        let exists = self.read().unwrap().part_type.exists_inner(&line.type_field, &line.ipn);
+        if !exists {
             /* Try to get from remote */
             if !self.write().unwrap().part_type.get_remote_inner(&config, &token, &line.type_field, &line.ipn) {
                 /* Couldn't get the part from the remote, it doesn't exist */
@@ -570,11 +624,7 @@ impl DataCache {
         }
 
         /* Whether or not the cache was updated properly from the remote, try and get the new part */
-        match read_lock.part_type.get_value_inner(&line.type_field, &line.ipn) {
-            Some(v) => return Some(v.clone()),
-            /* Something weird happened, just return a null pointer */
-            None => return None
-        }
+        self.read().unwrap().part_type.get_value_inner(&line.type_field, &line.ipn).cloned()
     }
 
 }

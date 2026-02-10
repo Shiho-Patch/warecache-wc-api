@@ -5,6 +5,8 @@ pub mod prjcache;
 pub mod bomcache;
 pub mod sensorcache;
 pub mod containercache;
+pub mod productioncache;
+pub mod distributorcache;
 
 pub use partcache::PartCache;
 pub use ptypecache::PartTypes;
@@ -12,9 +14,11 @@ pub use prjcache::PrjCache;
 pub use bomcache::BomCache;
 pub use sensorcache::SensorCache;
 pub use containercache::ContainerCache;
+pub use productioncache::{ProductionSourceCache, ProductionOrderCache};
+pub use distributorcache::DistributorCache;
 
 pub use cache::{
-    Cache, 
+    Cache,
     RemoteConnection,
     NestedCache,
     RemoteInner,

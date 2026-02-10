@@ -47,7 +47,7 @@ impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
         /* Add to cache */
         self.add_vec(&sensor_vec)
     }
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &sensors::Sensor ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &sensors::Sensor ) -> Option<i64> {
         // panic!("Cannot create new sensor from client");
         return None;
     }
@@ -114,7 +114,7 @@ impl SensorCache {
         }
     }
 
-    pub fn register( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str, ptype: &str, part_ipn: u64, quantity: Option<u64>) -> bool {
+    pub fn register( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str, ptype: &str, part_ipn: i64, quantity: Option<i64>) -> bool {
         match api::sensor::register(config, token, sn, ptype, part_ipn, quantity) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
@@ -141,19 +141,6 @@ impl SensorCache {
         }
     }
 
-    pub fn get_from_ipn( self: &Self, ipn: u64) -> Option<sensors::Sensor> {
-        let vec = self.iter()
-            .filter(|x| x.value.ipn == ipn )
-            .map(|x| x.value.clone())
-            .collect::<Vec<sensors::Sensor>>();
-
-        if vec.len() == 1 {
-            return Some(vec[0].clone());
-        }
-        else {
-            return None;
-        }
-    }
 }
 
 impl FuzzySearch<str, sensors::Sensor> for SensorCache {

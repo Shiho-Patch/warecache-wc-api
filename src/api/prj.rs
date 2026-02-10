@@ -18,12 +18,10 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) 
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<u64>() {
-                        Ok(v) => {
-                            let mut tmp = prj.clone();
-                            tmp.ipn = v;
-                            return Ok(tmp);
+                    /* Server returns the full created project */
+                    match response.json::<prjs::Prj>() {
+                        Ok(p) => {
+                            return Ok(p);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -52,7 +50,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) 
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> Result<prjs::Prj, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<prjs::Prj, String> {
 
     let api_call = format!("prjs/{}", ipn);
     let uri = config.get_uri(&api_call);
@@ -161,16 +159,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj )
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Edited project successfully */
-                    match response.json::<prjs::Prj>() {
-                        Ok(v) => {
-                            return Ok(v == *prj);
-                        }
-                        Err(e) => {
-                            let string = format!("Error parsing json: {:?}", e);
-                            return Err(string);
-                        }
-                    }
+                    return Ok(true);
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
                     return Err(String::from("Client sent incorrect data"));
@@ -193,7 +182,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj )
     };
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> Result<(), String> {
+pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<(), String> {
 
     let api_call = format!("prjs/{}", ipn);
     let uri = config.get_uri(&api_call);
@@ -205,19 +194,8 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> Resul
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<u64>() {
-                        Ok(v) => {
-                            if v != ipn {
-                                return Err(format!("Incorrect project was deleted! Received ipn: {}, expected: {}", v, ipn));
-                            }
-                            return Ok(());
-                        }
-                        Err(e) => {
-                            let string = format!("Error parsing json: {:?}", e);
-                            return Err(string);
-                        }
-                    }
+                    /* Server returns the deleted project identifier */
+                    return Ok(());
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
                     return Err(String::from("Client sent incorrect data"));
@@ -237,7 +215,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> Resul
     };
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> bool {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
     match get(config, token, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
@@ -248,7 +226,55 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: u64 
     }
 }
 
-pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs::PrjVersion, ipn: u64 ) -> Result<prjs::Prj, String> {
+pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, vnum: &str ) -> Result<prjs::PrjVersion, String> {
+    let api_call = format!("prjs/{}/version/{}", ipn, vnum);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<prjs::PrjVersion>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access project version")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Project version does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+    }
+}
+
+pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<prjs::PrjVersion>, String> {
+    let api_call = format!("prjs/{}/version", ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<prjs::PrjVersion>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access project versions")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Project does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+    }
+}
+
+pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs::PrjVersion, ipn: i64 ) -> Result<prjs::PrjVersion, String> {
 
     let version = prj.version.clone();
 
@@ -263,8 +289,8 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<prjs::Prj>() {
+                    /* Server returns the created ProjectVersion */
+                    match response.json::<prjs::PrjVersion>() {
                         Ok(v) => {
                             return Ok(v);
                         }
@@ -281,7 +307,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
                     return Err(String::from("Client user is not allowed to create new project versions"));
                 },
                 reqwest::StatusCode::CONFLICT => {
-                    return Err(String::from("Bom already exists"));
+                    return Err(String::from("Project version already exists"));
                 },
                 _ => {
                     return Err(String::from("Unexpected error response from server"));
@@ -295,7 +321,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
     };
 }
 
-pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: u64, version: &str ) -> Result<prjs::Prj, String> {
+pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, version: &str ) -> Result<prjs::Prj, String> {
 
     let api_call = format!("prjs/{}/version/{}", ipn, version);
     let uri = config.get_uri(&api_call);
@@ -307,10 +333,10 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: u64, v
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<prjs::Prj>() {
-                        Ok(v) => {
-                            return Ok(v);
+                    /* Server returns the deleted version string; re-fetch full project */
+                    match response.json::<String>() {
+                        Ok(_) => {
+                            return get(config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -351,7 +377,7 @@ mod integration_tests {
     }
 
     fn server_token(cfg: &config::Config) -> auth::AuthToken {
-        auth::login(cfg, "admin", "admin123").unwrap()
+        auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
     }
 
     #[test]
@@ -367,7 +393,7 @@ mod integration_tests {
         assert_eq!(dut_new.name, mock_prj.name);
         assert_eq!(dut_new.pn, mock_prj.pn);
         assert_eq!(dut_new.time_created, mock_prj.time_created);
-        assert_eq!(dut_new.time_mod, mock_prj.time_mod);
+        assert_eq!(dut_new.time_modified, mock_prj.time_modified);
         assert_eq!(dut_new.versions, mock_prj.versions);
 
         /* Get project from database */

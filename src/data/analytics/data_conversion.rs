@@ -39,7 +39,8 @@ impl From<parts::Part> for boms::Item {
         Self {
             type_field: value.ptype,
             ipn: value.ipn,
-            q: 0
+            q: 0,
+            line_number: 0,
         }
     }
 }
@@ -47,7 +48,7 @@ impl From<parts::Part> for boms::Item {
 impl FromCache<prjs::Subprj> for prjs::PrjVersion {
     fn from_cache(value: &prjs::Subprj, cache: &DataCache) -> Option<Self> {
         let read_lock = cache.read().unwrap();
-        let prj = read_lock.prj.get_value(&value.ipn)?;
+        let prj = read_lock.prj.get_value(&(value.ipn as i64))?;
         prj.get_ver(&value.version)
     }
     

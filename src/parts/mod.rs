@@ -2,13 +2,16 @@
 #![allow(unused_braces)]
 
 pub mod ffi;
+pub mod history;
 
 use crate::data::search::FuzzySearch;
+use crate::lifecycle::Lifecycle;
 use serde::{Serialize, Deserialize};
 use std::collections::HashMap;
 use serde_with::serde_as;
 use serde_json;
 use rust_decimal::prelude::*;
+use chrono::{DateTime, Utc};
 
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
@@ -21,62 +24,61 @@ use rust_decimal::prelude::*;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Price {
-    pub price: f64,  /* Fancy float for price data*/
-    #[serde(rename = "pbreak")]
-    pub q: u64                     /* Quantity to reach price break */
+pub struct PriceBreak {
+    pub price: Decimal,
+    pub quantity: i64
 }
 
-impl PartialOrd for Price {
+impl PartialOrd for PriceBreak {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        self.q.partial_cmp(&other.q)
+        self.quantity.partial_cmp(&other.quantity)
     }
 }
 
-impl Ord for Price {
+impl Ord for PriceBreak {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.q.cmp(&other.q)
+        self.quantity.cmp(&other.quantity)
     }
 }
 
-impl Eq for Price {}
+impl Eq for PriceBreak {}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct Dist {
-    //pub name: String,                   /* Name of Distributor*/
-    pub pn: String,                     /* Distrubutor Part Number */
-    pub price: Vec<Price>     /* Part price breaks from distributor */
+pub struct DistPart {
+    pub dist_name: String,
+    pub dist_pn: String,
+    pub ptype: String,
+    pub part_ipn: i64,
+    pub prices: Vec<PriceBreak>
 }
 
-impl Dist {
+impl DistPart {
     /* Input the quantity to get the price break of, return value
      * with the cost for that amount */
-    pub fn calc_price_break(self: &Dist, q: u64) -> f64 {
-        let mut sorted_prices = self.price.clone();
+    pub fn calc_price_break(self: &DistPart, q: i64) -> f64 {
+        let mut sorted_prices = self.prices.clone();
         sorted_prices.sort();
         let len = sorted_prices.len();
-        let prices: &[Price] = &sorted_prices;
+        let prices: &[PriceBreak] = &sorted_prices;
         for i in 0..len  {
             let pb = &prices[i];
             if (i+1 < len) {
-                if (q < prices[i+1].q) && (q >= prices[i].q ) {
+                if (q < prices[i+1].quantity) && (q >= prices[i].quantity ) {
                     let q_dec = Decimal::from(q);
-                    let price_break = Decimal::from_f64(pb.price).unwrap();
-                    let price = q_dec * price_break;
+                    let price = q_dec * pb.price;
                     return Decimal::to_f64( &price ).unwrap();
                 }
             }
             else {
                 let q_dec;
-                if( q >= pb.q){
+                if( q >= pb.quantity){
                     q_dec = Decimal::from(q);
                 }
                 else {
-                    q_dec = Decimal::from(pb.q);
+                    q_dec = Decimal::from(pb.quantity);
                 }
-                let price_break = Decimal::from_f64(pb.price).unwrap();
-                let price = q_dec * price_break;
+                let price = q_dec * pb.price;
                 return Decimal::to_f64( &price ).unwrap();
             }
         }
@@ -86,164 +88,103 @@ impl Dist {
     }
 
     /// Calculate the minimum order quantity based off of price breaks
-    pub fn calc_moq(self: &Dist ) -> u64 {
-        self.price.iter().min().unwrap().q
+    pub fn calc_moq(self: &DistPart ) -> i64 {
+        self.prices.iter().min().unwrap().quantity
     }
 
     /// Calculate optimal price break, with returning price break quantity used
-    pub fn calc_opt_price_break(self: &Dist, q: u64) -> (f64, u64) {
-        let mut sorted_prices = self.price.clone();
+    pub fn calc_opt_price_break(self: &DistPart, q: i64) -> (f64, i64) {
+        let mut sorted_prices = self.prices.clone();
         sorted_prices.sort();
         let len = sorted_prices.len();
-        let prices: &[Price] = &sorted_prices;
+        let prices: &[PriceBreak] = &sorted_prices;
         for i in 0..len  {
             let pb = &prices[i];
             if (i+2 < len) {
-                if (q < prices[i+1].q) && (q >= prices[i].q ) {
+                if (q < prices[i+1].quantity) && (q >= prices[i].quantity ) {
                     let q_dec = Decimal::from(q);
-                    let price_break = Decimal::from_f64(pb.price).unwrap();
-                    let next_price_break = Decimal::from_f64(prices[i+1].price).unwrap();
-                    let next_price_q = Decimal::from_u64(prices[i+1].q).unwrap();
-                    let normal_price = q_dec * price_break;
-                    let next_price = next_price_q * next_price_break;
+                    let next_price_q = Decimal::from(prices[i+1].quantity);
+                    let normal_price = q_dec * pb.price;
+                    let next_price = next_price_q * prices[i+1].price;
                     if( next_price < normal_price) {
-                        return ( Decimal::to_f64( &next_price ).unwrap(), prices[i+1].q );
+                        return ( Decimal::to_f64( &next_price ).unwrap(), prices[i+1].quantity );
                     }
                     else {
-                        return (Decimal::to_f64( &normal_price ).unwrap(), pb.q);
+                        return (Decimal::to_f64( &normal_price ).unwrap(), pb.quantity);
                     }
                 }
             }
             if (i+1 < len) {
-                if (q < prices[i+1].q) && (q >= prices[i].q ) {
+                if (q < prices[i+1].quantity) && (q >= prices[i].quantity ) {
                     let q_dec = Decimal::from(q);
-                    let price_break = Decimal::from_f64(pb.price).unwrap();
-                    let price = q_dec * price_break;
-                    return (Decimal::to_f64( &price ).unwrap(), pb.q);
+                    let price = q_dec * pb.price;
+                    return (Decimal::to_f64( &price ).unwrap(), pb.quantity);
                 }
             }
             else {
                 let q_dec = Decimal::from(q);
-                let price_break = Decimal::from_f64(pb.price).unwrap();
-                let price = q_dec * price_break;
-                return (Decimal::to_f64( &price ).unwrap(), pb.q);
+                let price = q_dec * pb.price;
+                return (Decimal::to_f64( &price ).unwrap(), pb.quantity);
             }
         }
         return (0.0, 0);
 
     }
 
-    pub fn new( pn: &str ) -> Self {
+    pub fn new( dist_name: &str, dist_pn: &str ) -> Self {
         Self {
-            //name: name.to_string(),
-            pn: pn.to_string(),
-            price: Vec::new()
+            dist_name: dist_name.to_string(),
+            dist_pn: dist_pn.to_string(),
+            ptype: String::new(),
+            part_ipn: 0,
+            prices: Vec::new()
         }
     }
 
-    pub fn add_price( self: &mut Self, price: f64, q: u64) {
-        let p = Price {
-            price: price,
-            q: q
+    pub fn add_price( self: &mut Self, price: f64, q: i64) {
+        let p = PriceBreak {
+            price: Decimal::from_f64(price).unwrap(),
+            quantity: q
         };
-        self.price.push(p);
+        self.prices.push(p);
     }
 
-    pub fn get_price( self: &Self, q: u64) -> Option<f64> {
-        match self.price.iter().find(|pb| pb.q == q) {
+    pub fn get_price( self: &Self, q: i64) -> Option<Decimal> {
+        match self.prices.iter().find(|pb| pb.quantity == q) {
             Some(v) => Some(v.price),
             None => None
         }
     }
 
-    pub fn rm_price( self: &mut Self, q: u64) {
-        self.price.retain( |x| x.q != q );
+    pub fn rm_price( self: &mut Self, q: i64) {
+        self.prices.retain( |x| x.quantity != q );
     }
 
-    pub fn get_quantities( self: &Self) -> Vec<u64> {
-        self.price.iter().map(|x| x.q ).collect()
+    pub fn get_quantities( self: &Self) -> Vec<i64> {
+        self.prices.iter().map(|x| x.quantity ).collect()
     }
 
  }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct Inv {
-    pub id: u64,
-    pub q: u64,
-//    pub name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, PartialOrd, Ord, Eq)]
-#[repr(u64)]
-#[serde(rename_all = "camelCase")]
-pub enum PartStatus {
-    Unknown,
-    Prod,
-    Nrnd,
-    LastTimeBuy,
-    Obsolete,
-    MaxStatus
-}
-
-impl From<String> for PartStatus {
-    fn from(value: String) -> Self {
-        match value.as_str() {
-            "Production" => PartStatus::Prod,
-            "NRND" => PartStatus::Nrnd,
-            "Obsolete" => PartStatus::Obsolete,
-            "Last Time Buy" => PartStatus::LastTimeBuy,
-            _ => PartStatus::Unknown
-        }
-    }
-}
-
-impl From<u64> for PartStatus {
-    fn from(value: u64) -> Self {
-        match value {
-            1 => PartStatus::Prod,
-            2 => PartStatus::Nrnd,
-            3 => PartStatus::LastTimeBuy,
-            4 => PartStatus::Obsolete,
-            _ => PartStatus::Unknown
-        }
-    }
-}
-
-impl Into<u64> for PartStatus {
-    fn into(self) -> u64 {
-        match self {
-            PartStatus::Prod => 1,
-            PartStatus::Nrnd => 2,
-            PartStatus::LastTimeBuy => 3,
-            PartStatus::Obsolete => 4,
-            PartStatus::Unknown => 0,
-            // Maximum number of status elements
-            PartStatus::MaxStatus => 5
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde_as]
 #[serde(rename_all = "camelCase")]
 pub struct NewPart {
-    pub q: u64,                 /* Quantity available */
-    #[serde(rename="lstatus")]
-    pub status: u64,            /* Current part status */
+    pub lifecycle: Lifecycle,
+    pub ptype: String,
     pub mpn: String,            /* Manufacturer Part Number */
     pub mfg: String,            /* Manufacturer Name */
+    pub prj_version: Option<String>,
+    pub prj_ipn: Option<i64>,
 
-    //pub dist: Vec<Dist>,    /* Distributor List */
-    #[serde_as(as = "Vec<Dist>")]
-    pub dist: HashMap<String, Dist>,
+    //pub dist: Vec<DistPart>,    /* Distributor List */
+    #[serde_as(as = "Vec<DistPart>")]
+    pub dist: HashMap<String, DistPart>,
 
     //#[serde_as(as = "KeyValueMap<_>")]
     //pub info: Vec<Info>,        /* Information Fields */
     #[serde_as(as = "Map<String, String>")]
     pub info: HashMap<String, String>,
-
-    pub inv: Vec<Inv>           /* Inventory Locations */
 }
 
 impl NewPart {
@@ -261,28 +202,28 @@ impl NewPart {
 #[serde_as]
 
 pub struct Part {
-    pub ipn: u64,               /* Internal Part Number */
-    pub q: u64,                 /* Quantity available */
+    pub ipn: i64,               /* Internal Part Number */
+    #[serde(default)]
+    pub q: i64,                 /* Quantity available */
 
-    #[serde_as(as = "u64")]
-    #[serde(rename="lstatus")]
-    pub status: PartStatus,     /* Current part status */
+    pub lifecycle: Lifecycle,   /* Current lifecycle status */
     pub ptype: String,          /* Part Type */
     pub mpn: String,            /* Manufacturer Part Number */
     pub mfg: String,            /* Manufacturer Name */
+    pub prj_version: Option<String>,
+    pub prj_ipn: Option<i64>,
+    pub time_created: DateTime<Utc>,
+    pub time_modified: DateTime<Utc>,
 
     /* Distributor List */
-    //#[serde_as(as = "serde_with::VecSkipError<Dist>")]
-    #[serde_as(as = "Vec<Dist>")]
-    pub dist: HashMap<String, Dist>,
+    //#[serde_as(as = "serde_with::VecSkipError<DistPart>")]
+    #[serde_as(as = "Vec<DistPart>")]
+    pub dist: HashMap<String, DistPart>,
 
     /* Information Fields */
     //#[serde_as(as = "serde_with::MapSkipError<String, String>")]
     #[serde_as(as = "Map<String, String>")]
     pub info: HashMap<String, String>,
-
-    //#[serde_as(as = "serde_with::VecSkipError<Inv>")]
-    pub inv: Vec<Inv>           /* Inventory Locations */
 }
 
 impl PartialOrd for Part {
@@ -314,12 +255,15 @@ impl From<NewPart> for Part {
             ipn:    0,
             mpn:    p.mpn,
             mfg:    p.mfg,
-            ptype:  "".to_string(),
-            q:      p.q,
-            status: p.status.into(),
+            ptype:  p.ptype,
+            q:      0,
+            lifecycle: p.lifecycle,
+            prj_version: p.prj_version,
+            prj_ipn: p.prj_ipn,
+            time_created: Utc::now(),
+            time_modified: Utc::now(),
             info:   p.info,
             dist:   p.dist,
-            inv:    p.inv
         }
     }
 }
@@ -329,11 +273,12 @@ impl Into<NewPart> for Part {
         NewPart {
             mpn:    self.mpn,
             mfg:    self.mfg,
-            q:      self.q,
-            status: self.status.into(),
+            ptype:  self.ptype,
+            lifecycle: self.lifecycle,
+            prj_version: self.prj_version,
+            prj_ipn: self.prj_ipn,
             info:   self.info,
             dist:   self.dist,
-            inv:    self.inv
         }
     }
 }
@@ -408,9 +353,9 @@ impl Part{
         return serde_json::to_string( &vector ).unwrap();
     }
 
-    pub fn new( ipn: u64,
-                q: u64,
-                status: PartStatus,
+    pub fn new( ipn: i64,
+                q: i64,
+                lifecycle: Lifecycle,
                 ptype: String,
                 mfg: String,
                 mpn: String,
@@ -419,13 +364,16 @@ impl Part{
             ipn: ipn,
             ptype: ptype,
             q: q,
-            status: status,
+            lifecycle: lifecycle,
             mfg: mfg,
             mpn: mpn,
+            prj_version: None,
+            prj_ipn: None,
+            time_created: Utc::now(),
+            time_modified: Utc::now(),
             info: HashMap::new(),
             //dist: Vec::new(),
             dist: HashMap::new(),
-            inv: Vec::new()
         }
     }
     pub fn add_info( self: &mut Self, k: &str, v: &str ) {
@@ -460,27 +408,19 @@ impl Part{
         return all;
     }
 
-    pub fn add_dist( self: &mut Self, name: &str, dist: Dist ) {
+    pub fn add_dist( self: &mut Self, name: &str, dist: DistPart ) {
         self.dist.insert( name.to_string(), dist );
     }
 
-    pub fn get_dist( self: &Self, name: &str ) -> Option<&Dist> {
+    pub fn get_dist( self: &Self, name: &str ) -> Option<&DistPart> {
         self.dist.get(name)
     }
 
     pub fn rm_dist( self: &mut Self, dist: &str) {
-        self.info.remove( dist );
+        self.dist.remove( dist );
     }
 
-    pub fn add_inv( self: &mut Self, inv: Inv ) {
-        self.inv.push( inv );
-    }
-
-    pub fn rm_inv( self: &mut Self, loc: u64) {
-        self.inv.retain( |x| x.id != loc );
-    }
-
-    pub fn add_dist_price( self: &mut Self, name: &str, price: f64, q: u64 ) {
+    pub fn add_dist_price( self: &mut Self, name: &str, price: f64, q: i64 ) {
         let mut dist = self.dist[name].clone();
         dist.add_price(price, q);
         /* Remove old dist and add new one back in */
@@ -488,7 +428,7 @@ impl Part{
         self.add_dist(name, dist);
     }
 
-    pub fn rm_dist_price( self: &mut Self, name: &str, q: u64 ) {
+    pub fn rm_dist_price( self: &mut Self, name: &str, q: i64 ) {
         let mut dist = self.dist[name].clone();
         dist.rm_price(q);
         /* Remove old dist and add new one back in */
@@ -496,7 +436,7 @@ impl Part{
         self.add_dist(name, dist);
     }
 
-    pub fn get_best_pb_distname( self: &Self, q: u64) -> Option<String> {
+    pub fn get_best_pb_distname( self: &Self, q: i64) -> Option<String> {
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
@@ -522,7 +462,7 @@ impl Part{
         }
     }
 
-    pub fn get_best_pb( self: &Self, q: u64) -> Option<(f64, u64)> {
+    pub fn get_best_pb( self: &Self, q: i64) -> Option<(f64, i64)> {
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
@@ -565,7 +505,7 @@ impl Part{
         }
     }
 
-    pub fn get_pb( self: &Self, q: u64) -> Option<f64> {
+    pub fn get_pb( self: &Self, q: i64) -> Option<f64> {
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
@@ -608,7 +548,7 @@ impl Part{
     }
 
     /// Get price break for specific distributor
-    pub fn get_pb_dist( self: &Self, dist: &str, q: u64) -> Option<f64> {
+    pub fn get_pb_dist( self: &Self, dist: &str, q: i64) -> Option<f64> {
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             let dist = self.get_dist(dist)?;
@@ -643,7 +583,7 @@ impl Part{
 
 
     /// Return minimum order quantity and the distributor name that has it
-    pub fn get_moq( self: &Self ) ->Option<(String, u64)> {
+    pub fn get_moq( self: &Self ) ->Option<(String, i64)> {
         if self.dist.len() > 0 {
             let mut pb_vec = Vec::new();
             for dist in self.dist.iter() {
@@ -701,11 +641,11 @@ pub fn sort_mpn( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
 pub fn sort_status( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
     parts.sort_by(|a, b| {
         if a.ptype == b.ptype {
-            if a.status == b.status {
+            if a.lifecycle == b.lifecycle {
                 a.ipn.cmp(&b.ipn)
             }
             else {
-                a.status.cmp(&b.status)
+                a.lifecycle.cmp(&b.lifecycle)
             }
         }
         else {
@@ -719,37 +659,34 @@ pub fn sort_status( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
 pub fn mock_part() -> Part {
     let ipn = 100;
     let q = 321;
-    let status = PartStatus::Prod;
+    let lifecycle = Lifecycle::Production;
     let ptype = String::from("opamp");
     let mfg = String::from("Texas Instruments");
     let mpn = String::from("OP07");
 
-    let digikey = Dist {
-        pn: String::from("296-14626-6-ND"),
-        price: Vec::from([
-            Price { price: 0.38, q: 1},
-            Price { price: 0.263, q: 10},
-            Price { price: 0.2344, q: 25},
-            Price { price: 0.2024, q: 100},
-            Price { price: 0.18724, q: 250},
-            Price { price: 0.17806, q: 500},
-            Price { price: 0.17051, q: 1000},
+    let digikey = DistPart {
+        dist_name: String::from("DigiKey"),
+        dist_pn: String::from("296-14626-6-ND"),
+        ptype: ptype.clone(),
+        part_ipn: ipn,
+        prices: Vec::from([
+            PriceBreak { price: Decimal::from_f64(0.38).unwrap(), quantity: 1},
+            PriceBreak { price: Decimal::from_f64(0.263).unwrap(), quantity: 10},
+            PriceBreak { price: Decimal::from_f64(0.2344).unwrap(), quantity: 25},
+            PriceBreak { price: Decimal::from_f64(0.2024).unwrap(), quantity: 100},
+            PriceBreak { price: Decimal::from_f64(0.18724).unwrap(), quantity: 250},
+            PriceBreak { price: Decimal::from_f64(0.17806).unwrap(), quantity: 500},
+            PriceBreak { price: Decimal::from_f64(0.17051).unwrap(), quantity: 1000},
         ])
     };
 
-    let inv_loc = Inv{
-        id: 1,
-        q: 25
-    };
-
-    let mut part = Part::new(ipn, q, status, ptype, mfg, mpn);
+    let mut part = Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 
     part.add_dist("DigiKey", digikey);
     part.add_info("GBP", "600 kHz");
     part.add_info("Input Bias Current", "1.8 nA");
     part.add_info("Input Voltage Offset", "60 µV");
     part.add_info("Package", "8-SOIC");
-    part.add_inv(inv_loc);
     return part;
 }
 
@@ -762,37 +699,34 @@ mod tests{
     fn json_serialize(){
         let ipn = 100;
         let q = 321;
-        let status = PartStatus::Prod;
+        let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
         let mpn = String::from("OP07");
 
-        let digikey = Dist {
-            pn: String::from("296-14626-6-ND"),
-            price: Vec::from([
-                Price { price: 0.38, q: 1},
-                Price { price: 0.263, q: 10},
-                Price { price: 0.2344, q: 25},
-                Price { price: 0.2024, q: 100},
-                Price { price: 0.18724, q: 250},
-                Price { price: 0.17806, q: 500},
-                Price { price: 0.17051, q: 1000},
+        let digikey = DistPart {
+            dist_name: String::from("DigiKey"),
+            dist_pn: String::from("296-14626-6-ND"),
+            ptype: ptype.clone(),
+            part_ipn: ipn,
+            prices: Vec::from([
+                PriceBreak { price: Decimal::from_f64(0.38).unwrap(), quantity: 1},
+                PriceBreak { price: Decimal::from_f64(0.263).unwrap(), quantity: 10},
+                PriceBreak { price: Decimal::from_f64(0.2344).unwrap(), quantity: 25},
+                PriceBreak { price: Decimal::from_f64(0.2024).unwrap(), quantity: 100},
+                PriceBreak { price: Decimal::from_f64(0.18724).unwrap(), quantity: 250},
+                PriceBreak { price: Decimal::from_f64(0.17806).unwrap(), quantity: 500},
+                PriceBreak { price: Decimal::from_f64(0.17051).unwrap(), quantity: 1000},
             ])
         };
 
-        let inv_loc = Inv{
-            id: 1,
-            q: 25
-        };
-
-        let mut part = Part::new(ipn, q, status, ptype, mfg, mpn);
+        let mut part = Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 
         part.add_dist("DigiKey", digikey);
         part.add_info("GBP", "600 kHz");
         part.add_info("Input Bias Current", "1.8 nA");
         part.add_info("Input Voltage Offset", "60 µV");
         part.add_info("Package", "8-SOIC");
-        part.add_inv(inv_loc);
 
         let json = part.clone().to_json();
         let dut = Part::from_json(&json).unwrap();
@@ -802,7 +736,7 @@ mod tests{
 
     #[test]
     fn json_deserialize(){
-        let json = "[{\"ipn\":0,\"q\":123,\"lstatus\":\"prod\",\"ptype\":\"opamp\",\"mpn\":\"OP07BRZ\",\"mfg\":\"Analog Devices\",\"dist\":{\"DigiKey\":{\"pn\":\"296-14626-6-ND\",\"price\":[{\"price\":0.38,\"pbreak\":1},{\"price\":0.263,\"pbreak\":10},{\"price\":0.2344,\"pbreak\":25},{\"price\":0.2024,\"pbreak\":100},{\"price\":0.18724,\"pbreak\":250},{\"price\":0.17806,\"pbreak\":500},{\"price\":0.17051,\"pbreak\":1000}]}},\"info\":{\"GBP\":\"600 kHz\",\"Input Voltage Offset\":\"60 µV\",\"Input Bias Current\":\"1.8 nA\",\"Package\":\"8-SOIC\"},\"inv\":[{\"id\":1,\"q\":123}]}]".to_string();
+        let json = "[{\"ipn\":0,\"q\":123,\"lifecycle\":\"production\",\"ptype\":\"opamp\",\"mpn\":\"OP07BRZ\",\"mfg\":\"Analog Devices\",\"prjVersion\":null,\"prjIpn\":null,\"timeCreated\":\"2026-01-01T00:00:00Z\",\"timeModified\":\"2026-01-01T00:00:00Z\",\"dist\":{\"DigiKey\":{\"distName\":\"DigiKey\",\"distPn\":\"296-14626-6-ND\",\"ptype\":\"opamp\",\"partIpn\":0,\"prices\":[{\"price\":0.38,\"quantity\":1},{\"price\":0.263,\"quantity\":10},{\"price\":0.2344,\"quantity\":25},{\"price\":0.2024,\"quantity\":100},{\"price\":0.18724,\"quantity\":250},{\"price\":0.17806,\"quantity\":500},{\"price\":0.17051,\"quantity\":1000}]}},\"info\":{\"GBP\":\"600 kHz\",\"Input Voltage Offset\":\"60 µV\",\"Input Bias Current\":\"1.8 nA\",\"Package\":\"8-SOIC\"}}]".to_string();
         let dut = Part::from_json(&json).unwrap();
         assert_eq!(dut.q, 123);
     }
@@ -854,24 +788,23 @@ mod tests{
     #[test]
     fn test_part_new() {
         let part = Part::new(
-            50, 100, PartStatus::Nrnd,
+            50, 100, Lifecycle::Nrnd,
             "capacitor".into(), "TDK".into(), "C0805".into()
         );
 
         assert_eq!(part.ipn, 50);
         assert_eq!(part.q, 100);
-        assert_eq!(part.status, PartStatus::Nrnd);
+        assert_eq!(part.lifecycle, Lifecycle::Nrnd);
         assert_eq!(part.ptype, "capacitor");
         assert_eq!(part.mfg, "TDK");
         assert_eq!(part.mpn, "C0805");
         assert!(part.info.is_empty());
         assert!(part.dist.is_empty());
-        assert!(part.inv.is_empty());
     }
 
     #[test]
     fn test_part_info_crud() {
-        let mut part = Part::new(1, 0, PartStatus::Prod, "ic".into(), "M".into(), "P".into());
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
 
         part.add_info("voltage", "3.3V");
         assert_eq!(part.get_info("voltage"), Some(&"3.3V".to_string()));
@@ -889,29 +822,16 @@ mod tests{
 
     #[test]
     fn test_part_dist_crud() {
-        let mut part = Part::new(1, 0, PartStatus::Prod, "ic".into(), "M".into(), "P".into());
-        let dist = Dist::new("DK-PN-123");
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        let dist = DistPart::new("DigiKey", "DK-PN-123");
 
         part.add_dist("DigiKey", dist);
         assert!(part.get_dist("DigiKey").is_some());
-        assert_eq!(part.get_dist("DigiKey").unwrap().pn, "DK-PN-123");
+        assert_eq!(part.get_dist("DigiKey").unwrap().dist_pn, "DK-PN-123");
 
         part.rm_dist("DigiKey");
         // Note: rm_dist has a bug — it removes from info, not dist.
         // Test reflects actual behavior.
-    }
-
-    #[test]
-    fn test_part_inv_crud() {
-        let mut part = Part::new(1, 0, PartStatus::Prod, "ic".into(), "M".into(), "P".into());
-
-        part.add_inv(Inv { id: 10, q: 50 });
-        part.add_inv(Inv { id: 20, q: 30 });
-        assert_eq!(part.inv.len(), 2);
-
-        part.rm_inv(10);
-        assert_eq!(part.inv.len(), 1);
-        assert_eq!(part.inv[0].id, 20);
     }
 
     #[test]
@@ -925,29 +845,27 @@ mod tests{
     }
 
     #[test]
-    fn test_part_status_conversions() {
+    fn test_lifecycle_conversions() {
         // From<String>
-        assert_eq!(PartStatus::from("Production".to_string()), PartStatus::Prod);
-        assert_eq!(PartStatus::from("NRND".to_string()), PartStatus::Nrnd);
-        assert_eq!(PartStatus::from("Obsolete".to_string()), PartStatus::Obsolete);
-        assert_eq!(PartStatus::from("Last Time Buy".to_string()), PartStatus::LastTimeBuy);
-        assert_eq!(PartStatus::from("garbage".to_string()), PartStatus::Unknown);
+        assert_eq!(Lifecycle::from("Production".to_string()), Lifecycle::Production);
+        assert_eq!(Lifecycle::from("NRND".to_string()), Lifecycle::Nrnd);
+        assert_eq!(Lifecycle::from("Obsolete".to_string()), Lifecycle::Obsolete);
+        assert_eq!(Lifecycle::from("Last Time Buy".to_string()), Lifecycle::LastTimeBuy);
+        assert_eq!(Lifecycle::from("garbage".to_string()), Lifecycle::Unknown);
 
-        // From<u64>
-        assert_eq!(PartStatus::from(0u64), PartStatus::Unknown);
-        assert_eq!(PartStatus::from(1u64), PartStatus::Prod);
-        assert_eq!(PartStatus::from(2u64), PartStatus::Nrnd);
-        assert_eq!(PartStatus::from(3u64), PartStatus::LastTimeBuy);
-        assert_eq!(PartStatus::from(4u64), PartStatus::Obsolete);
-        assert_eq!(PartStatus::from(99u64), PartStatus::Unknown);
+        // From<i64>
+        assert_eq!(Lifecycle::from(0i64), Lifecycle::Unknown);
+        assert_eq!(Lifecycle::from(1i64), Lifecycle::Production);
+        assert_eq!(Lifecycle::from(2i64), Lifecycle::Nrnd);
+        assert_eq!(Lifecycle::from(3i64), Lifecycle::LastTimeBuy);
+        assert_eq!(Lifecycle::from(4i64), Lifecycle::Obsolete);
+        assert_eq!(Lifecycle::from(99i64), Lifecycle::Unknown);
 
-        // Into<u64>
-        let val: u64 = PartStatus::Prod.into();
+        // Into<i64>
+        let val: i64 = Lifecycle::Production.into();
         assert_eq!(val, 1);
-        let val2: u64 = PartStatus::Unknown.into();
+        let val2: i64 = Lifecycle::Unknown.into();
         assert_eq!(val2, 0);
-        let val3: u64 = PartStatus::MaxStatus.into();
-        assert_eq!(val3, 5);
     }
 
 }

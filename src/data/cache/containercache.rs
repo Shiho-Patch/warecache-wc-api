@@ -6,8 +6,8 @@ use crate::api;
 use serde::{Serialize, Deserialize};
 
 
-impl cache::IntoItem<u64> for containers::Container {
-    fn into_item(&self) -> cache::Item<u64, Self> where Self: Sized {
+impl cache::IntoItem<i64> for containers::Container {
+    fn into_item(&self) -> cache::Item<i64, Self> where Self: Sized {
         cache::Item {
             key: self.ipn,
             value: self.clone()
@@ -16,10 +16,10 @@ impl cache::IntoItem<u64> for containers::Container {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ContainerCache(cache::Cache<u64, containers::Container>);
+pub struct ContainerCache(cache::Cache<i64, containers::Container>);
 
 impl std::ops::Deref for ContainerCache {
-    type Target = cache::Cache<u64, containers::Container>;
+    type Target = cache::Cache<i64, containers::Container>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -32,7 +32,7 @@ impl std::ops::DerefMut for ContainerCache {
     }
 }
 
-impl cache::RemoteConnection<u64, containers::Container> for ContainerCache {
+impl cache::RemoteConnection<i64, containers::Container> for ContainerCache {
     fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
@@ -46,7 +46,7 @@ impl cache::RemoteConnection<u64, containers::Container> for ContainerCache {
         self.add_vec(&container_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &containers::Container ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &containers::Container ) -> Option<i64> {
         return None;
     }
 
@@ -54,18 +54,18 @@ impl cache::RemoteConnection<u64, containers::Container> for ContainerCache {
         return false;
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         return false;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64) -> bool {
+    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
         match api::container::get(config, token, *key) {
             Ok(v) => self.add(&v.ipn, &v),
             Err(_) => false
         }
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         let remote = match api::container::get(config, token, *key) {
             Ok(v) => v,
             Err(_) => return false
@@ -73,7 +73,7 @@ impl cache::RemoteConnection<u64, containers::Container> for ContainerCache {
         self.edit(key, &remote)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         return false;
     }
 

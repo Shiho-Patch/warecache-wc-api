@@ -7,6 +7,7 @@ use std::{ffi::c_char, ptr};
 
 use crate::api::config;
 use crate::parts;
+use crate::parts::history;
 use crate::boms;
 use crate::prjs;
 use crate::sensors;
@@ -268,8 +269,8 @@ pub extern "C" fn cache_get_part_ipns( ptr: *mut *mut data::DataCache, ptype: *c
     let metadata = get_cache_metadata( ptr ).unwrap();
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-    let part_ipns = match  metadata.parts.get(&ptype_str) {
-        Some(v) => v.clone(),
+    let part_ipns: Vec<u64> = match  metadata.parts.get(&ptype_str) {
+        Some(v) => v.iter().map(|x| *x as u64).collect(),
         None => return 0
     };
 
@@ -350,7 +351,8 @@ pub extern "C" fn cache_get_bom_ipns( ptr: *mut *mut data::DataCache, ipns: *mut
     }
 
     let metadata = get_cache_metadata( ptr ).unwrap();
-    let retval = ffi_string::vec_to_ptr::<u64>(metadata.boms);
+    let bom_ipns: Vec<u64> = metadata.boms.iter().map(|x| *x as u64).collect();
+    let retval = ffi_string::vec_to_ptr::<u64>(bom_ipns);
     unsafe{
         *ipns = retval.0;
     }
@@ -365,8 +367,9 @@ pub extern "C" fn cache_get_prj_ipns( ptr: *mut *mut data::DataCache, ipns: *mut
     }
 
     let metadata = get_cache_metadata( ptr ).unwrap();
+    let prj_ipns: Vec<u64> = metadata.prjs.iter().map(|x| *x as u64).collect();
 
-    let retval = ffi_string::vec_to_ptr::<u64>(metadata.prjs);
+    let retval = ffi_string::vec_to_ptr::<u64>(prj_ipns);
     unsafe{
         *ipns = retval.0;
     }
@@ -508,7 +511,7 @@ pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const 
         None => return 0
     };
     match cache_ref.write().unwrap().part_type.add_remote_inner( &config, &token, &ptype_str, &part_ref.ipn, &part_ref.clone()) {
-        Some(v) => v,
+        Some(v) => v as u64,
         None => 0
     }
 }
@@ -531,7 +534,8 @@ pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c
         None => return false
     };
 
-    cache_ref.write().unwrap().part_type.rm_remote_inner( &config, &token, &ptype_str, &ipn);
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().part_type.rm_remote_inner( &config, &token, &ptype_str, &ipn_i64);
 
 
     return true;
@@ -555,6 +559,7 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
     // };
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let ipn_i64 = ipn as i64;
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -562,16 +567,16 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
     };
 
     /* Check if it exists in the local cache */
-    if !cache_ref.read().unwrap().part_type.exists_inner(&ptype_str, &ipn) {
+    if !cache_ref.read().unwrap().part_type.exists_inner(&ptype_str, &ipn_i64) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype_str, &ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype_str, &ipn_i64) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return ptr::null_mut()
         }
     }
 
     /* Whether or not the cache was updated properly from the remote, try and get the new part */
-    match cache_ref.read().unwrap().part_type.get_value_inner(&ptype_str, &ipn) {
+    match cache_ref.read().unwrap().part_type.get_value_inner(&ptype_str, &ipn_i64) {
         Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
         /* Something weird happened, just return a null pointer */
         None => return ptr::null_mut()
@@ -617,7 +622,7 @@ pub extern "C" fn cache_edit_part( ptr: *mut *mut data::DataCache, ptype: *const
     }
 
     if write_lock.part_type.edit_remote_inner( &config, &token, &ptype_str, &part_ref.ipn) {
-        return part_ref.ipn;
+        return part_ref.ipn as u64;
     }
     else {
         return 0;
@@ -643,7 +648,7 @@ pub extern "C" fn cache_get_part_from_mpn( ptr: *mut *mut data::DataCache, ptype
 
     /* Search for parts  */
     match cache_ref.read().unwrap().part_type.find_ipn_from_mpn(&ptype_str, &mpn_str) {
-        Some(ipn) => cache_get_part(ptr, ptype, ipn),
+        Some(ipn) => cache_get_part(ptr, ptype, ipn as u64),
         None => ptr::null_mut()
     }
 }
@@ -676,7 +681,7 @@ pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut 
     };
 
     match cache_ref.write().unwrap().bom.add_remote( &config, &token, &bom_ref.ipn, &bom_ref.clone()){
-        Some(v) => v,
+        Some(v) => v as u64,
         None => 0
     }
 
@@ -698,7 +703,8 @@ pub extern "C" fn cache_rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
         None => return false
     };
 
-    cache_ref.write().unwrap().bom.rm_remote(&config, &token, &ipn)
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().bom.rm_remote(&config, &token, &ipn_i64)
 }
 
 #[no_mangle]
@@ -719,17 +725,18 @@ pub extern "C" fn cache_get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
         None => return ptr::null_mut()
     };
 
+    let ipn_i64 = ipn as i64;
     /* Check if the BOM exists in the local cache; try to get from the remote if not found */
-    if !cache_ref.read().unwrap().bom.exists(&ipn) {
+    if !cache_ref.read().unwrap().bom.exists(&ipn_i64) {
         /* Not found locally, get from remote */
-        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn) {
+        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn_i64) {
             /* Was not found on remote, doesn't exist */
             return ptr::null_mut()
         }
     }
 
     /* At this point, either the bom is already present in the cache or was updated from the remote */
-    let bom = match cache_ref.read().unwrap().bom.get_value(&ipn) {
+    let bom = match cache_ref.read().unwrap().bom.get_value(&ipn_i64) {
         Some(v) => v.clone(),
         /* Something weird happened, should have returned something at this point so just give a null pointer */
         None => return ptr::null_mut()
@@ -777,9 +784,13 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
         None => return false
     };
 
-    cache_ref.write().unwrap().prj.add_remote( &config, &token, &prj_ref.ipn, &prj_ref.clone());
-
-    return true;
+    match cache_ref.write().unwrap().prj.add_remote( &config, &token, &prj_ref.ipn, &prj_ref.clone()) {
+        Some(new_ipn) => {
+            prj_ref.ipn = new_ipn;
+            true
+        }
+        None => false
+    }
 }
 
 #[no_mangle]
@@ -887,7 +898,7 @@ pub extern "C" fn cache_get_all_toplevel_prj_ipns( ptr: *mut *mut data::DataCach
     unsafe{
         cache_ref = &mut **ptr;
     }
-    let tmp_vec: Vec<u64> = cache_ref.read().unwrap().prj.get_toplevel_ipns();
+    let tmp_vec: Vec<u64> = cache_ref.read().unwrap().prj.get_toplevel_ipns().into_iter().map(|x| x as u64).collect();
     let retval = ffi_string::vec_to_ptr(tmp_vec);
 
     /* Save the vector to an outside pointer */
@@ -943,7 +954,8 @@ pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
         None => return false
     };
 
-    cache_ref.write().unwrap().prj.rm_remote( &config, &token, &ipn);
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().prj.rm_remote( &config, &token, &ipn_i64);
 
     return true;
 }
@@ -968,17 +980,18 @@ pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     };
 
 
+    let ipn_i64 = ipn as i64;
     /* Getting a bit repetitive, just checking to see where the hell the project is and trying
      * to get it from the remote if not found */
-    if !cache_ref.read().unwrap().prj.exists(&ipn) {
-        if !cache_ref.write().unwrap().prj.get_remote(&config, &token, &ipn) {
+    if !cache_ref.read().unwrap().prj.exists(&ipn_i64) {
+        if !cache_ref.write().unwrap().prj.get_remote(&config, &token, &ipn_i64) {
             /* Nada; null pointers for you! */
             return ptr::null_mut()
         }
     }
     let read_lock = cache_ref.read().unwrap();
 
-    prj = match read_lock.prj.get_value(&ipn) {
+    prj = match read_lock.prj.get_value(&ipn_i64) {
         Some(v) => v,
         None => return ptr::null_mut()
     };
@@ -1059,7 +1072,8 @@ pub extern "C" fn cache_select_part( ptr: *mut *mut data::DataCache, ptype: *con
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
 
-    cache_ref.write().unwrap().part_type.select_inner(&ptype_str, &ipn)
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().part_type.select_inner(&ptype_str, &ipn_i64)
 }
 
 #[no_mangle]
@@ -1113,7 +1127,8 @@ pub extern "C" fn cache_is_selected_part( ptr: *mut *mut data::DataCache, ptype:
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
 
-    return cache_ref.read().unwrap().part_type.is_selected_inner(&ptype_str, &ipn);
+    let ipn_i64 = ipn as i64;
+    return cache_ref.read().unwrap().part_type.is_selected_inner(&ptype_str, &ipn_i64);
 }
 
 #[no_mangle]
@@ -1171,7 +1186,8 @@ pub extern "C" fn cache_select_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -
         cache_ref = &mut **ptr;
     }
 
-    cache_ref.write().unwrap().bom.select(&ipn)
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().bom.select(&ipn_i64)
 }
 
 #[no_mangle]
@@ -1200,7 +1216,8 @@ pub extern "C" fn cache_is_selected_bom( ptr: *mut *mut data::DataCache, ipn: u6
         cache_ref = &mut **ptr;
     }
 
-    return cache_ref.read().unwrap().bom.is_selected(&ipn);
+    let ipn_i64 = ipn as i64;
+    return cache_ref.read().unwrap().bom.is_selected(&ipn_i64);
 }
 
 #[no_mangle]
@@ -1236,7 +1253,8 @@ pub extern "C" fn cache_select_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -
         cache_ref = &mut **ptr;
     }
 
-    cache_ref.write().unwrap().prj.select(&ipn);
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().prj.select(&ipn_i64);
     return true;
 }
 
@@ -1266,7 +1284,8 @@ pub extern "C" fn cache_is_selected_prj( ptr: *mut *mut data::DataCache, ipn: u6
         cache_ref = &mut **ptr;
     }
 
-    return cache_ref.read().unwrap().prj.is_selected(&ipn);
+    let ipn_i64 = ipn as i64;
+    return cache_ref.read().unwrap().prj.is_selected(&ipn_i64);
 }
 
 #[no_mangle]
@@ -1314,6 +1333,29 @@ pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, p
     };
 
     let retval = ffi_string::vec_to_dptr(part_vec);
+    unsafe {
+        *parts = retval.0;
+    }
+    return retval.1;
+}
+
+/// Search for parts by MPN across all part types
+#[no_mangle]
+pub extern "C" fn cache_search_all_part_mpn( ptr: *mut *mut data::DataCache, query: *const c_char, parts: *mut *mut *mut *mut parts::Part ) -> usize {
+    if ptr.is_null() || query.is_null() || parts.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let query_str = ffi_string::const_cchar_to_string(query);
+
+    let part_vec = cache_ref.read().unwrap().part_type.search_all_inner(&query_str);
+
+    let retval = ffi_string::vec_to_tptr(part_vec);
     unsafe {
         *parts = retval.0;
     }
@@ -1420,7 +1462,7 @@ pub extern "C" fn cache_get_prj_ipn_from_name( ptr: *mut *mut data::DataCache, q
     let query_str = ffi_string::const_cchar_to_string(query);
 
     match cache_ref.read().unwrap().prj.iter().find(|x| x.value.name == query_str ) {
-        Some(v) => v.value.ipn,
+        Some(v) => v.value.ipn as u64,
         None => 0
     }
 }
@@ -1439,7 +1481,7 @@ pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ip
 
     let ver_str = ffi_string::const_cchar_to_string(version);
 
-    let bom_vec = cache_ref.get_boms_for_prj_version(ipn, &ver_str);
+    let bom_vec = cache_ref.get_boms_for_prj_version(ipn as i64, &ver_str);
 
     let ffi_boms = ffi_string::vec_to_dptr(bom_vec);
 
@@ -1467,7 +1509,7 @@ pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::Data
 
     let ver_str = ffi_string::const_cchar_to_string(version);
 
-    let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
+    let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn as i64, &ver_str);
 
     let ffi_boms = ffi_string::string_vec_to_cchar_ptr(bom_vec);
 
@@ -1496,27 +1538,12 @@ pub extern "C" fn cache_get_bom_from_prj_version( ptr: *mut *mut data::DataCache
     let ver_str = ffi_string::const_cchar_to_string(version);
     let name_str = ffi_string::const_cchar_to_string(name);
 
+    let boms = cache_ref.get_boms_for_prj_version(ipn as i64, &ver_str);
 
-    // TODO: Broken, need to figure out why there are issues with trying to find the correct BOM
-    // let bom_vec = cache_ref.get_bom_names_for_prj_version(ipn, &ver_str);
-
-    // /* Check for name in bom_vec */
-    // if bom_vec.contains(&name_str) {
-    //     return std::ptr::null_mut();
-    // }
-
-    std::mem::forget(version);
-    std::mem::forget(name);
-
-    let boms = cache_ref.read().unwrap().bom.search(&name_str);
-
-    if boms.len() == 1 {
-        return Box::into_raw(Box::new(Box::into_raw(Box::new(boms[0].clone()))));
+    match boms.into_iter().find(|b| b.name == name_str) {
+        Some(bom) => Box::into_raw(Box::new(Box::into_raw(Box::new(bom)))),
+        None => std::ptr::null_mut(),
     }
-    else {
-        return std::ptr::null_mut();
-    }
-
 }
 
 /// Use Query string to search for bom by name
@@ -1565,17 +1592,18 @@ pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCac
         None => return 0
     };
 
+    let ipn_i64 = ipn as i64;
     /* Check if the BOM exists in the local cache; try to get from the remote if not found */
-    if !cache_ref.read().unwrap().bom.exists(&ipn) {
+    if !cache_ref.read().unwrap().bom.exists(&ipn_i64) {
         /* Not found locally, get from remote */
-        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn) {
+        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn_i64) {
             /* Was not found on remote, doesn't exist */
             return 0;
         }
     }
 
     /* At this point, either the bom is already present in the cache or was updated from the remote */
-    let mut bom = match cache_ref.read().unwrap().bom.get_value(&ipn) {
+    let mut bom = match cache_ref.read().unwrap().bom.get_value(&ipn_i64) {
         Some(v) => v.clone(),
         /* Something weird happened, should have returned something at this point so just give a null pointer */
         None => return 0
@@ -1703,7 +1731,8 @@ pub extern "C" fn cache_get_container( ptr: *mut *mut data::DataCache, ipn: u64 
         cache_ref = &mut **ptr;
     }
 
-    match cache_ref.read().unwrap().container.get_value(&ipn) {
+    let ipn_i64 = ipn as i64;
+    match cache_ref.read().unwrap().container.get_value(&ipn_i64) {
         Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
         None => return ptr::null_mut()
     }
@@ -1717,7 +1746,7 @@ pub extern "C" fn cache_get_container_ipns( ptr: *mut *mut data::DataCache, cont
     }
 
     let metadata = get_cache_metadata( ptr ).unwrap();
-    let ipns = metadata.containers.iter().map(|c| c.clone()).collect();
+    let ipns: Vec<u64> = metadata.containers.iter().map(|c| *c as u64).collect();
 
     let retval = ffi_string::u64_vec_to_ptr(ipns);
 
@@ -1765,6 +1794,16 @@ pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, cont
     return retval.1;
 }
 
+
+#[no_mangle]
+pub extern "C" fn free_container_vec( ptr: *mut *mut containers::Container, len: usize ) -> bool {
+    ffi_string::free_boxed_vec(ptr, len)
+}
+
+#[no_mangle]
+pub extern "C" fn free_sensor_vec( ptr: *mut *mut sensors::Sensor, len: usize ) -> bool {
+    ffi_string::free_boxed_vec(ptr, len)
+}
 
 #[no_mangle]
 pub extern "C" fn cache_get_num_container( ptr: *mut *mut data::DataCache ) -> usize {
@@ -1850,8 +1889,9 @@ pub extern "C" fn cache_container_get_sensor( ptr: *mut *mut data::DataCache, co
         y: ypos
     };
 
+    let container_ipn_i64 = container_ipn as i64;
     let read_lock = cache_ref.read().unwrap();
-    let container = match read_lock.container.get_value(&container_ipn) {
+    let container = match read_lock.container.get_value(&container_ipn_i64) {
         Some(c) => c,
         None => return ptr::null_mut()
     };
@@ -1859,15 +1899,16 @@ pub extern "C" fn cache_container_get_sensor( ptr: *mut *mut data::DataCache, co
     let sensor_ipn = match container.sensors.get(&pos) {
         Some(v) => {
             match v {
-                Some(ipn) => ipn,
+                Some(ipn) => *ipn,
                 None => return ptr::null_mut()
             }
         },
         None => return ptr::null_mut()
     };
 
-    match cache_ref.read().unwrap().sensor.get_from_ipn(*sensor_ipn) {
-        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
+    // Sensor cache is keyed by serial, find sensor with matching part_ipn
+    match read_lock.sensor.iter().find(|s| s.value.part_ipn == Some(sensor_ipn)) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.value.clone())))),
         None => return ptr::null_mut()
     }
 
@@ -1884,8 +1925,9 @@ pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCach
         cache_ref = &mut **ptr;
     }
 
+    let container_ipn_i64 = container_ipn as i64;
     let read_lock = cache_ref.read().unwrap();
-    let container = match read_lock.container.get_value(&container_ipn) {
+    let container = match read_lock.container.get_value(&container_ipn_i64) {
         Some(c) => c,
         None => return 0
     };
@@ -1895,8 +1937,9 @@ pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCach
         if sensor.1.is_some() {
             let ipn = sensor.1.unwrap();
 
-            match read_lock.sensor.get_from_ipn(ipn) {
-                Some(v) => sensor_vec.push(v.clone()),
+            // Sensor cache keyed by serial; find by part_ipn
+            match read_lock.sensor.iter().find(|s| s.value.part_ipn == Some(ipn)) {
+                Some(v) => sensor_vec.push(v.value.clone()),
                 None => return 0
             }
         }
@@ -1921,7 +1964,8 @@ pub extern "C" fn cache_select_container( ptr: *mut *mut data::DataCache, ipn: u
         cache_ref = &mut **ptr;
     }
 
-    cache_ref.write().unwrap().container.select(&ipn)
+    let ipn_i64 = ipn as i64;
+    cache_ref.write().unwrap().container.select(&ipn_i64)
 }
 
 #[no_mangle]
@@ -1973,7 +2017,8 @@ pub extern "C" fn cache_is_selected_container( ptr: *mut *mut data::DataCache, i
         cache_ref = &mut **ptr;
     }
 
-    return cache_ref.read().unwrap().container.is_selected(&ipn);
+    let ipn_i64 = ipn as i64;
+    return cache_ref.read().unwrap().container.is_selected(&ipn_i64);
 }
 
 #[no_mangle]
@@ -2067,7 +2112,8 @@ pub extern "C" fn cache_is_selected_sensor( ptr: *mut *mut data::DataCache, ipn:
         cache_ref = &mut **ptr;
     }
 
-    return cache_ref.read().unwrap().container.is_selected(&ipn);
+    let ipn_i64 = ipn as i64;
+    return cache_ref.read().unwrap().container.is_selected(&ipn_i64);
 }
 
 #[no_mangle]
@@ -2093,7 +2139,7 @@ pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn
         None => return false
     };
 
-    let retval = cache_ref.write().unwrap().sensor.register(&config, &token, &serial_num_str, &ptype_str, part_ipn, Some(quantity));
+    let retval = cache_ref.write().unwrap().sensor.register(&config, &token, &serial_num_str, &ptype_str, part_ipn as i64, Some(quantity as i64));
     std::mem::forget(serial_num_str);
     std::mem::forget(ptype_str);
 
@@ -2169,10 +2215,16 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
         None => return ptr::null_mut()
     };
 
-    let ptype = sensor.part_type;
-    let part_ipn = sensor.part_ipn;
+    let ptype = match sensor.part_type {
+        Some(ref v) => v.clone(),
+        None => return ptr::null_mut()
+    };
+    let part_ipn = match sensor.part_ipn {
+        Some(v) => v,
+        None => return ptr::null_mut()
+    };
 
-    if ptype == "" || part_ipn == 0 {
+    if ptype.is_empty() || part_ipn == 0 {
         return ptr::null_mut();
     }
     let config = cache_ref.read().unwrap().config.clone();
@@ -2218,16 +2270,17 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
         None => return 0
     };
 
+    let ipn_i64 = ipn as i64;
     /* Check if it exists in the local cache */
-    if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn) {
+    if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn_i64) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn_i64) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return 0;
         }
     }
 
-    let vec_sensors = cache_ref.get_all_sensors_for_part(&ptype, ipn);
+    let vec_sensors = cache_ref.get_all_sensors_for_part(&ptype, ipn_i64);
 
     let sensor_ptr = ffi_string::vec_to_tptr::<sensors::Sensor>(vec_sensors);
     let nsensors = sensor_ptr.1;
@@ -2258,19 +2311,20 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
         None => return false
     };
 
+    let ipn_i64 = ipn as i64;
     /* Check if it exists in the local cache */
-    if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn) {
+    if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn_i64) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn_i64) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return false;
         }
     }
 
-    let result = match cache_ref.get_part_all_sensor_quantity(&ptype, ipn) {
+    let result = match cache_ref.get_part_all_sensor_quantity(&ptype, ipn_i64) {
         Some(q) => {
             unsafe {
-                *quantity = q;
+                *quantity = q as u64;
                 true
             }
         },
@@ -2309,12 +2363,12 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
         Err(_) => return false
     };
 
-    let cert_val = ffi_string::vec_to_ptr(result.cert);
-    let privkey_val = ffi_string::vec_to_ptr(result.privkey);
+    let cert_val = ffi_string::vec_to_ptr_unsorted(result.cert);
+    let privkey_val = ffi_string::vec_to_ptr_unsorted(result.privkey);
 
     unsafe {
-        *cert = cert_val.0 as *mut i8;
-        *privkey = privkey_val.0 as *mut i8;
+        *cert = cert_val.0 as *mut c_char;
+        *privkey = privkey_val.0 as *mut c_char;
     }
     return true;
 
@@ -2350,6 +2404,233 @@ pub extern "C" fn cache_load_from_file( ptr: *mut *mut data::DataCache, filepath
     return cache_ref.load_from_file(&path);
 }
 
+// ─── Sync hooks ─────────────────────────────────────────────
+
+/// Check if incremental sync is needed (changelog has entries since last sync)
+#[no_mangle]
+pub extern "C" fn cache_check_sync_needed(ptr: *mut *mut data::DataCache) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+    cache_ref.check_sync_needed()
+}
+
+/// Run incremental sync — fetches changelog entries since last sync and applies them
+#[no_mangle]
+pub extern "C" fn cache_sync_incremental(ptr: *mut *mut data::DataCache) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+    cache_ref.sync_incremental()
+}
+
+/// Get the last sync time as Unix epoch seconds (u64), 0 if never synced
+#[no_mangle]
+pub extern "C" fn cache_get_last_sync_time(ptr: *mut *mut data::DataCache) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+    cache_ref.get_last_sync_time() as u64
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Stock History FFI
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/// Fetch the stock history for a part from the server.
+/// Returns a PartStockHistory** on success, NULL on failure.
+#[no_mangle]
+pub extern "C" fn cache_get_stock_history(
+    ptr: *mut *mut data::DataCache,
+    ptype: *const c_char,
+    ipn: u64,
+) -> *mut *mut history::PartStockHistory {
+    if ptr.is_null() || ptype.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
+
+    match api::part::get_stock_history(&config, &token, &ptype_str, ipn as i64) {
+        Ok(h) => Box::into_raw(Box::new(Box::into_raw(Box::new(h)))),
+        Err(e) => {
+            eprintln!("[wc-api] cache_get_stock_history failed: {}", e);
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Free a PartStockHistory allocated by cache_get_stock_history.
+#[no_mangle]
+pub extern "C" fn free_stock_history( ptr: *mut *mut history::PartStockHistory ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let inner = Box::from_raw(ptr);
+        if !(*inner).is_null() {
+            let _ = Box::from_raw(*inner);
+        }
+    }
+    true
+}
+
+/// Get the Part from a PartStockHistory.
+/// The returned Part** is a new allocation that must be freed with free_part.
+#[no_mangle]
+pub extern "C" fn stock_history_get_part( ptr: *mut *mut history::PartStockHistory ) -> *mut *mut parts::Part {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        let history_ref = &**ptr;
+        Box::into_raw(Box::new(Box::into_raw(Box::new(history_ref.part.clone()))))
+    }
+}
+
+/// Get the number of entries in a PartStockHistory.
+#[no_mangle]
+pub extern "C" fn stock_history_get_entry_count( ptr: *mut *mut history::PartStockHistory ) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        (**ptr).entries.len()
+    }
+}
+
+/// Get a stock history entry by index.
+/// The returned PartStockHistoryEntry** is a new allocation that must be freed with free_stock_history_entry.
+#[no_mangle]
+pub extern "C" fn stock_history_get_entry(
+    ptr: *mut *mut history::PartStockHistory,
+    index: usize,
+) -> *mut *mut history::PartStockHistoryEntry {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        let history_ref = &**ptr;
+        if index >= history_ref.entries.len() {
+            return ptr::null_mut();
+        }
+        Box::into_raw(Box::new(Box::into_raw(Box::new(history_ref.entries[index].clone()))))
+    }
+}
+
+/// Free a PartStockHistoryEntry allocated by stock_history_get_entry.
+#[no_mangle]
+pub extern "C" fn free_stock_history_entry( ptr: *mut *mut history::PartStockHistoryEntry ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let inner = Box::from_raw(ptr);
+        if !(*inner).is_null() {
+            let _ = Box::from_raw(*inner);
+        }
+    }
+    true
+}
+
+/// Get the sensor serial number from a stock history entry.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_sensor_sn( ptr: *mut *mut history::PartStockHistoryEntry ) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        ffi_string::string_to_cchar_ptr((**ptr).sensor_sn.clone())
+    }
+}
+
+/// Get the quantity from a stock history entry.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_quantity( ptr: *mut *mut history::PartStockHistoryEntry ) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        (**ptr).quantity
+    }
+}
+
+/// Get the timestamp (unix seconds) from a stock history entry.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_timestamp( ptr: *mut *mut history::PartStockHistoryEntry ) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        (**ptr).timestamp.timestamp()
+    }
+}
+
+/// Get the part type from a stock history entry. Returns NULL if not set.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_part_type( ptr: *mut *mut history::PartStockHistoryEntry ) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return ptr::null_mut();
+        }
+        match &(**ptr).part_type {
+            Some(pt) => ffi_string::string_to_cchar_ptr(pt.clone()),
+            None => ptr::null_mut()
+        }
+    }
+}
+
+/// Get the part IPN from a stock history entry. Returns -1 if not set.
+#[no_mangle]
+pub extern "C" fn stock_history_entry_get_part_ipn( ptr: *mut *mut history::PartStockHistoryEntry ) -> i64 {
+    if ptr.is_null() {
+        return -1;
+    }
+    unsafe {
+        if (*ptr).is_null() {
+            return -1;
+        }
+        match (**ptr).part_ipn {
+            Some(ipn) => ipn,
+            None => -1
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests{

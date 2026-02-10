@@ -65,7 +65,7 @@ pub fn login( config: &config::Config, user: &str, pass: &str ) -> Result<AuthTo
     login_with_ttl(config, user, pass, DEFAULT_TTL_SECONDS)
 }
 
-pub fn login_with_ttl( config: &config::Config, user: &str, pass: &str, ttl_seconds: i64 ) -> Result<AuthToken, String> {
+fn login_with_ttl( config: &config::Config, user: &str, pass: &str, ttl_seconds: i64 ) -> Result<AuthToken, String> {
     use base64::{Engine as _, engine::general_purpose};
 
     let b64_user = general_purpose::STANDARD.encode(user);

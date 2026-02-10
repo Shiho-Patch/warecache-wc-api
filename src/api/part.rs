@@ -1,7 +1,11 @@
 use crate::parts;
+use crate::parts::history;
+use crate::api::distributor;
+use crate::api::part_type;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use serde_json;
 
 
 pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<parts::Part, String> {
@@ -12,6 +16,8 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
     let api_call = format!("parts/{}", ptype);
     let uri = config.get_uri(&api_call);
 
+    eprintln!("[wc-api] POST {} payload: {}", api_call,
+        serde_json::to_string(&newpart).unwrap_or_else(|e| format!("(serialize error: {})", e)));
 
     let client = reqwest::blocking::Client::new();
     match client.post(uri)
@@ -21,12 +27,10 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<u64>() {
-                        Ok(v) => {
-                            let mut tmp = part.clone();
-                            tmp.ipn = v;
-                            return Ok(tmp);
+                    /* Server returns the full created part */
+                    match response.json::<parts::Part>() {
+                        Ok(p) => {
+                            return Ok(p);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -35,7 +39,9 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
                     }
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
-                    return Err(String::from("Client sent incorrect data"));
+                    let body = response.text().unwrap_or_default();
+                    eprintln!("[wc-api] Server 400 response body: {}", body);
+                    return Err(format!("Server rejected part data (400): {}", body));
                 },
                 reqwest::StatusCode::FORBIDDEN => {
                     return Err(String::from("Client user is not allowed to create new parts"));
@@ -56,7 +62,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> Result<parts::Part, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<parts::Part, String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
@@ -153,7 +159,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
 
 pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<String>, String> {
 
-    let uri = config.get_uri("parts");
+    let uri = config.get_uri("part_types");
     let client = reqwest::blocking::Client::new();
     match client.get(uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
@@ -161,10 +167,10 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Able to get the new IPN; add to part and return */
-                    match response.json::<Vec<String>>() {
+                    match response.json::<Vec<part_type::PartType>>() {
                         Ok(v) => {
-                            return Ok(v);
+                            let names: Vec<String> = v.into_iter().map(|pt| pt.name).collect();
+                            return Ok(names);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -176,7 +182,7 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
                     return Err(String::from("Client sent incorrect data"));
                 },
                 reqwest::StatusCode::FORBIDDEN => {
-                    return Err(String::from("Client user is not allowed to access part"));
+                    return Err(String::from("Client user is not allowed to access part types"));
                 },
                 reqwest::StatusCode::NOT_FOUND => {
                     return Err(String::from("No part types exist"));
@@ -210,16 +216,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
-                    /* Edited part successfully */
-                    match response.json::<parts::Part>() {
-                        Ok(v) => {
-                            return Ok(v == *part);
-                        }
-                        Err(e) => {
-                            let string = format!("Error parsing json: {:?}", e);
-                            return Err(string);
-                        }
-                    }
+                    return Ok(true);
                 },
                 reqwest::StatusCode::BAD_REQUEST => {
                     return Err(String::from("Client sent incorrect data"));
@@ -242,7 +239,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
     };
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> Result<(), String> {
+pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<(), String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
@@ -255,7 +252,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
             match response.status() {
                 reqwest::StatusCode::OK => {
                     /* Able to get the new IPN; add to part and return */
-                    match response.json::<u64>() {
+                    match response.json::<i64>() {
                         Ok(v) => {
                             if v != ipn {
                                 return Err(format!("Incorrect part was deleted! Received ipn: {}, expected: {}", v, ipn));
@@ -286,7 +283,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
     };
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: u64 ) -> bool {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> bool {
     match get(config, token, ptype, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
@@ -294,6 +291,54 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &s
         }
         /* Still didn't get the part */
         Err(_) => return false
+    }
+}
+
+pub fn get_distributors( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<Vec<distributor::DistPart>, String> {
+    let api_call = format!("parts/{}/{}/distributors", ptype, ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<distributor::DistPart>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access part distributors")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Part does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+    }
+}
+
+pub fn get_stock_history( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<history::PartStockHistory, String> {
+    let api_call = format!("parts/{}/{}/history", ptype, ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<history::PartStockHistory>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access stock history")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Part does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
     }
 }
 
@@ -311,7 +356,7 @@ mod integration_tests {
     }
 
     fn server_token(cfg: &config::Config) -> auth::AuthToken {
-        auth::login(cfg, "admin", "admin123").unwrap()
+        auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
     }
 
     #[test]
@@ -327,9 +372,8 @@ mod integration_tests {
         assert_eq!(dut_new.ptype, mock_part.ptype);
         assert_eq!(dut_new.mfg, mock_part.mfg);
         assert_eq!(dut_new.mpn, mock_part.mpn);
-        assert_eq!(dut_new.status, mock_part.status);
+        assert_eq!(dut_new.lifecycle, mock_part.lifecycle);
         assert_eq!(dut_new.info, mock_part.info);
-        assert_eq!(dut_new.inv, mock_part.inv);
         assert_eq!(dut_new.dist, mock_part.dist);
 
         /* Get part from database */

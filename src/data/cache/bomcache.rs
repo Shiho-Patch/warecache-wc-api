@@ -4,8 +4,8 @@ use super::cache::{self, RemoteConnection};
 use crate::api;
 use serde::{Serialize, Deserialize};
 
-impl cache::IntoItem<u64> for boms::Bom {
-    fn into_item(&self) -> cache::Item<u64, Self> {
+impl cache::IntoItem<i64> for boms::Bom {
+    fn into_item(&self) -> cache::Item<i64, Self> {
         cache::Item{
             key: self.ipn,
             value: self.clone()
@@ -14,10 +14,10 @@ impl cache::IntoItem<u64> for boms::Bom {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BomCache(cache::Cache<u64, boms::Bom>);
+pub struct BomCache(cache::Cache<i64, boms::Bom>);
 
 impl std::ops::Deref for BomCache {
-    type Target = cache::Cache<u64, boms::Bom>;
+    type Target = cache::Cache<i64, boms::Bom>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -30,21 +30,31 @@ impl std::ops::DerefMut for BomCache {
     }
 }
 
-impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
+impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
     fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all boms */
-        let bom_vec = match api::bom::get_all(config, token) {
+        let mut bom_vec = match api::bom::get_all(config, token) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => {
+                eprintln!("[wc-api] bomcache init_remote: get_all failed: {}", e);
+                return false;
+            }
         };
+
+        /* Fetch versions for each bom */
+        for bom in bom_vec.iter_mut() {
+            if let Ok(versions) = api::bom::get_all_versions(config, token, bom.ipn) {
+                bom.versions = versions;
+            }
+        }
 
         /* Add to cache */
         self.add_vec(&bom_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &boms::Bom ) -> Option<u64> {
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &boms::Bom ) -> Option<i64> {
         /* Check if bom exists in server first */
         if *key != 0 && api::bom::check_exists(config, token, *key) {
             /* Part already exists, don't make a new one */
@@ -54,7 +64,10 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
         /* Add to server to ensure that the bom is added properly, and the correrct ipn is given */
         let new_bom = match api::bom::new(config, token, value) {
             Ok(p) => p,
-            Err(_) => return None
+            Err(e) => {
+                eprintln!("[wc-api] bomcache add_remote failed: {}", e);
+                return None;
+            }
         };
 
 
@@ -81,14 +94,14 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
         return true;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64) -> bool {
+    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
         match api::bom::get(config, token, *key) {
             Ok(v) => self.add(&v.ipn, &v),
             Err(_) => false
         }
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get local copy to send to remote */
         let local_bom = match self.get_value(key) {
             Some(v) => v,
@@ -100,7 +113,7 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
         }
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get remote bom */
         let remote_bom = match api::bom::get(config, token, *key) {
             Ok(v) => v,
@@ -111,7 +124,7 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
         self.edit(key, &remote_bom)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64 ) -> bool {
+    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         match api::bom::rm(config, token, *key) {
             Ok(_) => {
                 self.rm(key);
@@ -122,7 +135,7 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
     }
 
     fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match api::bom::get_all(config, token) {
+        let mut all = match api::bom::get_all(config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
@@ -130,10 +143,18 @@ impl cache::RemoteConnection<u64, boms::Bom> for BomCache {
             }
         };
 
+        /* Fetch versions for each bom */
+        for bom in all.iter_mut() {
+            if let Ok(versions) = api::bom::get_all_versions(config, token, bom.ipn) {
+                bom.versions = versions;
+            }
+        }
+
         for item in all {
             if self.exists(&item.ipn) {
                 let local = self.get_value(&item.ipn).unwrap();
-                if item != *local {
+                /* Only update local if remote is newer */
+                if item != *local && item.time_modified > local.time_modified {
                     self.edit(&item.ipn, &item);
                 }
             }
@@ -153,32 +174,37 @@ impl BomCache {
         }
     }
 
-    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &boms::BomVersion) -> bool {
+    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &boms::BomVersion) -> Result<bool, String> {
         /* Check if bom exists in server first */
         if *key != 0 && !api::bom::check_exists(config, token, *key) {
-            /* Project doesn't exist on the remote; need to create entire new bom */
-            return false;
+            return Err(format!("BOM with IPN {} does not exist on the remote", key));
         }
 
         /* Check if found locally */
         if ! self.exists(key) {
             /* Was not found locally, updating from remote */
             if !self.get_remote(config, token, key) {
-                /* Somehow was not able to get from the remote */
-                return false;
+                return Err(format!("Could not fetch BOM {} from remote", key));
             }
         }
 
-        /* Change local copy with server provided information */
-        let updated_bom = match api::bom::new_version(config, token, &value, *key) {
+        /* Send version to server and get back the created version */
+        let created_version = match api::bom::new_version(config, token, &value, *key) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(e) => return Err(e)
         };
 
-        return self.edit(key, &updated_bom);
+        /* Add the server-returned version to the local BOM */
+        let mut local_bom = match self.get_value(key) {
+            Some(v) => v.clone(),
+            None => return Err(format!("BOM {} not found in local cache", key))
+        };
+        local_bom.add_ver(created_version);
+
+        Ok(self.edit(key, &local_bom))
     }
 
-    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &u64, value: &str) -> bool {
+    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &str) -> bool {
         /* Check if bom exists in server first */
         if *key != 0 && !api::bom::check_exists(config, token, *key) {
             /* Project doesn't exist on the remote; need to create entire new project */

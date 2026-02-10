@@ -1,6 +1,8 @@
 use std::{ffi::c_char, ptr};
 use crate::parts;
+use crate::lifecycle::Lifecycle;
 use crate::ffi_string;
+use rust_decimal::prelude::ToPrimitive;
 
 #[no_mangle]
 pub extern "C" fn new_part(
@@ -20,8 +22,8 @@ pub extern "C" fn new_part(
 
     let part_data = parts::Part::new(
         0,
-        q,
-        status.into(),
+        q as i64,
+        (status as i64).into(),
         ptype_string,
         mfg_string,
         mpn_string
@@ -55,13 +57,7 @@ pub extern "C" fn free_part_vec( ptr: *mut *mut *mut parts::Part, len: usize ) -
         return false;
     }
 
-    unsafe {
-        let _ = Vec::from_raw_parts(ptr, len, len);
-    }
-
-    // let _ = ffi_string::dptr_to_vec::<parts::Part>(ptr, len);
-    // let _ = ptr;
-    return true;
+    return ffi_string::free_boxed_vec(ptr, len);
 }
 
 /* Serialize the part */
@@ -117,7 +113,7 @@ pub extern "C" fn part_get_ipn( ptr: *mut *mut parts::Part) -> u64 {
     unsafe{
         part_ref = &mut **ptr;
     }
-    return part_ref.ipn;
+    return part_ref.ipn as u64;
 }
 
 /// Set ipn for part
@@ -131,27 +127,27 @@ pub extern "C" fn part_set_ipn( ptr: *mut *mut parts::Part, ipn: u64) -> bool {
     unsafe{
         part_ref = &mut **ptr;
     }
-    part_ref.ipn = ipn;
+    part_ref.ipn = ipn as i64;
     return true;
 }
 
 /// Get part satus for part
 #[no_mangle]
-pub extern "C" fn part_get_status( ptr: *mut *mut parts::Part) -> parts::PartStatus {
+pub extern "C" fn part_get_status( ptr: *mut *mut parts::Part) -> Lifecycle {
     if ptr.is_null() {
-        return parts::PartStatus::Unknown;
+        return Lifecycle::Unknown;
     }
 
     let part_ref: &mut parts::Part;
     unsafe{
         part_ref = &mut **ptr;
     }
-    return part_ref.status.clone();
+    return part_ref.lifecycle.clone();
 }
 
 /// Set part status for part
 #[no_mangle]
-pub extern "C" fn part_set_status( ptr: *mut *mut parts::Part, status: parts::PartStatus) -> bool {
+pub extern "C" fn part_set_status( ptr: *mut *mut parts::Part, status: Lifecycle) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -160,7 +156,7 @@ pub extern "C" fn part_set_status( ptr: *mut *mut parts::Part, status: parts::Pa
     unsafe{
         part_ref = &mut **ptr;
     }
-    part_ref.status = status;
+    part_ref.lifecycle = status;
     return true;
 }
 
@@ -357,7 +353,7 @@ pub extern "C" fn part_add_dist( ptr: *mut *mut parts::Part, name: *const c_char
     }
     let name_str = ffi_string::const_cchar_to_string(name);
     let pn_str = ffi_string::const_cchar_to_string(pn);
-    let new_dist = parts::Dist::new(pn_str.as_str());
+    let new_dist = parts::DistPart::new(name_str.as_str(), pn_str.as_str());
 
     parts::Part::add_dist(part_ref, name_str.as_str(), new_dist);
     return true;
@@ -394,7 +390,7 @@ pub extern "C" fn part_dist_add_pb( ptr: *mut *mut parts::Part, name: *const c_c
     let name_str = ffi_string::const_cchar_to_string(name);
 
 
-    part_ref.add_dist_price(name_str.as_str(), price, q);
+    part_ref.add_dist_price(name_str.as_str(), price, q as i64);
 
     return true;
 }
@@ -413,7 +409,7 @@ pub extern "C" fn part_dist_rm_pb( ptr: *mut *mut parts::Part, name: *const c_ch
     let name_str = ffi_string::const_cchar_to_string(name);
 
 
-    part_ref.rm_dist_price(name_str.as_str(), q);
+    part_ref.rm_dist_price(name_str.as_str(), q as i64);
 
     return true;
 }
@@ -435,8 +431,8 @@ pub extern "C" fn part_dist_get_pb( ptr: *mut *mut parts::Part, name: *const c_c
         Some(v) => v,
         None => return 0.0
     };
-    match dist.get_price(q){
-        Some(v) => return v,
+    match dist.get_price(q as i64){
+        Some(v) => return v.to_f64().unwrap_or(0.0),
         None => return 0.0
     }
 
@@ -497,7 +493,7 @@ pub extern "C" fn part_get_dist_pn( ptr: *mut *mut parts::Part, dist_name: *cons
         Some(v) => v.clone(),
         None => return ptr::null_mut()
     };
-    return ffi_string::string_to_cchar_ptr(dist.pn.clone());
+    return ffi_string::string_to_cchar_ptr(dist.dist_pn.clone());
 }
 
 /// Get distributor price break lengths
@@ -517,7 +513,7 @@ pub extern "C" fn part_get_dist_pb_len( ptr: *mut *mut parts::Part, dist_name: *
         Some(v) => v.clone(),
         None => return 0
     };
-    return dist.price.len();
+    return dist.prices.len();
 }
 
 /// Get array of distributor price break quantities
@@ -536,7 +532,7 @@ pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_n
         Some(v) => v.clone(),
         None => return 0
     };
-    let pb_prices: Vec<u64> = dist.get_quantities();
+    let pb_prices: Vec<u64> = dist.get_quantities().into_iter().map(|x| x as u64).collect();
 
     let retval = ffi_string::vec_to_ptr::<u64>(pb_prices);
     unsafe {
@@ -548,59 +544,7 @@ pub extern "C" fn part_dist_get_pb_quantities(ptr: *mut *mut parts::Part, dist_n
 
 
 
-/* Add info field to part */
-#[no_mangle]
-pub extern "C" fn part_add_inv( ptr: *mut *mut parts::Part, id: u64, q: u64) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-
-    let part_ref: &mut parts::Part;
-    unsafe{
-        part_ref = &mut **ptr;
-    }
-
-    let inv = parts::Inv {
-        id: id,
-        q: q
-    };
-
-    parts::Part::add_inv(part_ref, inv);
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn part_rm_inv( ptr: *mut *mut parts::Part, id: u64) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-
-    let part_ref: &mut parts::Part;
-    unsafe{
-        part_ref = &mut **ptr;
-    }
-
-    parts::Part::rm_inv(part_ref, id);
-    return true;
-}
-
-#[no_mangle]
-pub extern "C" fn part_get_inv_q( ptr: *mut *mut parts::Part, id: u64) -> u64 {
-    if ptr.is_null() {
-        return 0;
-    }
-
-    let part_ref: &mut parts::Part;
-    unsafe{
-        part_ref = &mut **ptr;
-    }
-
-    match part_ref.inv.iter().find(|v| v.id == id) {
-        Some(v) => return v.q,
-        None => return 0
-    }
-
-}
+// Inv type removed - part_add_inv, part_rm_inv, part_get_inv_q removed
 
 #[deprecated]
 #[no_mangle]
@@ -614,7 +558,7 @@ pub extern "C" fn part_get_q( ptr: *mut *mut parts::Part) -> u64 {
         part_ref = &mut **ptr;
     }
 
-    return part_ref.q;
+    return part_ref.q as u64;
 }
 
 /// Get minmum order quantity for specific distributor
@@ -633,7 +577,7 @@ pub extern "C" fn part_dist_get_moq(ptr: *mut *mut parts::Part, dist_name: *cons
         Some(v) => v.clone(),
         None => return 0
     };
-    return dist.calc_moq()
+    return dist.calc_moq() as u64
 }
 
 /// Get minimum order quantity for all distributors. Return distributor name and the quantity required
@@ -656,7 +600,7 @@ pub extern "C" fn part_get_moq(ptr: *mut *mut parts::Part, dist_name: *mut *mut 
     unsafe {
         *dist_name = dist_name_ffi;
     }
-    return q;
+    return q as u64;
 }
 
 
@@ -737,6 +681,84 @@ pub extern "C" fn part_vec_sort_status(ptr: *mut *mut *mut parts::Part, len: usi
     }
 }
 
+/// Get time_created as epoch seconds
+#[no_mangle]
+pub extern "C" fn part_get_time_created( ptr: *mut *mut parts::Part) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let part_ref: &parts::Part;
+    unsafe{
+        part_ref = & **ptr;
+    }
+    return part_ref.time_created.timestamp() as u64;
+}
+
+/// Get time_modified as epoch seconds
+#[no_mangle]
+pub extern "C" fn part_get_time_modified( ptr: *mut *mut parts::Part) -> u64 {
+    if ptr.is_null() {
+        return 0;
+    }
+
+    let part_ref: &parts::Part;
+    unsafe{
+        part_ref = & **ptr;
+    }
+    return part_ref.time_modified.timestamp() as u64;
+}
+
+/// Get prj_version string, or null if not linked to a project
+#[no_mangle]
+pub extern "C" fn part_get_prj_version( ptr: *mut *mut parts::Part) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let part_ref: &parts::Part;
+    unsafe{
+        part_ref = & **ptr;
+    }
+    match &part_ref.prj_version {
+        Some(v) => ffi_string::string_to_cchar_ptr(v.clone()),
+        None => ptr::null_mut()
+    }
+}
+
+/// Get prj_ipn, or -1 if not linked to a project
+#[no_mangle]
+pub extern "C" fn part_get_prj_ipn( ptr: *mut *mut parts::Part) -> i64 {
+    if ptr.is_null() {
+        return -1;
+    }
+
+    let part_ref: &parts::Part;
+    unsafe{
+        part_ref = & **ptr;
+    }
+    match part_ref.prj_ipn {
+        Some(v) => v,
+        None => -1
+    }
+}
+
+/// Get lifecycle as i64 numeric value
+#[no_mangle]
+pub extern "C" fn part_get_lifecycle( ptr: *mut *mut parts::Part) -> i64 {
+    if ptr.is_null() {
+        return -1;
+    }
+
+    let part_ref: &parts::Part;
+    unsafe{
+        part_ref = & **ptr;
+    }
+    let val: i64 = part_ref.lifecycle.clone().into();
+    return val;
+}
+
+
 #[cfg(test)]
 mod tests {
 
@@ -762,7 +784,6 @@ mod tests {
         assert_eq!(p.ptype, "opamp");
         assert_eq!(p.dist.len(), 0);
         assert_eq!(p.info.len(), 0);
-        assert_eq!(p.inv.len(), 0);
     }
 
 
@@ -770,38 +791,20 @@ mod tests {
     fn ffi_part_to_json(){
         let ipn = 100;
         let q = 321;
-        let status = parts::PartStatus::Prod;
+        let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
         let mpn = String::from("OP07");
 
-        //let digikey: parts::Dist = parts::Dist::new("296-14626-6-ND");
-        let digikey = parts::Dist {
-            pn: String::from("296-14626-6-ND"),
-            price: Vec::from([
-                parts::Price { price: 0.38, q: 1},
-                parts::Price { price: 0.263, q: 10},
-                parts::Price { price: 0.2344, q: 25},
-                parts::Price { price: 0.2024, q: 100},
-                parts::Price { price: 0.18724, q: 250},
-                parts::Price { price: 0.17806, q: 500},
-                parts::Price { price: 0.17051, q: 1000},
-            ])
-        };
+        let digikey = parts::DistPart::new("DigiKey", "296-14626-6-ND");
 
-        let inv_loc = parts::Inv{
-            id: 1,
-            q: 25
-        };
-
-        let mut part = parts::Part::new(ipn, q, status, ptype, mfg, mpn);
+        let mut part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 
         part.add_dist("DigiKey", digikey);
         part.add_info("GBP", "600 kHz");
         part.add_info("Input Bias Current", "1.8 nA");
         part.add_info("Input Voltage Offset", "60 µV");
         part.add_info("Package", "8-SOIC");
-        part.add_inv(inv_loc);
 
 
         let expected = part.clone().to_json();
@@ -824,12 +827,12 @@ mod tests {
     fn ffi_part_from_json(){
         let ipn = 100;
         let q = 321;
-        let status = parts::PartStatus::Prod;
+        let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
         let mpn = String::from("OP07");
 
-        let part = parts::Part::new(ipn, q, status, ptype, mfg, mpn);
+        let part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
         let expected_json = part.clone().to_json();
         let expected = parts::Part::from_json( &expected_json ).unwrap();
         let json_ptr = Box::into_raw(Box::new(std::ffi::CString::new("").unwrap().into_raw()));
@@ -847,12 +850,12 @@ mod tests {
     fn ffi_get_info_fields() {
         let ipn = 100;
         let q = 321;
-        let status = parts::PartStatus::Prod;
+        let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
         let mpn = String::from("OP07");
 
-        let mut part = parts::Part::new(ipn, q, status, ptype, mfg, mpn);
+        let mut part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 
         part.add_info("GBP", "600 kHz");
         part.add_info("Input Bias Current", "1.8 nA");
@@ -872,12 +875,12 @@ mod tests {
     fn ffi_get_all_info_fields() {
         let ipn = 100;
         let q = 321;
-        let status = parts::PartStatus::Prod;
+        let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
         let mpn = String::from("OP07");
 
-        let mut part = parts::Part::new(ipn, q, status, ptype, mfg, mpn);
+        let mut part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 
         part.add_info("GBP", "600 kHz");
         part.add_info("Input Bias Current", "1.8 nA");

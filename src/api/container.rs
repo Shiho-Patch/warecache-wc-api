@@ -52,7 +52,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: u64) -> Result<containers::Container, String> {
+pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Result<containers::Container, String> {
     let api_call = format!("containers/{}", ipn);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
@@ -101,7 +101,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: u64) -> Resul
     };
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: u64 ) -> bool {
+pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
     match get(config, token, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
@@ -117,14 +117,14 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: u64 
 pub struct RegisteredContainer {
     pub cert: Vec<u8>,
     pub privkey: Vec<u8>,
-    pub ipn: u64
+    pub sn: String
 }
 
 pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str ) -> Result<RegisteredContainer, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
-    let container = containers::Container::new(0, serial_number, 1, 1);
+    let container = containers::Container::new("default", serial_number, "default", 1, 1);
     match client.get(uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<containers::Container>(&container)
@@ -179,7 +179,7 @@ mod integration_tests {
     }
 
     fn server_token(cfg: &config::Config) -> auth::AuthToken {
-        auth::login(cfg, "admin", "admin123").unwrap()
+        auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
     }
 
     #[test]
@@ -212,7 +212,7 @@ mod integration_tests {
         let first = &all[0];
 
         assert!(check_exists(&cfg, &token, first.ipn));
-        assert!(!check_exists(&cfg, &token, u64::MAX));
+        assert!(!check_exists(&cfg, &token, i64::MAX));
     }
 
     #[test]
