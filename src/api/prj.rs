@@ -250,7 +250,31 @@ pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, 
     }
 }
 
-pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs::PrjVersion, ipn: i64 ) -> Result<prjs::Prj, String> {
+pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<prjs::PrjVersion>, String> {
+    let api_call = format!("prjs/{}/version", ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<prjs::PrjVersion>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access project versions")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Project does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+    }
+}
+
+pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs::PrjVersion, ipn: i64 ) -> Result<prjs::PrjVersion, String> {
 
     let version = prj.version.clone();
 
@@ -265,10 +289,10 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
-                    /* Server returns the created ProjectVersion; re-fetch full project */
+                    /* Server returns the created ProjectVersion */
                     match response.json::<prjs::PrjVersion>() {
-                        Ok(_) => {
-                            return get(config, token, ipn);
+                        Ok(v) => {
+                            return Ok(v);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -283,7 +307,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
                     return Err(String::from("Client user is not allowed to create new project versions"));
                 },
                 reqwest::StatusCode::CONFLICT => {
-                    return Err(String::from("Bom already exists"));
+                    return Err(String::from("Project version already exists"));
                 },
                 _ => {
                     return Err(String::from("Unexpected error response from server"));

@@ -15,7 +15,8 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
         .json::<boms::NewBom>(&newbom)
         .send() {
         Ok(response) => {
-            match response.status() {
+            let status = response.status();
+            match status {
                 reqwest::StatusCode::CREATED => {
                     /* Server returns the full created BOM */
                     match response.json::<boms::Bom>() {
@@ -28,9 +29,6 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
                         }
                     }
                 },
-                reqwest::StatusCode::BAD_REQUEST => {
-                    return Err(String::from("Client sent incorrect data"));
-                },
                 reqwest::StatusCode::FORBIDDEN => {
                     return Err(String::from("Client user is not allowed to create new parts"));
                 },
@@ -38,7 +36,8 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
                     return Err(String::from("Bom already exists"));
                 },
                 _ => {
-                    return Err(String::from("Unexpected error response from server"));
+                    let body = response.text().unwrap_or_default();
+                    return Err(format!("Server error ({}): {}", status, body));
                 }
 
             }
@@ -250,7 +249,31 @@ pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, 
     }
 }
 
-pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms::BomVersion, ipn: i64 ) -> Result<boms::Bom, String> {
+pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<boms::BomVersion>, String> {
+    let api_call = format!("boms/{}/version", ipn);
+    let uri = config.get_uri(&api_call);
+    let client = reqwest::blocking::Client::new();
+    match client.get(uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send() {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<boms::BomVersion>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access bom versions")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Bom does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+    }
+}
+
+pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms::BomVersion, ipn: i64 ) -> Result<boms::BomVersion, String> {
 
     let version = bom.version.clone();
 
@@ -263,12 +286,13 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
         .json::<boms::BomVersion>(&bom)
         .send() {
         Ok(response) => {
-            match response.status() {
+            let status = response.status();
+            match status {
                 reqwest::StatusCode::CREATED => {
-                    /* Server returns BomVersion; re-fetch full BOM */
+                    /* Server returns the created BomVersion */
                     match response.json::<boms::BomVersion>() {
-                        Ok(_) => {
-                            return get(config, token, ipn);
+                        Ok(v) => {
+                            return Ok(v);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -276,17 +300,12 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
                         }
                     }
                 },
-                reqwest::StatusCode::BAD_REQUEST => {
-                    return Err(String::from("Client sent incorrect data"));
-                },
                 reqwest::StatusCode::FORBIDDEN => {
                     return Err(String::from("Client user is not allowed to create new bom versions"));
                 },
-                reqwest::StatusCode::CONFLICT => {
-                    return Err(String::from("Bom already exists"));
-                },
                 _ => {
-                    return Err(String::from("Unexpected error response from server"));
+                    let body = response.text().unwrap_or_default();
+                    return Err(format!("Server error ({}): {}", status, body));
                 }
             }
         },

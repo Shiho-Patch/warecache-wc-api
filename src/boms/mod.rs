@@ -27,15 +27,18 @@ pub struct Bom {
 pub struct BomVersion {
     pub version: String,
     pub time_created: DateTime<Utc>,
+    #[serde(rename = "parts")]
     pub items: Vec<Item>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
-    #[serde(rename = "type")]
+    #[serde(rename = "partType")]
     pub type_field: String,
+    #[serde(rename = "partIpn")]
     pub ipn: i64,
+    #[serde(rename = "quantity")]
     pub q: i64,
     pub line_number: i64,
 }

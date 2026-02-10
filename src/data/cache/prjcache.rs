@@ -44,13 +44,29 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         self.clear();
 
         /* Get all projects */
-        let prj_vec = match api::prj::get_all(config, token) {
+        let mut prj_vec = match api::prj::get_all(config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] prjcache init_remote: get_all failed: {}", e);
                 return false;
             }
         };
+
+        /* Fetch versions for each project */
+        for prj in prj_vec.iter_mut() {
+            if let Ok(versions) = api::prj::get_all_versions(config, token, prj.ipn) {
+                /* get_all_versions returns lightweight versions without boms/sub_projects,
+                 * so fetch each version individually to get full details */
+                let mut full_versions = Vec::new();
+                for ver in &versions {
+                    match api::prj::get_version(config, token, prj.ipn, &ver.version) {
+                        Ok(full_ver) => full_versions.push(full_ver),
+                        Err(_) => full_versions.push(ver.clone()),
+                    }
+                }
+                prj.versions = full_versions;
+            }
+        }
 
         /* Add to cache */
         self.add_vec(&prj_vec)
@@ -142,13 +158,27 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
     }
 
     fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match api::prj::get_all(config, token) {
+        let mut all = match api::prj::get_all(config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
                 return self;
             }
         };
+
+        /* Fetch versions for each project */
+        for prj in all.iter_mut() {
+            if let Ok(versions) = api::prj::get_all_versions(config, token, prj.ipn) {
+                let mut full_versions = Vec::new();
+                for ver in &versions {
+                    match api::prj::get_version(config, token, prj.ipn, &ver.version) {
+                        Ok(full_ver) => full_versions.push(full_ver),
+                        Err(_) => full_versions.push(ver.clone()),
+                    }
+                }
+                prj.versions = full_versions;
+            }
+        }
 
         for item in all {
             if self.exists(&item.ipn) {
@@ -233,14 +263,20 @@ impl PrjCache {
             }
         }
 
-        /* Add new project version to remote */
-        let updated_prj = match api::prj::new_version(config, token, &value, *key) {
+        /* Send version to server and get back the created version */
+        let created_version = match api::prj::new_version(config, token, &value, *key) {
             Ok(v) => v,
             Err(_) => return false
         };
 
-        /* Retrieved updated project, edit local cache */
-        return self.edit(key, &updated_prj)
+        /* Add the server-returned version to the local project */
+        let mut local_prj = match self.get_value(key) {
+            Some(v) => v.clone(),
+            None => return false
+        };
+        local_prj.add_ver(created_version);
+
+        return self.edit(key, &local_prj)
 
     }
 
