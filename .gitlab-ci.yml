@@ -8,9 +8,10 @@ stages:
   - release
   - deploy
 
-include: 
+include:
   - local: .gitlab/cicd/tests.yml
   - local: .gitlab/cicd/build.yml
+  - local: .gitlab/cicd/python.yml
 
 
 variables:

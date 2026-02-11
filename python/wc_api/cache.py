@@ -1,0 +1,793 @@
+# Copyright 2024 Slant Tech
+# SPDX-License-Identifier: GPL-3.0-only
+"""DataCache wrapper — the central API for interacting with warecache."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from ._base import OpaquePointer
+from ._ffi import ffi, lib
+from ._memory import string_from_ffi, string_to_ffi, string_vec_from_ffi, u64_vec_from_ffi
+from ._types import ConfigFfi, Lifecycle
+from .bom import Bom
+from .container import Container
+from .exceptions import WarecacheAPIError, WarecacheAuthError, WarecacheNotFoundError
+from .item import Item
+from .part import Part
+from .prj import Prj
+from .sensor import Sensor
+
+
+class DataCache(OpaquePointer):
+    """Wraps ``struct DataCache**`` — the main entry point.
+
+    Example::
+
+        cfg = ConfigFfi(base_url="192.168.1.100", port=8118)
+        with DataCache(config=cfg) as cache:
+            cache.init()
+            cache.login("admin", "password")
+            cache.update_local()
+            for name in cache.part_type_names():
+                print(name)
+    """
+
+    def __init__(
+        self,
+        ptr: object = None,
+        *,
+        owned: bool = True,
+        config: ConfigFfi | None = None,
+        max_prjs: int = 128,
+        max_boms: int = 128,
+        max_ptypes: int = 128,
+    ) -> None:
+        if ptr is None:
+            if config is None:
+                config = ConfigFfi()
+            # Keep both the dataclass (holds char[] refs) and the cffi struct alive
+            self._cfg_obj = config
+            self._cfg_ref = config.to_ffi()
+            ptr = lib.new_cache(self._cfg_ref, max_prjs, max_boms, max_ptypes)
+        super().__init__(ptr, owned=owned)
+
+    def _free(self) -> None:
+        lib.free_cache(self._ptr)
+
+    # ========================================================================
+    # Initialization & auth
+    # ========================================================================
+
+    def init(self) -> None:
+        self._check_alive()
+        if not lib.init_cache(self._ptr):
+            raise WarecacheAPIError("Failed to initialize cache")
+
+    def login(self, user: str, password: str) -> None:
+        self._check_alive()
+        if not lib.cache_login(self._ptr, string_to_ffi(user), string_to_ffi(password)):
+            raise WarecacheAuthError("Login failed")
+
+    def login_with_ttl(self, user: str, password: str, ttl_seconds: int) -> None:
+        self._check_alive()
+        if not lib.cache_login_with_ttl(self._ptr, string_to_ffi(user), string_to_ffi(password), ttl_seconds):
+            raise WarecacheAuthError("Login with TTL failed")
+
+    @property
+    def is_token_expired(self) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_token_expired(self._ptr))
+
+    @property
+    def token_remaining_seconds(self) -> int:
+        self._check_alive()
+        return int(lib.cache_get_token_remaining_seconds(self._ptr))
+
+    @property
+    def last_updated(self) -> int:
+        self._check_alive()
+        return int(lib.cache_get_last_updated(self._ptr))
+
+    @property
+    def status(self) -> bool:
+        self._check_alive()
+        return bool(lib.cache_get_status(self._ptr))
+
+    def update_config(self, config: ConfigFfi) -> None:
+        self._check_alive()
+        self._cfg_obj = config
+        self._cfg_ref = config.to_ffi()
+        if not lib.cache_update_cfg(self._ptr, self._cfg_ref):
+            raise WarecacheAPIError("Failed to update config")
+
+    def get_config(self) -> ConfigFfi | None:
+        self._check_alive()
+        ptr = lib.cache_get_config(self._ptr)
+        return ConfigFfi.from_ffi(ptr)
+
+    def clear(self) -> None:
+        self._check_alive()
+        if not lib.cache_clear(self._ptr):
+            raise WarecacheAPIError("Failed to clear cache")
+
+    def mark_clear(self) -> None:
+        self._check_alive()
+        if not lib.cache_mark_clear(self._ptr):
+            raise WarecacheAPIError("Failed to mark cache for clearing")
+
+    # ========================================================================
+    # Part types
+    # ========================================================================
+
+    def part_type_names(self) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_get_part_type_names(self._ptr, out)
+        return string_vec_from_ffi(out, length)
+
+    def add_part_type(self, name: str, max_parts: int = 1024) -> None:
+        self._check_alive()
+        if not lib.cache_add_part_type(self._ptr, string_to_ffi(name), max_parts):
+            raise WarecacheAPIError(f"Failed to add part type '{name}'")
+
+    def remove_part_type(self, name: str) -> None:
+        self._check_alive()
+        if not lib.cache_rm_part_type(self._ptr, string_to_ffi(name)):
+            raise WarecacheAPIError(f"Failed to remove part type '{name}'")
+
+    @property
+    def part_type_count(self) -> int:
+        self._check_alive()
+        return int(lib.cache_part_type_len(self._ptr))
+
+    def part_type_parts_count(self, name: str) -> int:
+        self._check_alive()
+        return int(lib.cache_part_type_parts_len(self._ptr, string_to_ffi(name)))
+
+    # ========================================================================
+    # Parts CRUD
+    # ========================================================================
+
+    def get_part_ipns(self, ptype: str) -> list[int]:
+        self._check_alive()
+        ipns = ffi.new("uint64_t**")
+        length = lib.cache_get_part_ipns(self._ptr, string_to_ffi(ptype), ipns)
+        return u64_vec_from_ffi(ipns[0], length)
+
+    def get_all_parts(self, ptype: str) -> list[Part]:
+        self._check_alive()
+        parts = ffi.new("struct Part****")
+        length = lib.cache_ptype_get_all_parts(self._ptr, string_to_ffi(ptype), parts)
+        if length == 0:
+            return []
+        result = []
+        arr = parts[0]
+        for i in range(length):
+            result.append(Part(arr[i], owned=False))
+        return result
+
+    def get_part_mpns(self, ptype: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_get_part_mpns(self._ptr, string_to_ffi(ptype), out)
+        return string_vec_from_ffi(out, length)
+
+    def add_part(self, ptype: str, part: Part) -> int:
+        self._check_alive()
+        ipn = int(lib.cache_add_part(self._ptr, string_to_ffi(ptype), part.raw))
+        return ipn
+
+    def remove_part(self, ptype: str, ipn: int) -> None:
+        self._check_alive()
+        if not lib.cache_rm_part(self._ptr, string_to_ffi(ptype), ipn):
+            raise WarecacheNotFoundError(f"Part {ptype}/{ipn} not found")
+
+    def get_part(self, ptype: str, ipn: int) -> Part:
+        self._check_alive()
+        ptr = lib.cache_get_part(self._ptr, string_to_ffi(ptype), ipn)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Part {ptype}/{ipn} not found")
+        return Part(ptr, owned=False)
+
+    def edit_part(self, ptype: str, part: Part) -> int:
+        self._check_alive()
+        return int(lib.cache_edit_part(self._ptr, string_to_ffi(ptype), part.raw))
+
+    def get_part_from_mpn(self, ptype: str, mpn: str) -> Part:
+        self._check_alive()
+        ptr = lib.cache_get_part_from_mpn(self._ptr, string_to_ffi(ptype), string_to_ffi(mpn))
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Part {ptype}/{mpn} not found")
+        return Part(ptr, owned=False)
+
+    # ========================================================================
+    # BOMs CRUD
+    # ========================================================================
+
+    def get_bom_ipns(self) -> list[int]:
+        self._check_alive()
+        ipns = ffi.new("uint64_t**")
+        length = lib.cache_get_bom_ipns(self._ptr, ipns)
+        return u64_vec_from_ffi(ipns[0], length)
+
+    def add_bom(self, bom: Bom) -> int:
+        self._check_alive()
+        return int(lib.cache_add_bom(self._ptr, bom.raw))
+
+    def remove_bom(self, ipn: int) -> None:
+        self._check_alive()
+        if not lib.cache_rm_bom(self._ptr, ipn):
+            raise WarecacheNotFoundError(f"Bom {ipn} not found")
+
+    def get_bom(self, ipn: int) -> Bom:
+        self._check_alive()
+        ptr = lib.cache_get_bom(self._ptr, ipn)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Bom {ipn} not found")
+        return Bom(ptr, owned=False)
+
+    @property
+    def bom_count(self) -> int:
+        self._check_alive()
+        return int(lib.cache_bom_len(self._ptr))
+
+    # ========================================================================
+    # Projects CRUD
+    # ========================================================================
+
+    def get_prj_ipns(self) -> list[int]:
+        self._check_alive()
+        ipns = ffi.new("uint64_t**")
+        length = lib.cache_get_prj_ipns(self._ptr, ipns)
+        return u64_vec_from_ffi(ipns[0], length)
+
+    def get_all_prj_names(self) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_get_all_prj_names(self._ptr, out)
+        return string_vec_from_ffi(out, length)
+
+    def get_inv_names(self) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_get_inv_names(self._ptr, out)
+        return string_vec_from_ffi(out, length)
+
+    def add_prj(self, prj: Prj) -> None:
+        self._check_alive()
+        if not lib.cache_add_prj(self._ptr, prj.raw):
+            raise WarecacheAPIError("Failed to add project")
+
+    def edit_prj(self, prj: Prj) -> None:
+        self._check_alive()
+        if not lib.cache_edit_prj(self._ptr, prj.raw):
+            raise WarecacheAPIError("Failed to edit project")
+
+    def prj_add_version(self, prj: Prj, version: str) -> None:
+        self._check_alive()
+        if not lib.cache_prj_add_version(self._ptr, prj.raw, string_to_ffi(version)):
+            raise WarecacheAPIError(f"Failed to add project version '{version}'")
+
+    def get_all_toplevel_prj(self) -> list[Prj]:
+        self._check_alive()
+        prjs = ffi.new("struct Prj***")
+        length = lib.cache_get_all_toplevel_prj(self._ptr, prjs)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(Prj(prjs[0][i], owned=False))
+        # Don't free the vec — cache owns it
+        return result
+
+    def get_all_toplevel_prj_ipns(self) -> list[int]:
+        self._check_alive()
+        ipns = ffi.new("uint64_t**")
+        length = lib.cache_get_all_toplevel_prj_ipns(self._ptr, ipns)
+        if length == 0:
+            return []
+        result = [int(ipns[0][i]) for i in range(length)]
+        lib.free_toplevel_ipn_vec(ipns, length)
+        return result
+
+    def remove_prj(self, ipn: int) -> None:
+        self._check_alive()
+        if not lib.cache_rm_prj(self._ptr, ipn):
+            raise WarecacheNotFoundError(f"Project {ipn} not found")
+
+    def get_prj(self, ipn: int) -> Prj:
+        self._check_alive()
+        ptr = lib.cache_get_prj(self._ptr, ipn)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Project {ipn} not found")
+        return Prj(ptr, owned=False)
+
+    @property
+    def prj_count(self) -> int:
+        self._check_alive()
+        return int(lib.cache_prj_len(self._ptr))
+
+    # ========================================================================
+    # Selection state
+    # ========================================================================
+
+    def unselect_all(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_all(self._ptr)
+
+    def select_part_type(self, ptype: str) -> None:
+        self._check_alive()
+        lib.cache_select_part_type(self._ptr, string_to_ffi(ptype))
+
+    def unselect_part_type(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_part_type(self._ptr)
+
+    def select_part(self, ptype: str, ipn: int) -> None:
+        self._check_alive()
+        lib.cache_select_part(self._ptr, string_to_ffi(ptype), ipn)
+
+    def unselect_part(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_part(self._ptr)
+
+    def is_selected_part_type(self, ptype: str) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_selected_part_type(self._ptr, string_to_ffi(ptype)))
+
+    def is_selected_part(self, ptype: str, ipn: int) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_selected_part(self._ptr, string_to_ffi(ptype), ipn))
+
+    def get_selected_part(self) -> Part | None:
+        self._check_alive()
+        ptr = lib.cache_get_selected_part(self._ptr)
+        if ptr == ffi.NULL:
+            return None
+        return Part(ptr, owned=False)
+
+    def get_selected_part_type(self) -> str | None:
+        self._check_alive()
+        return string_from_ffi(lib.cache_get_selected_part_type(self._ptr))
+
+    def select_bom(self, ipn: int) -> None:
+        self._check_alive()
+        lib.cache_select_bom(self._ptr, ipn)
+
+    def unselect_bom(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_bom(self._ptr)
+
+    def is_selected_bom(self, ipn: int) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_selected_bom(self._ptr, ipn))
+
+    def get_selected_bom(self) -> Bom | None:
+        self._check_alive()
+        ptr = lib.cache_get_selected_bom(self._ptr)
+        if ptr == ffi.NULL:
+            return None
+        return Bom(ptr, owned=False)
+
+    def select_prj(self, ipn: int) -> None:
+        self._check_alive()
+        lib.cache_select_prj(self._ptr, ipn)
+
+    def unselect_prj(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_prj(self._ptr)
+
+    def is_selected_prj(self, ipn: int) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_selected_prj(self._ptr, ipn))
+
+    def get_selected_prj(self) -> Prj | None:
+        self._check_alive()
+        ptr = lib.cache_get_selected_prj(self._ptr)
+        if ptr == ffi.NULL:
+            return None
+        return Prj(ptr, owned=False)
+
+    # ========================================================================
+    # Search
+    # ========================================================================
+
+    def search_part_mpn(self, ptype: str, query: str) -> list[Part]:
+        self._check_alive()
+        parts = ffi.new("struct Part***")
+        length = lib.cache_search_ptype_part_mpn(self._ptr, string_to_ffi(ptype), string_to_ffi(query), parts)
+        if length == 0:
+            return []
+        return [Part(parts[0][i], owned=False) for i in range(length)]
+
+    def search_ptype(self, query: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_search_ptype(self._ptr, string_to_ffi(query), out)
+        return string_vec_from_ffi(out, length)
+
+    def search_project_name(self, query: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_search_project_name(self._ptr, string_to_ffi(query), out)
+        return string_vec_from_ffi(out, length)
+
+    def search_project_pn(self, query: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_search_project_pn(self._ptr, string_to_ffi(query), out)
+        return string_vec_from_ffi(out, length)
+
+    def get_prj_ipn_from_name(self, name: str) -> int:
+        self._check_alive()
+        return int(lib.cache_get_prj_ipn_from_name(self._ptr, string_to_ffi(name)))
+
+    def search_bom_name(self, query: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_search_bom_name(self._ptr, string_to_ffi(query), out)
+        return string_vec_from_ffi(out, length)
+
+    # ========================================================================
+    # BOM ↔ Project helpers
+    # ========================================================================
+
+    def get_boms_from_prj_version(self, ipn: int, version: str) -> list[Bom]:
+        self._check_alive()
+        boms = ffi.new("struct Bom***")
+        ver = ffi.new("char[]", version.encode("utf-8"))
+        length = lib.cache_get_boms_from_prjver(self._ptr, ipn, ver, boms)
+        if length == 0:
+            return []
+        return [Bom(boms[0][i], owned=False) for i in range(length)]
+
+    def get_bom_names_for_prj_version(self, ipn: int, version: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        ver = ffi.new("char[]", version.encode("utf-8"))
+        length = lib.cache_get_bom_names_for_prj_version(self._ptr, ipn, ver, out)
+        return string_vec_from_ffi(out, length)
+
+    def get_bom_from_prj_version(self, ipn: int, version: str, name: str) -> Bom:
+        self._check_alive()
+        ver = ffi.new("char[]", version.encode("utf-8"))
+        ptr = lib.cache_get_bom_from_prj_version(self._ptr, ipn, ver, string_to_ffi(name))
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Bom '{name}' not found for prj {ipn} version {version}")
+        return Bom(ptr, owned=False)
+
+    def get_parts_from_bom_version(self, ipn: int, version: str) -> list[Part]:
+        self._check_alive()
+        parts = ffi.new("struct Part***")
+        length = lib.cache_get_parts_from_bom_version(self._ptr, ipn, string_to_ffi(version), parts)
+        if length == 0:
+            return []
+        return [Part(parts[0][i], owned=False) for i in range(length)]
+
+    def bom_line_to_part(self, item: Item) -> Part:
+        self._check_alive()
+        ptr = lib.cache_bom_line_to_part(self._ptr, item.raw)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError("Could not resolve BOM line item to part")
+        return Part(ptr, owned=False)
+
+    # ========================================================================
+    # Sync / update
+    # ========================================================================
+
+    def update_local(self) -> None:
+        self._check_alive()
+        lib.cache_update_local(self._ptr)
+
+    def update_inv(self) -> None:
+        self._check_alive()
+        lib.cache_update_inv(self._ptr)
+
+    def update_parts(self) -> None:
+        self._check_alive()
+        lib.cache_update_parts(self._ptr)
+
+    def update_prjs(self) -> None:
+        self._check_alive()
+        lib.cache_update_prjs(self._ptr)
+
+    def check_sync_needed(self) -> bool:
+        self._check_alive()
+        return bool(lib.cache_check_sync_needed(self._ptr))
+
+    def sync_incremental(self) -> bool:
+        self._check_alive()
+        return bool(lib.cache_sync_incremental(self._ptr))
+
+    @property
+    def last_sync_time(self) -> int:
+        self._check_alive()
+        return int(lib.cache_get_last_sync_time(self._ptr))
+
+    # ========================================================================
+    # Containers
+    # ========================================================================
+
+    def get_container(self, ipn: int) -> Container:
+        self._check_alive()
+        ptr = lib.cache_get_container(self._ptr, ipn)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Container {ipn} not found")
+        return Container(ptr, owned=False)
+
+    def get_container_ipns(self) -> list[int]:
+        self._check_alive()
+        ipns = ffi.new("uint64_t**")
+        length = lib.cache_get_container_ipns(self._ptr, ipns)
+        return u64_vec_from_ffi(ipns[0], length)
+
+    def get_container_serials(self) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_get_container_serials(self._ptr, out)
+        return string_vec_from_ffi(out, length)
+
+    def get_all_containers(self) -> list[Container]:
+        self._check_alive()
+        out = ffi.new("struct Container***")
+        length = lib.cache_get_all_containers(self._ptr, out)
+        if length == 0:
+            return []
+        return [Container(out[0][i], owned=False) for i in range(length)]
+
+    @property
+    def container_count(self) -> int:
+        self._check_alive()
+        return int(lib.cache_get_num_container(self._ptr))
+
+    def select_container(self, ipn: int) -> None:
+        self._check_alive()
+        lib.cache_select_container(self._ptr, ipn)
+
+    def unselect_container(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_container(self._ptr)
+
+    def get_selected_container(self) -> Container | None:
+        self._check_alive()
+        ptr = lib.cache_get_selected_container(self._ptr)
+        if ptr == ffi.NULL:
+            return None
+        return Container(ptr, owned=False)
+
+    def is_selected_container(self, ipn: int) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_selected_container(self._ptr, ipn))
+
+    # ========================================================================
+    # Sensors
+    # ========================================================================
+
+    def get_all_sensors(self) -> list[Sensor]:
+        self._check_alive()
+        out = ffi.new("struct Sensor***")
+        length = lib.cache_get_all_sensors(self._ptr, out)
+        if length == 0:
+            return []
+        return [Sensor(out[0][i], owned=False) for i in range(length)]
+
+    @property
+    def sensor_count(self) -> int:
+        self._check_alive()
+        return int(lib.cache_get_num_sensor(self._ptr))
+
+    def container_get_sensor(self, container_ipn: int, x: int, y: int) -> Sensor:
+        self._check_alive()
+        ptr = lib.cache_container_get_sensor(self._ptr, container_ipn, x, y)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Sensor at ({x},{y}) in container {container_ipn} not found")
+        return Sensor(ptr, owned=False)
+
+    def container_get_all_sensors(self, container_ipn: int) -> list[Sensor]:
+        self._check_alive()
+        out = ffi.new("struct Sensor***")
+        length = lib.cache_container_get_all_sensors(self._ptr, container_ipn, out)
+        if length == 0:
+            return []
+        return [Sensor(out[0][i], owned=False) for i in range(length)]
+
+    def get_sensor(self, serial: str) -> Sensor:
+        self._check_alive()
+        sn = ffi.new("char[]", serial.encode("utf-8"))
+        ptr = lib.cache_get_sensor(self._ptr, sn)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Sensor '{serial}' not found")
+        return Sensor(ptr, owned=False)
+
+    def select_sensor(self, serial: str) -> None:
+        self._check_alive()
+        sn = ffi.new("char[]", serial.encode("utf-8"))
+        lib.cache_select_sensor(self._ptr, sn)
+
+    def unselect_sensor(self) -> None:
+        self._check_alive()
+        lib.cache_unselect_sensor(self._ptr)
+
+    def get_selected_sensor(self) -> Sensor | None:
+        self._check_alive()
+        ptr = lib.cache_get_selected_sensor(self._ptr)
+        if ptr == ffi.NULL:
+            return None
+        return Sensor(ptr, owned=False)
+
+    def is_selected_sensor(self, ipn: int) -> bool:
+        self._check_alive()
+        return bool(lib.cache_is_selected_sensor(self._ptr, ipn))
+
+    def sensor_register_part(self, serial: str, ptype: str, part_ipn: int, quantity: int) -> None:
+        self._check_alive()
+        sn = ffi.new("char[]", serial.encode("utf-8"))
+        if not lib.cache_sensor_register_part(self._ptr, sn, string_to_ffi(ptype), part_ipn, quantity):
+            raise WarecacheAPIError(f"Failed to register part on sensor '{serial}'")
+
+    def sensor_unregister_part(self, serial: str) -> None:
+        self._check_alive()
+        sn = ffi.new("char[]", serial.encode("utf-8"))
+        if not lib.cache_sensor_unregister_part(self._ptr, sn):
+            raise WarecacheAPIError(f"Failed to unregister part from sensor '{serial}'")
+
+    def sensor_reset(self, serial: str) -> None:
+        self._check_alive()
+        sn = ffi.new("char[]", serial.encode("utf-8"))
+        if not lib.cache_sensor_reset(self._ptr, sn):
+            raise WarecacheAPIError(f"Failed to reset sensor '{serial}'")
+
+    def sensor_get_part(self, serial: str) -> Part | None:
+        self._check_alive()
+        sn = ffi.new("char*[]", [ffi.new("char[]", serial.encode("utf-8"))])
+        ptr = lib.cache_sensor_get_part(self._ptr, sn)
+        if ptr == ffi.NULL:
+            return None
+        return Part(ptr, owned=False)
+
+    def part_get_all_sensors(self, ptype: str, ipn: int) -> list[Sensor]:
+        self._check_alive()
+        out = ffi.new("struct Sensor****")
+        pt = ffi.new("char[]", ptype.encode("utf-8"))
+        length = lib.cache_part_get_all_sensor(self._ptr, pt, ipn, out)
+        if length == 0:
+            return []
+        return [Sensor(out[0][i], owned=False) for i in range(length)]
+
+    def part_get_all_sensor_quantity(self, ptype: str, ipn: int) -> int:
+        self._check_alive()
+        q = ffi.new("uint64_t*")
+        pt = ffi.new("char[]", ptype.encode("utf-8"))
+        if not lib.cache_get_part_all_sensor_quantity(self._ptr, pt, ipn, q):
+            raise WarecacheAPIError("Failed to get sensor quantity for part")
+        return int(q[0])
+
+    def container_new_cert(self, container: Container) -> tuple[str | None, str | None]:
+        """Generate a new certificate for a container. Returns (cert, privkey)."""
+        self._check_alive()
+        cert = ffi.new("char**")
+        privkey = ffi.new("char**")
+        if not lib.container_new_cert(self._ptr, container.raw, cert, privkey):
+            raise WarecacheAPIError("Failed to create container certificate")
+        return string_from_ffi(cert), string_from_ffi(privkey)
+
+    # ========================================================================
+    # Persistence
+    # ========================================================================
+
+    def dump_to_file(self, filepath: str) -> None:
+        self._check_alive()
+        if not lib.cache_dump_to_file(self._ptr, string_to_ffi(filepath)):
+            raise WarecacheAPIError(f"Failed to dump cache to '{filepath}'")
+
+    def load_from_file(self, filepath: str) -> None:
+        self._check_alive()
+        if not lib.cache_load_from_file(self._ptr, string_to_ffi(filepath)):
+            raise WarecacheAPIError(f"Failed to load cache from '{filepath}'")
+
+    # ========================================================================
+    # Import
+    # ========================================================================
+
+    def import_part_csv(self, ptype: str, filepath: str) -> None:
+        self._check_alive()
+        pt = ffi.new("char[]", ptype.encode("utf-8"))
+        f = ffi.new("char[]", filepath.encode("utf-8"))
+        if not lib.import_part_csv(self._ptr, pt, f):
+            raise WarecacheAPIError(f"Failed to import part CSV '{filepath}'")
+
+    def import_bom_csv(self, name: str, version: str, filepath: str) -> int:
+        self._check_alive()
+        n = ffi.new("char[]", name.encode("utf-8"))
+        v = ffi.new("char[]", version.encode("utf-8"))
+        f = ffi.new("char[]", filepath.encode("utf-8"))
+        return int(lib.import_bom_csv(self._ptr, n, v, f))
+
+    # ========================================================================
+    # Analytics
+    # ========================================================================
+
+    def get_all_parts_for_prj_version(self, prj: Prj, version: str) -> list[Item]:
+        self._check_alive()
+        items = ffi.new("struct Item***")
+        length = lib.get_all_parts_for_prjver(self._ptr, prj.raw, string_to_ffi(version), items)
+        if length == 0:
+            return []
+        return [Item(items[0][i], owned=False) for i in range(length)]
+
+    def prj_get_optimal_cost(self, prj: Prj, version: str, quantity: int) -> float:
+        self._check_alive()
+        return float(lib.cache_prj_get_optimal_cost(self._ptr, prj.raw, string_to_ffi(version), quantity))
+
+    def prj_get_optimal_unit_cost(self, prj: Prj, version: str, quantity: int) -> float:
+        self._check_alive()
+        return float(lib.cache_prj_get_optimal_unit_cost(self._ptr, prj.raw, string_to_ffi(version), quantity))
+
+    def prj_get_cost(self, prj: Prj, version: str, quantity: int) -> float:
+        self._check_alive()
+        return float(lib.cache_prj_get_cost(self._ptr, prj.raw, string_to_ffi(version), quantity))
+
+    def prj_get_unit_cost(self, prj: Prj, version: str, quantity: int) -> float:
+        self._check_alive()
+        return float(lib.cache_prj_get_unit_cost(self._ptr, prj.raw, string_to_ffi(version), quantity))
+
+    def get_prj_insufficient_stock(self, prj: Prj, version: str, quantity: int) -> list[tuple[Part, int]]:
+        """Return list of (Part, needed_quantity) for parts with insufficient stock."""
+        self._check_alive()
+        pq_ptr = ffi.new("struct PartQuantity**")
+        count = lib.get_prj_insufficient_stock(self._ptr, prj.raw, string_to_ffi(version), quantity, pq_ptr)
+        if count <= 0:
+            return []
+        result = []
+        for i in range(count):
+            pq = pq_ptr[0][i]
+            part = Part(pq.part, owned=False)
+            result.append((part, int(pq.quantity)))
+        lib.free_vec_partquantity(pq_ptr[0], count)
+        return result
+
+    def get_ptype_parts_by_lifecycle(self, ptype: str, status: Lifecycle) -> list[Part]:
+        self._check_alive()
+        parts = ffi.new("struct Part***")
+        length = lib.get_ptype_parts_lifecycle(self._ptr, string_to_ffi(ptype), parts, int(status))
+        if length == 0:
+            return []
+        return [Part(parts[0][i], owned=False) for i in range(length)]
+
+    def get_prj_parts_by_lifecycle(self, prj: Prj, version: str, status: Lifecycle) -> list[Part]:
+        self._check_alive()
+        parts = ffi.new("struct Part***")
+        count = lib.cache_get_prj_part_for_lifecycle(
+            self._ptr, prj.raw, string_to_ffi(version), parts, int(status)
+        )
+        if count <= 0:
+            return []
+        return [Part(parts[0][i], owned=False) for i in range(count)]
+
+    def get_all_prj_for_part(self, part: Part) -> list[Prj]:
+        self._check_alive()
+        prjs = ffi.new("struct Prj****")
+        length = lib.get_all_prj_for_part(self._ptr, part.raw, prjs)
+        if length == 0:
+            return []
+        return [Prj(prjs[0][i], owned=False) for i in range(length)]
+
+    # ========================================================================
+    # Server health
+    # ========================================================================
+
+    @staticmethod
+    def check_server(config: ConfigFfi) -> bool:
+        cfg = config.to_ffi()
+        return bool(lib.api_check_server(cfg))
+
+    @staticmethod
+    def check_server_static(config: ConfigFfi) -> bool:
+        cfg = config.to_ffi()
+        return bool(lib.api_check_server_static(cfg))
+
+    def __repr__(self) -> str:
+        if self._ptr is None:
+            return "DataCache(<freed>)"
+        return f"DataCache(ptypes={self.part_type_count}, prjs={self.prj_count}, boms={self.bom_count})"

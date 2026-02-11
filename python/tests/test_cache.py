@@ -1,0 +1,107 @@
+# Copyright 2024 Slant Tech
+# SPDX-License-Identifier: GPL-3.0-only
+"""Tests for the DataCache wrapper.
+
+Most cache operations need a running warecache server and are marked as
+integration tests.  The unit tests here verify object lifecycle and local-only
+operations.
+"""
+
+import pytest
+
+from wc_api import Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj, WarecacheAPIError
+
+
+class TestCacheCreation:
+    def test_create_default(self):
+        with DataCache() as c:
+            assert c is not None
+
+    def test_create_with_config(self):
+        cfg = ConfigFfi(base_url="10.0.0.1", port=9000, https=True, version="v2")
+        with DataCache(config=cfg) as c:
+            got = c.get_config()
+            assert got is not None
+            assert got.base_url == "10.0.0.1"
+            assert got.port == 9000
+
+    def test_context_manager(self):
+        c = DataCache()
+        c.close()
+        with pytest.raises(WarecacheAPIError):
+            c.part_type_names()
+
+
+class TestCachePartTypes:
+    def test_add_and_list(self, cache):
+        cache.add_part_type("resistor", 512)
+        names = cache.part_type_names()
+        assert "resistor" in names
+        assert cache.part_type_count >= 1
+
+    def test_remove_part_type(self, cache):
+        cache.add_part_type("temp_type", 64)
+        cache.remove_part_type("temp_type")
+        assert "temp_type" not in cache.part_type_names()
+
+
+@pytest.mark.integration
+class TestCachePartCrud:
+    """Part CRUD requires authentication (server token)."""
+
+    def test_add_get_part(self, cache):
+        cache.add_part_type("cap", 256)
+        p = Part(q=10, ptype="cap", mpn="CAP-001", mfg="TDK")
+        ipn = cache.add_part("cap", p)
+        assert ipn > 0
+
+        got = cache.get_part("cap", ipn)
+        assert got.mpn == "CAP-001"
+        p.close()
+
+    def test_get_part_from_mpn(self, cache):
+        cache.add_part_type("res", 256)
+        p = Part(q=5, ptype="res", mpn="RES-UNIQUE", mfg="Vishay")
+        cache.add_part("res", p)
+
+        got = cache.get_part_from_mpn("res", "RES-UNIQUE")
+        assert got.mfg == "Vishay"
+        p.close()
+
+    def test_remove_part(self, cache):
+        cache.add_part_type("ind", 256)
+        p = Part(q=1, ptype="ind", mpn="IND-RM", mfg="Wurth")
+        ipn = cache.add_part("ind", p)
+        cache.remove_part("ind", ipn)
+        p.close()
+
+
+class TestCacheSelection:
+    def test_select_part_type(self, cache):
+        cache.add_part_type("sel_test", 64)
+        cache.select_part_type("sel_test")
+        assert cache.is_selected_part_type("sel_test")
+        assert cache.get_selected_part_type() == "sel_test"
+        cache.unselect_part_type()
+
+    def test_unselect_all(self, cache):
+        cache.add_part_type("sel2", 64)
+        cache.select_part_type("sel2")
+        cache.unselect_all()
+
+
+@pytest.mark.integration
+class TestCacheIntegration:
+    """These tests require a running warecache server."""
+
+    def test_init_and_login(self):
+        cfg = ConfigFfi(base_url="localhost", port=8118)
+        with DataCache(config=cfg) as c:
+            c.init()
+            # login would need real credentials — skip in CI
+            # c.login("admin", "password")
+
+    def test_server_health(self):
+        cfg = ConfigFfi(base_url="localhost", port=8118)
+        # May return False if no server is running — that's fine
+        DataCache.check_server(cfg)

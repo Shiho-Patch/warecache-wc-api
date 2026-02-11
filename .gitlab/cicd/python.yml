@@ -1,0 +1,68 @@
+# Copyright 2024 Slant Tech
+# SPDX-License-Identifier: GPL-3.0-only
+
+variables:
+  PYTHON_IMAGE: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.12-slim
+
+python:build:
+  image: $PYTHON_IMAGE
+  stage: build
+  tags:
+    - docker
+  needs: ["build:release"]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - python/**/*
+        - src/**/*.rs
+        - wc-api.h
+        - .gitlab/cicd/python.yml
+    - if: $CI_COMMIT_TAG
+  script:
+    - pip install --no-cache-dir build cffi
+    # Copy the compiled .so from the release build artifact
+    - mkdir -p python/wc_api/lib/linux
+    - cp target/release/libwc_api.so python/wc_api/lib/linux/
+    # Generate the cdef module from the header
+    - python python/scripts/generate_cdef.py
+    # Build the wheel
+    - cd python && python -m build
+  artifacts:
+    name: "python-wheel"
+    paths:
+      - python/dist/*.whl
+      - python/dist/*.tar.gz
+
+python:test:
+  image: $PYTHON_IMAGE
+  stage: test
+  tags:
+    - docker
+  needs: ["python:build"]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - python/**/*
+        - src/**/*.rs
+        - wc-api.h
+        - .gitlab/cicd/python.yml
+    - if: $CI_COMMIT_TAG
+  script:
+    - pip install --no-cache-dir pytest
+    - pip install python/dist/*.whl
+    - cd python && python -m pytest tests/ -v -m "not integration"
+
+python:publish:
+  image: $PYTHON_IMAGE
+  stage: release
+  tags:
+    - docker
+  needs: ["python:test"]
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - pip install --no-cache-dir twine
+    - TWINE_PASSWORD=${CI_JOB_TOKEN} TWINE_USERNAME=gitlab-ci-token
+      python -m twine upload
+        --repository-url ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi
+        python/dist/*

@@ -1,0 +1,37 @@
+# Copyright 2024 Slant Tech
+# SPDX-License-Identifier: GPL-3.0-only
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wc-api"
+version = "0.1.0"
+description = "Python bindings for the warecache API (cffi ABI mode)"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+dependencies = [
+    "cffi>=1.16.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["wc_api*"]
+
+[tool.setuptools.package-data]
+"wc_api.lib.linux" = ["*.so"]
+"wc_api.lib.macos" = ["*.dylib"]
+"wc_api.lib.windows" = ["*.dll"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: tests that need a running warecache server",
+]

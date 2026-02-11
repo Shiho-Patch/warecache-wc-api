@@ -1,0 +1,42 @@
+# Copyright 2024 Slant Tech
+# SPDX-License-Identifier: GPL-3.0-only
+"""Shared pytest fixtures for wc-api tests."""
+
+import pytest
+
+from wc_api import Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj
+
+
+@pytest.fixture
+def sample_part():
+    """Create a disposable Part for unit tests."""
+    p = Part(q=100, ptype="resistor", mpn="RC0402FR-0710KL", mfg="Yageo", status=Lifecycle.Production)
+    yield p
+    p.close()
+
+
+@pytest.fixture
+def sample_bom():
+    """Create a disposable Bom with one version."""
+    b = Bom(name="main-board-bom")
+    b.add_version("1.0")
+    yield b
+    b.close()
+
+
+@pytest.fixture
+def sample_prj():
+    """Create a disposable Prj."""
+    p = Prj(name="Widget", pn="WDG-001")
+    p.add_version("1.0", "testauthor")
+    yield p
+    p.close()
+
+
+@pytest.fixture
+def cache():
+    """Create a local-only DataCache (no server connection)."""
+    cfg = ConfigFfi(base_url="localhost", port=9999, https=False)
+    c = DataCache(config=cfg)
+    yield c
+    c.close()

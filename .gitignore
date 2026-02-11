@@ -6,3 +6,11 @@ wc-api-test
 wc-api-test.exe
 build
 dump.lsif
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+python/wc_api/lib/
