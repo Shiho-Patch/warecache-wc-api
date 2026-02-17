@@ -10,6 +10,7 @@ impl DataCache {
     /// since the last sync time. Returns false if never synced, no token, or
     /// the server is unreachable.
     pub fn check_sync_needed( self: &Self ) -> bool {
+        if !self.check_login() { return false; }
         let (config, token, since) = {
             let read_lock = self.read().unwrap();
             let since = match read_lock.last_sync_time {
@@ -40,6 +41,7 @@ impl DataCache {
     /// Perform incremental sync by fetching changelog entries since last_sync_time
     /// and applying them to the local cache.
     pub fn sync_incremental( self: &Self ) -> bool {
+        if !self.check_login() { return false; }
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
             Some(t) => t,

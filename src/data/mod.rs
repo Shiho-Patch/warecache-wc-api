@@ -151,12 +151,17 @@ pub struct DataCacheInner {
     pub selections: Selections
 }
 
-pub struct DataCache(RwLock<DataCacheInner>);
+pub struct DataCache {
+    inner: RwLock<DataCacheInner>,
+    /// Atomic login flag — readable without acquiring the RwLock.
+    /// Set to true on successful login, false on login failure or auth rejection.
+    pub logged_in: AtomicBool,
+}
 
 impl std::ops::Deref for DataCache {
     type Target = RwLock<DataCacheInner>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.inner
     }
 }
 
@@ -173,22 +178,25 @@ impl DataCache {
 
         let part_map = PartTypes::new(Some(maxptypes));
 
-        Self(RwLock::new(DataCacheInner {
-            state: Arc::new(AtomicBool::new(false)),
-            config: config.clone(),
-            token: None,
-            last_updated: None,
-            last_sync_time: None,
-            part_type: part_map,
-            prj: prj_map,
-            bom: bom_map,
-            sensor: sensor_map,
-            container: container_map,
-            production_sources: production_source_map,
-            production_orders: production_order_map,
-            distributors: distributor_map,
-            selections: Selections::new(),
-        }))
+        Self {
+            inner: RwLock::new(DataCacheInner {
+                state: Arc::new(AtomicBool::new(false)),
+                config: config.clone(),
+                token: None,
+                last_updated: None,
+                last_sync_time: None,
+                part_type: part_map,
+                prj: prj_map,
+                bom: bom_map,
+                sensor: sensor_map,
+                container: container_map,
+                production_sources: production_source_map,
+                production_orders: production_order_map,
+                distributors: distributor_map,
+                selections: Selections::new(),
+            }),
+            logged_in: AtomicBool::new(false),
+        }
     }
 
     /// Clear the cache for parts, boms, projects, and inventory
@@ -223,20 +231,35 @@ impl DataCache {
         write_lock.state.store(false, Ordering::SeqCst);
     }
 
+    /// Check if the system is currently logged in (lock-free atomic read).
+    pub fn check_login( self: &Self ) -> bool {
+        self.logged_in.load(Ordering::Relaxed)
+    }
+
+    /// Invalidate the current login state (e.g. on auth failure).
+    pub fn invalidate_login( self: &Self ) {
+        self.logged_in.store(false, Ordering::Relaxed);
+    }
+
     /// Login to the remote server and store the token
     pub fn login( self: &mut Self, user: &str, pass: &str ) -> bool {
         let config = self.read().unwrap().config.clone();
         match api::auth::login(&config, user, pass) {
             Ok(token) => {
                 self.write().unwrap().token = Some(token);
+                self.logged_in.store(true, Ordering::Relaxed);
                 return true;
             },
-            Err(_) => return false
+            Err(_) => {
+                self.logged_in.store(false, Ordering::Relaxed);
+                return false;
+            }
         }
     }
 
     /// Initialize cache if the remote server is available
     pub fn init( self: &mut Self ) -> bool {
+        if !self.check_login() { return false; }
         /* Get config first  */
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
@@ -306,6 +329,7 @@ impl DataCache {
     }
 
     pub fn update_local( self: &Self ){
+        if !self.check_login() { return; }
         /* Get config and token first  */
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
@@ -335,6 +359,7 @@ impl DataCache {
     }
 
     pub fn update_inv( self: &Self ){
+        if !self.check_login() { return; }
         /* Get config and token first  */
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
@@ -349,6 +374,7 @@ impl DataCache {
     }
 
     pub fn update_parts( self: &Self ){
+        if !self.check_login() { return; }
         /* Get config and token first  */
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
@@ -373,6 +399,7 @@ impl DataCache {
     }
 
     pub fn update_prjs( self: &Self ){
+        if !self.check_login() { return; }
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
             Some(t) => t,
@@ -391,9 +418,13 @@ impl DataCache {
         match api::auth::login(&config, user, pass) {
             Ok(token) => {
                 self.write().unwrap().token = Some(token);
+                self.logged_in.store(true, Ordering::Relaxed);
                 return true;
             },
-            Err(_) => return false
+            Err(_) => {
+                self.logged_in.store(false, Ordering::Relaxed);
+                return false;
+            }
         }
     }
 
@@ -607,6 +638,7 @@ impl DataCache {
     }
 
     pub fn bom_line_to_part(self: &mut Self, line: &boms::Item) -> Option<parts::Part> {
+        if !self.check_login() { return None; }
         let config = self.read().unwrap().config.clone();
         let token = match self.read().unwrap().token.clone() {
             Some(t) => t,

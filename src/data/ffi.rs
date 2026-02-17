@@ -109,6 +109,34 @@ pub extern "C" fn cache_get_token_remaining_seconds( ptr: *mut *mut data::DataCa
 }
 
 #[no_mangle]
+pub extern "C" fn cache_check_login( ptr: *mut *mut data::DataCache ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    return cache_ref.check_login();
+}
+
+#[no_mangle]
+pub extern "C" fn cache_invalidate_login( ptr: *mut *mut data::DataCache ) {
+    if ptr.is_null() {
+        return;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe{
+        cache_ref = & **ptr;
+    }
+
+    cache_ref.invalidate_login();
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_last_updated( ptr: *mut *mut data::DataCache ) -> i64 {
     if ptr.is_null() {
         return 0;
