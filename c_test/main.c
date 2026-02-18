@@ -1718,6 +1718,35 @@ bool test_container_new_getters_null_safety(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Container setup/registration tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_cache_setup_container_null_safety(void) {
+    /* All NULL */
+    if (cache_setup_container(NULL, NULL, NULL, NULL, NULL)) return false;
+    /* NULL cache with valid strings */
+    if (cache_setup_container(NULL, "SN-001", "Shelf A", "Rack", "/tmp")) return false;
+    return true;
+}
+
+bool test_cache_get_container_type_names_null_safety(void) {
+    char **names = NULL;
+    /* NULL cache */
+    if (cache_get_container_type_names(NULL, &names) != 0) return false;
+    /* NULL out pointer */
+    if (cache_get_container_type_names(NULL, NULL) != 0) return false;
+    return true;
+}
+
+bool test_cache_create_container_type_null_safety(void) {
+    /* All NULL */
+    if (cache_create_container_type(NULL, NULL, 1, 1)) return false;
+    /* NULL cache with valid name */
+    if (cache_create_container_type(NULL, "TestType", 2, 3)) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Production type tests (Phase 6 — type sync)
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -3940,6 +3969,11 @@ int main(void) {
     printf("\n=== New Container Getter Tests ===\n");
     RUN_TEST(test_container_new_getters);
     RUN_TEST(test_container_new_getters_null_safety);
+
+    printf("\n=== Container Setup Tests ===\n");
+    RUN_TEST(test_cache_setup_container_null_safety);
+    RUN_TEST(test_cache_get_container_type_names_null_safety);
+    RUN_TEST(test_cache_create_container_type_null_safety);
 
     printf("\n=== Production Type Tests ===\n");
     RUN_TEST(test_order_source);

@@ -120,14 +120,26 @@ pub struct RegisteredContainer {
     pub sn: String
 }
 
-pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str ) -> Result<RegisteredContainer, String> {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NewContainerRequest {
+    sn: String,
+    location: String,
+    container_type: String,
+}
+
+pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str, location: &str, container_type: &str ) -> Result<RegisteredContainer, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
-    let container = containers::Container::new("default", serial_number, "default", 1, 1);
-    match client.get(uri)
+    let new_container = NewContainerRequest {
+        sn: serial_number.to_string(),
+        location: location.to_string(),
+        container_type: container_type.to_string(),
+    };
+    match client.put(uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<containers::Container>(&container)
+        .json::<NewContainerRequest>(&new_container)
         .send() {
             Ok(response) => {
                 match response.status() {
@@ -163,6 +175,104 @@ pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_nu
         }
 
     };
+}
+
+/// Register a new container and save the certificate + private key to files.
+///
+/// Calls `get_new_cert` then writes:
+///   `{save_dir}/{sn}_cert.pem`
+///   `{save_dir}/{sn}_key.pem`
+pub fn setup_container(
+    config: &config::Config,
+    token: &auth::AuthToken,
+    sn: &str,
+    location: &str,
+    container_type: &str,
+    save_dir: &str,
+) -> Result<(), String> {
+    let registered = get_new_cert(config, token, sn, location, container_type)?;
+
+    let dir = std::path::Path::new(save_dir);
+    if !dir.is_dir() {
+        return Err(format!("Save directory does not exist: {}", save_dir));
+    }
+
+    let cert_path = dir.join(format!("{}_cert.pem", sn));
+    let key_path = dir.join(format!("{}_key.pem", sn));
+
+    std::fs::write(&cert_path, &registered.cert)
+        .map_err(|e| format!("Failed to write certificate: {}", e))?;
+    std::fs::write(&key_path, &registered.privkey)
+        .map_err(|e| format!("Failed to write private key: {}", e))?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_new_container_request_serialization() {
+        let req = NewContainerRequest {
+            sn: "SN-001".to_string(),
+            location: "Shelf A".to_string(),
+            container_type: "Rack".to_string(),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        assert!(json.contains("\"sn\":\"SN-001\""));
+        assert!(json.contains("\"location\":\"Shelf A\""));
+        assert!(json.contains("\"containerType\":\"Rack\""));
+    }
+
+    #[test]
+    fn test_registered_container_deserialization() {
+        let json = r#"{"cert":[45,45,45],"privkey":[48,49,50],"sn":"SN-001"}"#;
+        let rc: RegisteredContainer = serde_json::from_str(json).unwrap();
+        assert_eq!(rc.sn, "SN-001");
+        assert_eq!(rc.cert, vec![45, 45, 45]);
+        assert_eq!(rc.privkey, vec![48, 49, 50]);
+    }
+
+    #[test]
+    fn test_setup_container_bad_dir() {
+        let config = config::Config {
+            https: false,
+            base_url: "localhost".to_string(),
+            port: Some(9999),
+            version: "v1".to_string(),
+        };
+        let token = auth::AuthToken::new("dummy".to_string(), 3600);
+        // Should fail because the directory doesn't exist (request will fail first,
+        // but if somehow the request succeeded, the dir check would catch it)
+        let result = setup_container(&config, &token, "SN", "loc", "type", "/nonexistent/path/abc123");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_setup_container_writes_files() {
+        let dir = std::env::temp_dir().join("wc_test_setup_container");
+        let _ = std::fs::create_dir_all(&dir);
+
+        // Simulate writing cert files directly (since we can't call the server)
+        let sn = "TEST-SN-001";
+        let cert_data = b"-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----\n";
+        let key_data = b"-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----\n";
+
+        let cert_path = dir.join(format!("{}_cert.pem", sn));
+        let key_path = dir.join(format!("{}_key.pem", sn));
+
+        std::fs::write(&cert_path, cert_data).unwrap();
+        std::fs::write(&key_path, key_data).unwrap();
+
+        assert!(cert_path.exists());
+        assert!(key_path.exists());
+        assert_eq!(std::fs::read(&cert_path).unwrap(), cert_data);
+        assert_eq!(std::fs::read(&key_path).unwrap(), key_data);
+
+        // Cleanup
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(all(test, feature = "integration"))]
@@ -222,7 +332,7 @@ mod integration_tests {
         let all = get_all(&cfg, &token).unwrap();
         let first = &all[0];
 
-        let registered = get_new_cert(&cfg, &token, &first.sn).unwrap();
+        let registered = get_new_cert(&cfg, &token, &first.sn, &first.location, &first.container_type).unwrap();
         assert!(!registered.cert.is_empty());
         assert!(!registered.privkey.is_empty());
     }

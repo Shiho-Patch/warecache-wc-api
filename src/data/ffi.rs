@@ -2386,7 +2386,7 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
         None => return false
     };
 
-    let result = match api::container::get_new_cert(&config, &token, &container_ref.sn) {
+    let result = match api::container::get_new_cert(&config, &token, &container_ref.sn, &container_ref.location, &container_ref.container_type) {
         Ok(v) => v,
         Err(_) => return false
     };
@@ -2400,6 +2400,120 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
     }
     return true;
 
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_container_type_names(
+    ptr: *mut *mut data::DataCache,
+    names: *mut *mut *mut c_char,
+) -> usize {
+    if ptr.is_null() || names.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    let ctypes = match api::container_type::get_all(&config, &token) {
+        Ok(v) => v,
+        Err(_) => return 0
+    };
+
+    let name_vec: Vec<String> = ctypes.iter().map(|ct| ct.product_name.clone()).collect();
+    let retval = ffi_string::string_vec_to_cchar_ptr(name_vec);
+    unsafe {
+        *names = retval.0;
+    }
+    return retval.1;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_create_container_type(
+    ptr: *mut *mut data::DataCache,
+    product_name: *const c_char,
+    n_x: i32,
+    n_y: i32,
+) -> bool {
+    if ptr.is_null() || product_name.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    let name_str = ffi_string::const_cchar_to_string(product_name);
+    let new_ctype = api::container_type::NewContainerType {
+        product_name: name_str,
+        n_x,
+        n_y,
+    };
+
+    match api::container_type::new(&config, &token, &new_ctype) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_setup_container(
+    ptr: *mut *mut data::DataCache,
+    sn: *const c_char,
+    location: *const c_char,
+    container_type: *const c_char,
+    save_dir: *const c_char,
+) -> bool {
+    if ptr.is_null() || sn.is_null() || location.is_null() || container_type.is_null() || save_dir.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe {
+        cache_ref = &mut **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    let sn_str = ffi_string::const_cchar_to_string(sn);
+    let location_str = ffi_string::const_cchar_to_string(location);
+    let ctype_str = ffi_string::const_cchar_to_string(container_type);
+    let dir_str = ffi_string::const_cchar_to_string(save_dir);
+
+    match api::container::setup_container(&config, &token, &sn_str, &location_str, &ctype_str, &dir_str) {
+        Ok(_) => true,
+        Err(_) => false
+    }
 }
 
 #[no_mangle]
