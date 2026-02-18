@@ -15,6 +15,9 @@ include:
 
 
 variables:
+  # Authenticate to the private registry so the runner can pull service images
+  # and build images from other projects (e.g. warecache server, build environment).
+  DOCKER_AUTH_CONFIG: '{"auths":{"gitlab.slant.tech:5050":{"username":"gitlab-ci-token","password":"${CI_JOB_TOKEN}"}}}'
   WC_IMAGE: ${CI_REGISTRY_IMAGE}/warecache
   DOCKER_IMAGE: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:26.0
   DIND_IMAGE: docker:26.0-dind
