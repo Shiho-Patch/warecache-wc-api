@@ -132,7 +132,6 @@ test:setup:
   tags:
     - docker
   services:
-    - redis/redis-stack:7.2.0-v0
     - name: postgres:18-alpine
       alias: postgres-userdb
       variables:
@@ -147,6 +146,22 @@ test:setup:
         POSTGRES_PASSWORD: ${ITEMDB_PASSWORD}
     - name: gitlab.slant.tech:5050/products/warecache/software/server-rust/warecache:${WARECACHE_IMAGE_TAG}
       alias: warecached
+      variables:
+        WCD_GENERAL_DEBUG: "true"
+        WCD_API_ADDRESS: "0.0.0.0"
+        WCD_API_PORT: "8118"
+        WCD_USERDB_ADDRESS: postgres-userdb
+        WCD_USERDB_PORT: "${USERDB_PORT}"
+        WCD_USERDB_DB: "${USERDB_DB}"
+        WCD_USERDB_USER: "${USERDB_USER}"
+        WCD_USERDB_PASS: "${USERDB_PASSWORD}"
+        WCD_DB_ADDRESS: postgres-itemdb
+        WCD_DB_PORT: "${ITEMDB_PORT}"
+        WCD_DB_DB: "${ITEMDB_DB}"
+        WCD_DB_USER: "${ITEMDB_USER}"
+        WCD_DB_PASS: "${ITEMDB_PASSWORD}"
+        WCD_LOG_OUTPUT: "std"
+        WCD_LOG_LEVEL: "debug"
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
     - apt-get update -yqq
@@ -176,6 +191,7 @@ test:
   extends: .test_common
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
+    - command -v ${CARGO_HOME}/bin/junitify || cargo install junitify
   rules:
     - if: $CI_COMMIT_BRANCH == "staging"
       variables:
