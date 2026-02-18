@@ -26,9 +26,11 @@ where = ["."]
 include = ["wc_api*"]
 
 [tool.setuptools.package-data]
-"wc_api.lib.linux" = ["*.so"]
-"wc_api.lib.macos" = ["*.dylib"]
-"wc_api.lib.windows" = ["*.dll"]
+"wc_api" = [
+    "lib/**/*.so",
+    "lib/**/*.dll",
+    "lib/**/*.dylib",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

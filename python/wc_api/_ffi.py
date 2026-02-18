@@ -20,26 +20,37 @@ ffi.cdef(CDEF)
 # Library discovery
 # ---------------------------------------------------------------------------
 
-def _lib_search_paths() -> list[Path]:
-    """Return candidate paths for the shared library, most-specific first."""
-    pkg_dir = Path(__file__).resolve().parent
+def _platform_key() -> tuple[str, str]:
+    """Return (lib_name, subdir) based on OS and CPU architecture."""
     system = platform.system()
+    machine = platform.machine().lower()
 
     if system == "Linux":
         name = "libwc_api.so"
-        subdir = "linux"
+        if machine in ("aarch64", "arm64"):
+            subdir = "linux-arm64"
+        else:
+            subdir = "linux-x86_64"
     elif system == "Darwin":
         name = "libwc_api.dylib"
-        subdir = "macos"
+        subdir = "macos-arm64"
     elif system == "Windows":
         name = "wc_api.dll"
-        subdir = "windows"
+        subdir = "windows-amd64"
     else:
         name = "libwc_api.so"
-        subdir = "linux"
+        subdir = "linux-x86_64"
+
+    return name, subdir
+
+
+def _lib_search_paths() -> list[Path]:
+    """Return candidate paths for the shared library, most-specific first."""
+    pkg_dir = Path(__file__).resolve().parent
+    name, subdir = _platform_key()
 
     paths = [
-        # Bundled inside the wheel
+        # Bundled inside the wheel (arch-specific)
         pkg_dir / "lib" / subdir / name,
         pkg_dir / "lib" / name,
         # Development: Rust target directory relative to repo root

@@ -12,37 +12,73 @@
         - .gitlab/cicd/python.yml
     - if: $CI_COMMIT_TAG
 
-# Build once — the .so is a plain C library (cffi ABI mode), so the wheel is
-# Python-version-agnostic.
+# Build one wheel per platform, each containing only that platform's native library.
+# cffi ABI mode (dlopen) means no compilation at install time.
 python:build:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
   stage: build
   tags:
     - docker
-  needs: ["build:release"]
+  needs:
+    - job: build:release
+      artifacts: true
+    - job: "build:cross: [aarch64-unknown-linux-gnu, libwc_api.so, linux-arm64]"
+      artifacts: true
+    - job: "build:cross: [x86_64-pc-windows-gnu, wc_api.dll, windows-amd64]"
+      artifacts: true
+    - job: "build:cross: [aarch64-apple-darwin, libwc_api.dylib, macos-arm64]"
+      artifacts: true
   extends: .python_rules
+  parallel:
+    matrix:
+      - PLATFORM: [linux-x86_64, linux-arm64, windows-amd64, macos-arm64]
   script:
-    - pip install --no-cache-dir build cffi
-    # Copy the compiled .so from the release build artifact
-    - mkdir -p python/wc_api/lib/linux
-    - cp target/release/libwc_api.so python/wc_api/lib/linux/
-    # Generate the cdef module from the header
+    - pip install --no-cache-dir build cffi wheel
+    - |
+      case "$PLATFORM" in
+        linux-x86_64)
+          export LIB_SRC=target/release/libwc_api.so
+          export WHEEL_PLAT=manylinux_2_43_x86_64
+          ;;
+        linux-arm64)
+          export LIB_SRC=target/aarch64-unknown-linux-gnu/release/libwc_api.so
+          export WHEEL_PLAT=manylinux_2_43_aarch64
+          ;;
+        windows-amd64)
+          export LIB_SRC=target/x86_64-pc-windows-gnu/release/wc_api.dll
+          export WHEEL_PLAT=win_amd64
+          ;;
+        macos-arm64)
+          export LIB_SRC=target/aarch64-apple-darwin/release/libwc_api.dylib
+          export WHEEL_PLAT=macosx_11_0_arm64
+          ;;
+      esac
+    # Copy only this platform's library
+    - mkdir -p "python/wc_api/lib/$PLATFORM"
+    - cp "$LIB_SRC" "python/wc_api/lib/$PLATFORM/"
+    # Generate cdef from header (runs from project root)
     - python python/scripts/generate_cdef.py
-    # Build the wheel
-    - cd python && python -m build
+    # Build wheel and retag with platform
+    - cd python
+    - python -m build --wheel
+    - wheel tags dist/*.whl --platform-tag="$WHEEL_PLAT" --remove
+    # Build sdist once (from linux-x86_64 only, it's platform-agnostic)
+    - if [ "$PLATFORM" = "linux-x86_64" ]; then python -m build --sdist; fi
   artifacts:
-    name: "python-wheel"
+    name: "python-$PLATFORM"
     paths:
       - python/dist/*.whl
       - python/dist/*.tar.gz
 
-# Test across supported Python versions to catch cffi/runtime compat issues.
+# Test across supported Python versions (linux x86_64 only — CI runner platform).
 python:test:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:${PYTHON_VERSION}-slim
   stage: test
   tags:
     - docker
-  needs: ["python:build"]
+  needs:
+    - job: "python:build: [linux-x86_64]"
+      artifacts: true
   extends: .python_rules
   parallel:
     matrix:
@@ -57,7 +93,10 @@ python:publish:
   stage: release
   tags:
     - docker
-  needs: ["python:test"]
+  needs:
+    - job: python:test
+    - job: python:build
+      artifacts: true
   rules:
     - if: $CI_COMMIT_TAG
   script:
