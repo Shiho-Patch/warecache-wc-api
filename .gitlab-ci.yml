@@ -113,7 +113,13 @@ create_release_notes:
     - echo "Automated release for $CI_COMMIT_TAG (${CI_COMMIT_SHA}) on $CI_PIPELINE_CREATED_AT" >> release_notes.md
     - echo "" >> release_notes.md
     - echo "## Artifacts" >> release_notes.md
-    - echo "- \`libwc_api.so\` — Shared library (Linux x86_64)" >> release_notes.md
+    - echo "### Native Libraries" >> release_notes.md
+    - echo "- \`libwc_api.so\` — Linux x86_64" >> release_notes.md
+    - echo "- \`libwc_api-linux-arm64.so\` — Linux ARM64 (aarch64)" >> release_notes.md
+    - echo "- \`wc_api-windows-amd64.dll\` — Windows x86_64" >> release_notes.md
+    - echo "- \`libwc_api-macos-arm64.dylib\` — macOS ARM64 (Apple Silicon)" >> release_notes.md
+    - echo "" >> release_notes.md
+    - echo "### Python" >> release_notes.md
     - echo "- \`wc_api.whl\` — Python wheel (cffi ABI mode)" >> release_notes.md
     - echo "- \`wc_api.tar.gz\` — Python sdist" >> release_notes.md
     - echo "" >> release_notes.md
@@ -129,7 +135,7 @@ create_release_notes:
     paths:
       - release_notes.md
 
-# Upload .so + wheel + sdist to both internal and public package registries.
+# Upload native libraries + wheel + sdist to both internal and public package registries.
 upload:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/curlimages/curl:latest
   stage: deploy
@@ -141,23 +147,57 @@ upload:
       artifacts: true
     - job: build:release
       artifacts: true
+    - job: "build:cross: [aarch64-unknown-linux-gnu, libwc_api.so, linux-arm64]"
+      artifacts: true
+    - job: "build:cross: [x86_64-pc-windows-gnu, wc_api.dll, windows-amd64]"
+      artifacts: true
+    - job: "build:cross: [aarch64-apple-darwin, libwc_api.dylib, macos-arm64]"
+      artifacts: true
   rules:
     - if: $CI_COMMIT_TAG
   script:
-    # Internal registry
+    # ── Internal registry ──
+    # Linux x86_64
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file target/release/libwc_api.so
         "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api.so"'
+    # Linux ARM64
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/aarch64-unknown-linux-gnu/release/libwc_api.so
+        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-linux-arm64.so"'
+    # Windows x86_64
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/x86_64-pc-windows-gnu/release/wc_api.dll
+        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api-windows-amd64.dll"'
+    # macOS ARM64
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/aarch64-apple-darwin/release/libwc_api.dylib
+        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"'
+    # Python packages
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file python/dist/*.whl
         "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.whl"'
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file python/dist/*.tar.gz
         "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.tar.gz"'
-    # Public registry
+    # ── Public registry ──
+    # Linux x86_64
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file target/release/libwc_api.so
         "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api.so"'
+    # Linux ARM64
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/aarch64-unknown-linux-gnu/release/libwc_api.so
+        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-linux-arm64.so"'
+    # Windows x86_64
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/x86_64-pc-windows-gnu/release/wc_api.dll
+        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api-windows-amd64.dll"'
+    # macOS ARM64
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/aarch64-apple-darwin/release/libwc_api.dylib
+        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"'
+    # Python packages
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file python/dist/*.whl
         "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.whl"'
@@ -184,8 +224,14 @@ release:local:
     ref: '$CI_COMMIT_SHA'
     assets:
       links:
-        - name: 'libwc_api.so'
+        - name: 'libwc_api.so (Linux x86_64)'
           url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api.so"
+        - name: 'libwc_api.so (Linux ARM64)'
+          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-linux-arm64.so"
+        - name: 'wc_api.dll (Windows x86_64)'
+          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api-windows-amd64.dll"
+        - name: 'libwc_api.dylib (macOS ARM64)'
+          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"
         - name: 'Python Wheel'
           url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.whl"
         - name: 'Python sdist'
@@ -209,10 +255,28 @@ release:public:
       cat > /tmp/assets.json <<EOF
       [
         {
-          "name": "libwc_api.so",
+          "name": "libwc_api.so (Linux x86_64)",
           "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/libwc_api.so",
           "link_type": "package",
           "direct_asset_path": "/release/${CI_COMMIT_TAG}/libwc_api.so"
+        },
+        {
+          "name": "libwc_api.so (Linux ARM64)",
+          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/libwc_api-linux-arm64.so",
+          "link_type": "package",
+          "direct_asset_path": "/release/${CI_COMMIT_TAG}/libwc_api-linux-arm64.so"
+        },
+        {
+          "name": "wc_api.dll (Windows x86_64)",
+          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/wc_api-windows-amd64.dll",
+          "link_type": "package",
+          "direct_asset_path": "/release/${CI_COMMIT_TAG}/wc_api-windows-amd64.dll"
+        },
+        {
+          "name": "libwc_api.dylib (macOS ARM64)",
+          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/libwc_api-macos-arm64.dylib",
+          "link_type": "package",
+          "direct_asset_path": "/release/${CI_COMMIT_TAG}/libwc_api-macos-arm64.dylib"
         },
         {
           "name": "Python Wheel",
