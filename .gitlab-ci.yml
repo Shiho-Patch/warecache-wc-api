@@ -22,6 +22,10 @@ variables:
   RUST_NIGHTLY_IMAGE: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/rustlang/rust:nightly
   REUSE_IMAGE: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/fsfe/reuse:latest
   BUILD_IMAGE: gitlab.slant.tech:5050/products/warecache/software/server-build-environment/build
+  PACKAGE_REGISTRY_URL: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/release"
+  PUBLIC_PROJECT_ID: "216"
+  PUBLIC_PACKAGE_REGISTRY_URL: "${CI_API_V4_URL}/projects/${PUBLIC_PROJECT_ID}/packages/generic/release"
+  PUBLIC_REPO_PATH: "open-source/warecache/wc-api"
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""
 
@@ -92,4 +96,137 @@ code-intelligence:
 #    when: always
 #    reports:
 #      junit: $CI_PROJECT_DIR/tests/*.xml
+
+
+# ── Release pipeline (tags only) ─────────────────────────────
+
+create_release_notes:
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/ubuntu:latest
+  stage: release
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - apt update && apt install -y git
+    - echo "# wc-api ${CI_COMMIT_TAG}" > release_notes.md
+    - echo "Automated release for $CI_COMMIT_TAG (${CI_COMMIT_SHA}) on $CI_PIPELINE_CREATED_AT" >> release_notes.md
+    - echo "" >> release_notes.md
+    - echo "## Artifacts" >> release_notes.md
+    - echo "- \`libwc_api.so\` — Shared library (Linux x86_64)" >> release_notes.md
+    - echo "- \`wc_api.whl\` — Python wheel (cffi ABI mode)" >> release_notes.md
+    - echo "- \`wc_api.tar.gz\` — Python sdist" >> release_notes.md
+    - echo "" >> release_notes.md
+    - echo "## Commit Messages" >> release_notes.md
+    - export NTAGS=$(git --no-pager tag -l | wc -l)
+    - |
+      if [[ $NTAGS -gt 1 ]]; then
+        echo "$(git log $(git describe --abbrev=0 --tags $CI_COMMIT_TAG^)...${CI_COMMIT_TAG})" >> release_notes.md
+      else
+        echo "$(git log $(git describe --abbrev=0 --tags $CI_COMMIT_TAG^))" >> release_notes.md
+      fi
+  artifacts:
+    paths:
+      - release_notes.md
+
+# Upload .so + wheel + sdist to both internal and public package registries.
+upload:
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/curlimages/curl:latest
+  stage: deploy
+  tags:
+    - docker
+  needs:
+    - job: python:publish
+    - job: python:build
+      artifacts: true
+    - job: build:release
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    # Internal registry
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/release/libwc_api.so
+        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api.so"'
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file python/dist/*.whl
+        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.whl"'
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file python/dist/*.tar.gz
+        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.tar.gz"'
+    # Public registry
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file target/release/libwc_api.so
+        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api.so"'
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file python/dist/*.whl
+        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.whl"'
+    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+        --upload-file python/dist/*.tar.gz
+        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.tar.gz"'
+
+release:local:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/release-cli
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: upload
+    - job: create_release_notes
+      artifacts: true
+  script:
+    - echo "Release run for $CI_COMMIT_TAG"
+  release:
+    tag_name: "$CI_COMMIT_TAG"
+    description: release_notes.md
+    ref: '$CI_COMMIT_SHA'
+    assets:
+      links:
+        - name: 'libwc_api.so'
+          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api.so"
+        - name: 'Python Wheel'
+          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.whl"
+        - name: 'Python sdist'
+          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api.tar.gz"
+
+release:public:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  tags:
+    - docker
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: upload
+    - job: create_release_notes
+      artifacts: true
+  script:
+    - echo "Creating release $CI_COMMIT_TAG on public repo"
+    - glab auth login --hostname $CI_SERVER_HOST --job-token $CI_JOB_TOKEN
+    - |
+      cat > /tmp/assets.json <<EOF
+      [
+        {
+          "name": "libwc_api.so",
+          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/libwc_api.so",
+          "link_type": "package",
+          "direct_asset_path": "/release/${CI_COMMIT_TAG}/libwc_api.so"
+        },
+        {
+          "name": "Python Wheel",
+          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/wc_api.whl",
+          "link_type": "package",
+          "direct_asset_path": "/release/${CI_COMMIT_TAG}/wc_api.whl"
+        },
+        {
+          "name": "Python sdist",
+          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/wc_api.tar.gz",
+          "link_type": "package",
+          "direct_asset_path": "/release/${CI_COMMIT_TAG}/wc_api.tar.gz"
+        }
+      ]
+      EOF
+      glab release create $CI_COMMIT_TAG -r $CI_COMMIT_SHA --notes-file release_notes.md --assets-links="$(cat /tmp/assets.json)" -R $PUBLIC_REPO_PATH
 
