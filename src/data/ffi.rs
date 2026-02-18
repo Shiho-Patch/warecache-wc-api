@@ -3287,25 +3287,21 @@ pub extern "C" fn cache_update_order_status(
         _ => return false,
     };
 
-    // Update the local cache entry's status, then push to remote via edit_remote
-    {
-        let mut write_lock = cache_ref.write().unwrap();
-        if let Some(order) = write_lock.production_orders.get_value(&id) {
-            let mut updated = order.clone();
-            updated.status = ps;
-            write_lock.production_orders.edit(&id, &updated);
-        } else {
-            return false;
-        }
-    }
-
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().production_orders.edit_remote(&config, &token, &id)
+    // Update remote first; only update local cache on success
+    let status_update = production::StatusUpdate { status: ps };
+    match api::production::update_order_status(&config, &token, id, &status_update) {
+        Ok(updated_order) => {
+            cache_ref.write().unwrap().production_orders.edit(&id, &updated_order);
+            true
+        }
+        Err(_) => false
+    }
 }
 
 /// Delete an order via the cache layer (updates local cache + remote).
