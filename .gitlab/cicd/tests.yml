@@ -93,11 +93,16 @@ test:setup:
     - echo "WCD_GENERAL_DEBUG=true" > test.env
     - echo "WCD_API_ADDRESS='0.0.0.0'" >> test.env
     - echo "WCD_API_PORT=8118" >> test.env
-    - echo "WCD_USERDB_ADDRESS='${POSTGRES_ADDR}'" >> test.env
-    - echo "WCD_USERDB_PORT='${POSTGRES_PORT}'" >> test.env
-    - echo "WCD_USERDB_DB='${POSTGRES_DB}'" >> test.env
-    - echo "WCD_USERBD_USER='${POSTGRES_USER}'" >> test.env
-    - echo "WCD_USERBD_PASS='${POSTGRES_PASSWORD}'" >> test.env
+    - echo "WCD_USERDB_ADDRESS='postgres-userdb'" >> test.env
+    - echo "WCD_USERDB_PORT='${USERDB_PORT}'" >> test.env
+    - echo "WCD_USERDB_DB='${USERDB_DB}'" >> test.env
+    - echo "WCD_USERDB_USER='${USERDB_USER}'" >> test.env
+    - echo "WCD_USERDB_PASS='${USERDB_PASSWORD}'" >> test.env
+    - echo "WCD_DB_ADDRESS='postgres-itemdb'" >> test.env
+    - echo "WCD_DB_PORT='${ITEMDB_PORT}'" >> test.env
+    - echo "WCD_DB_DB='${ITEMDB_DB}'" >> test.env
+    - echo "WCD_DB_USER='${ITEMDB_USER}'" >> test.env
+    - echo "WCD_DB_PASS='${ITEMDB_PASSWORD}'" >> test.env
     - echo "WCD_LOG_OUTPUT='std'" >> test.env
     - echo "WCD_LOG_LEVEL='debug'" >> test.env
     - RUSTFLAGS='--cfg cicd' cargo test --no-run
@@ -113,6 +118,7 @@ test:setup:
         - src/**/*.rs
         - Cargo.lock
         - Cargo.toml
+        - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
   artifacts:
     reports:
@@ -127,9 +133,19 @@ test:setup:
     - docker
   services:
     - redis/redis-stack:7.2.0-v0
-    - name: postgres:16-alpine
-      alias: postgres
-    - name: gitlab.slant.tech:5050/engineering/products/warecache/software/server-rust/warecache:nightly
+    - name: postgres:18-alpine
+      alias: postgres-userdb
+      variables:
+        POSTGRES_DB: ${USERDB_DB}
+        POSTGRES_USER: ${USERDB_USER}
+        POSTGRES_PASSWORD: ${USERDB_PASSWORD}
+    - name: postgres:18-alpine
+      alias: postgres-itemdb
+      variables:
+        POSTGRES_DB: ${ITEMDB_DB}
+        POSTGRES_USER: ${ITEMDB_USER}
+        POSTGRES_PASSWORD: ${ITEMDB_PASSWORD}
+    - name: gitlab.slant.tech:5050/products/warecache/software/server-rust/warecache:${WARECACHE_IMAGE_TAG}
       alias: warecached
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
@@ -145,19 +161,25 @@ test:setup:
   variables:
     FF_NETWORK_PER_BUILD: 1
     CI_DEBUG_SERVICES: "true"
-    POSTGRES_DB: wc_test
-    POSTGRES_ADDR: postgres
-    POSTGRES_PORT: 5432
-    POSTGRES_USER: warecached
-    POSTGRES_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
+    WARECACHE_IMAGE_TAG: nightly
+    USERDB_DB: wc_userdb
+    USERDB_USER: warecached
+    USERDB_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
+    USERDB_PORT: 5432
+    ITEMDB_DB: wc_itemdb
+    ITEMDB_USER: warecached
+    ITEMDB_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
+    ITEMDB_PORT: 5432
     POSTGRES_HOST_AUTH_METHOD: trust
-    BACKEND_POSTGRES_HOST: "postgres"
 
 test:
   extends: .test_common
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
   rules:
+    - if: $CI_COMMIT_BRANCH == "staging"
+      variables:
+        WARECACHE_IMAGE_TAG: staging
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
@@ -166,6 +188,7 @@ test:
         - src/**/*.rs
         - Cargo.lock
         - Cargo.toml
+        - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
   script:
     - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --format=json -Z unstable-options --report-time > tmp.json
