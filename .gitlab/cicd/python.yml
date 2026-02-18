@@ -38,11 +38,11 @@ python:build:
       case "$PLATFORM" in
         linux-x86_64)
           export LIB_SRC=target/release/libwc_api.so
-          export WHEEL_PLAT=manylinux_2_43_x86_64
+          export WHEEL_PLAT=manylinux_2_36_x86_64
           ;;
         linux-arm64)
           export LIB_SRC=target/aarch64-unknown-linux-gnu/release/libwc_api.so
-          export WHEEL_PLAT=manylinux_2_43_aarch64
+          export WHEEL_PLAT=manylinux_2_36_aarch64
           ;;
         windows-amd64)
           export LIB_SRC=target/x86_64-pc-windows-gnu/release/wc_api.dll
