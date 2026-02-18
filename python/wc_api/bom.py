@@ -16,9 +16,9 @@ from .item import Item
 class Bom(OpaquePointer):
     """Wraps ``struct Bom**``."""
 
-    def __init__(self, ptr: object = None, *, owned: bool = True, name: str = "") -> None:
+    def __init__(self, ptr: object = None, *, owned: bool = True, name: str = "", prj_ipn: int = -1) -> None:
         if ptr is None:
-            ptr = lib.new_bom(string_to_ffi(name))
+            ptr = lib.new_bom(string_to_ffi(name), prj_ipn)
         super().__init__(ptr, owned=owned)
 
     def _free(self) -> None:

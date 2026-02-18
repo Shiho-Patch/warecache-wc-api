@@ -17,6 +17,7 @@ from .item import Item
 from .part import Part
 from .prj import Prj
 from .sensor import Sensor
+from .stock_history import PartStockHistory
 
 
 class DataCache(OpaquePointer):
@@ -401,6 +402,15 @@ class DataCache(OpaquePointer):
             return []
         return [Part(parts[0][i], owned=False) for i in range(length)]
 
+    def search_all_part_mpn(self, query: str) -> list[Part]:
+        """Search for parts by MPN across all part types."""
+        self._check_alive()
+        parts = ffi.new("struct Part****")
+        length = lib.cache_search_all_part_mpn(self._ptr, string_to_ffi(query), parts)
+        if length == 0:
+            return []
+        return [Part(parts[0][i], owned=False) for i in range(length)]
+
     def search_ptype(self, query: str) -> list[str]:
         self._check_alive()
         out = ffi.new("char***")
@@ -504,6 +514,18 @@ class DataCache(OpaquePointer):
     def last_sync_time(self) -> int:
         self._check_alive()
         return int(lib.cache_get_last_sync_time(self._ptr))
+
+    # ========================================================================
+    # Stock history
+    # ========================================================================
+
+    def get_stock_history(self, ptype: str, ipn: int) -> PartStockHistory:
+        """Fetch stock history for a part from the server."""
+        self._check_alive()
+        ptr = lib.cache_get_stock_history(self._ptr, string_to_ffi(ptype), ipn)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Stock history for {ptype}/{ipn} not found")
+        return PartStockHistory(ptr, owned=True)
 
     # ========================================================================
     # Containers
@@ -697,12 +719,22 @@ class DataCache(OpaquePointer):
         if not lib.import_part_csv(self._ptr, pt, f):
             raise WarecacheAPIError(f"Failed to import part CSV '{filepath}'")
 
-    def import_bom_csv(self, name: str, version: str, filepath: str) -> int:
+    def import_bom_csv(self, name: str, version: str, filepath: str, project_ipn: int = -1) -> int:
+        """Import a BOM from CSV. Returns the BOM IPN on success, 0 on failure.
+
+        Raises :class:`WarecacheAPIError` if the Rust side reports an error string.
+        """
         self._check_alive()
         n = ffi.new("char[]", name.encode("utf-8"))
         v = ffi.new("char[]", version.encode("utf-8"))
         f = ffi.new("char[]", filepath.encode("utf-8"))
-        return int(lib.import_bom_csv(self._ptr, n, v, f))
+        err_out = ffi.new("char**")
+        result = int(lib.import_bom_csv(self._ptr, n, v, f, project_ipn, err_out))
+        if err_out[0] != ffi.NULL:
+            from ._memory import string_from_ffi
+            msg = string_from_ffi(err_out)
+            raise WarecacheAPIError(f"Failed to import BOM CSV: {msg}")
+        return result
 
     # ========================================================================
     # Analytics

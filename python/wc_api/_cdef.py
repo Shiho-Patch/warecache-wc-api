@@ -23,6 +23,10 @@ typedef struct OrderSource OrderSource;
 
 typedef struct Part Part;
 
+typedef struct PartStockHistory PartStockHistory;
+
+typedef struct PartStockHistoryEntry PartStockHistoryEntry;
+
 typedef struct Prj Prj;
 
 typedef struct ProducedProject ProducedProject;
@@ -166,6 +170,10 @@ uintptr_t prj_get_version_subprjs_len(struct Prj **ptr, const char *version);
 
 uintptr_t prj_get_version_subprjs_ipns(struct Prj **ptr, const char *version, uint64_t **ipns);
 
+uintptr_t prj_get_version_subprjs_versions(struct Prj **ptr,
+                                           const char *version,
+                                           char ***versions_out);
+
 bool prj_version_add_subprj(struct Prj **ptr,
                             const char *prj_version,
                             const char *sub_version,
@@ -204,7 +212,7 @@ uintptr_t prj_get_version_boms_len(struct Prj **ptr, const char *version);
 
 uintptr_t prj_get_version_boms(struct Prj **ptr, const char *version, uint64_t **boms);
 
-struct Bom **new_bom(const char *name);
+struct Bom **new_bom(const char *name, int32_t prj_ipn);
 
 bool free_bom(struct Bom **ptr);
 
@@ -354,7 +362,7 @@ bool free_string(char **ptr);
 
 bool free_string_boxed(char **ptr);
 
-bool free_string_vec(char ***ptr, uintptr_t len);
+bool free_string_vec(char **ptr, uintptr_t len);
 
 bool free_u64_vec(uint64_t *ptr, uintptr_t len);
 
@@ -493,6 +501,10 @@ uintptr_t cache_search_ptype_part_mpn(struct DataCache **ptr,
                                       const char *query,
                                       struct Part ***parts);
 
+uintptr_t cache_search_all_part_mpn(struct DataCache **ptr,
+                                    const char *query,
+                                    struct Part ****parts);
+
 uintptr_t cache_search_ptype(struct DataCache **ptr, const char *query, char ***ptypes);
 
 uintptr_t cache_search_project_name(struct DataCache **ptr, const char *query, char ***prjs);
@@ -540,6 +552,10 @@ uintptr_t cache_get_container_ipns(struct DataCache **ptr, uint64_t **container_
 uintptr_t cache_get_container_serials(struct DataCache **ptr, char ***container_sns);
 
 uintptr_t cache_get_all_containers(struct DataCache **ptr, struct Container ***container_sns);
+
+bool free_container_vec(struct Container **ptr, uintptr_t len);
+
+bool free_sensor_vec(struct Sensor **ptr, uintptr_t len);
 
 uintptr_t cache_get_num_container(struct DataCache **ptr);
 
@@ -611,9 +627,39 @@ bool cache_sync_incremental(struct DataCache **ptr);
 
 uint64_t cache_get_last_sync_time(struct DataCache **ptr);
 
+struct PartStockHistory **cache_get_stock_history(struct DataCache **ptr,
+                                                  const char *ptype,
+                                                  uint64_t ipn);
+
+bool free_stock_history(struct PartStockHistory **ptr);
+
+struct Part **stock_history_get_part(struct PartStockHistory **ptr);
+
+uintptr_t stock_history_get_entry_count(struct PartStockHistory **ptr);
+
+struct PartStockHistoryEntry **stock_history_get_entry(struct PartStockHistory **ptr,
+                                                       uintptr_t index);
+
+bool free_stock_history_entry(struct PartStockHistoryEntry **ptr);
+
+char **stock_history_entry_get_sensor_sn(struct PartStockHistoryEntry **ptr);
+
+int64_t stock_history_entry_get_quantity(struct PartStockHistoryEntry **ptr);
+
+int64_t stock_history_entry_get_timestamp(struct PartStockHistoryEntry **ptr);
+
+char **stock_history_entry_get_part_type(struct PartStockHistoryEntry **ptr);
+
+int64_t stock_history_entry_get_part_ipn(struct PartStockHistoryEntry **ptr);
+
 bool import_part_csv(struct DataCache **ptr, char *ptype, char *file);
 
-uint64_t import_bom_csv(struct DataCache **ptr, char *name, char *version, char *file);
+uint64_t import_bom_csv(struct DataCache **ptr,
+                        char *name,
+                        char *version,
+                        char *file,
+                        int32_t project_ipn,
+                        char **err_out);
 
 uintptr_t get_all_parts_for_prjver(struct DataCache **ptr,
                                    struct Prj **prj,

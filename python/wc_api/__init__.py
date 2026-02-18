@@ -15,6 +15,7 @@ from .part import Part, sort_parts_by_ipn, sort_parts_by_mfg, sort_parts_by_mpn,
 from .prj import Prj
 from .production import OrderSource, ProducedProject, ProductionOrder, StatusUpdate
 from .sensor import Sensor
+from .stock_history import PartStockHistory, PartStockHistoryEntry
 
 __all__ = [
     # Core
@@ -35,6 +36,9 @@ __all__ = [
     "StatusUpdate",
     # Changelog
     "ChangeLogEntry",
+    # Stock history
+    "PartStockHistory",
+    "PartStockHistoryEntry",
     # Exceptions
     "WarecacheAPIError",
     "WarecacheAuthError",

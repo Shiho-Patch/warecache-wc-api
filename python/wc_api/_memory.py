@@ -98,10 +98,7 @@ def string_vec_from_ffi(char_ppp: object, length: int, *, free: bool = True) -> 
         else:
             result.append("")
     if free:
-        # The header declares free_string_vec(char***...) but the Rust
-        # function actually takes char** (the raw Vec pointer).  We cast
-        # the inner pointer so cffi passes the correct address value.
-        lib.free_string_vec(ffi.cast("char***", arr), length)
+        lib.free_string_vec(arr, length)
     return result
 
 

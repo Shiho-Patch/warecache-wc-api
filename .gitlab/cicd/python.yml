@@ -1,15 +1,7 @@
 # Copyright 2024 Slant Tech
 # SPDX-License-Identifier: GPL-3.0-only
 
-variables:
-  PYTHON_IMAGE: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.12-slim
-
-python:build:
-  image: $PYTHON_IMAGE
-  stage: build
-  tags:
-    - docker
-  needs: ["build:release"]
+.python_rules:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
@@ -18,6 +10,16 @@ python:build:
         - wc-api.h
         - .gitlab/cicd/python.yml
     - if: $CI_COMMIT_TAG
+
+# Build once — the .so is a plain C library (cffi ABI mode), so the wheel is
+# Python-version-agnostic.
+python:build:
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
+  stage: build
+  tags:
+    - docker
+  needs: ["build:release"]
+  extends: .python_rules
   script:
     - pip install --no-cache-dir build cffi
     # Copy the compiled .so from the release build artifact
@@ -33,27 +35,24 @@ python:build:
       - python/dist/*.whl
       - python/dist/*.tar.gz
 
+# Test across supported Python versions to catch cffi/runtime compat issues.
 python:test:
-  image: $PYTHON_IMAGE
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:${PYTHON_VERSION}-slim
   stage: test
   tags:
     - docker
   needs: ["python:build"]
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes:
-        - python/**/*
-        - src/**/*.rs
-        - wc-api.h
-        - .gitlab/cicd/python.yml
-    - if: $CI_COMMIT_TAG
+  extends: .python_rules
+  parallel:
+    matrix:
+      - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   script:
     - pip install --no-cache-dir pytest
     - pip install python/dist/*.whl
     - cd python && python -m pytest tests/ -v -m "not integration"
 
 python:publish:
-  image: $PYTHON_IMAGE
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
   stage: release
   tags:
     - docker
