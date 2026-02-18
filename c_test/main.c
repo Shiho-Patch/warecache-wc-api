@@ -2389,7 +2389,7 @@ bool test_integration_stock_history(void) {
             char **sn = stock_history_entry_get_sensor_sn(entry);
             if (sn != NULL) {
                 printf("(sensor=%s) ", *sn);
-                free_string_boxed(sn);
+                free_string(sn);
             }
 
             int64_t qty = stock_history_entry_get_quantity(entry);

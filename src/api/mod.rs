@@ -14,3 +14,4 @@ pub mod part_type;
 pub mod sensor_type;
 pub mod container_type;
 pub mod user;
+pub mod user_ffi;

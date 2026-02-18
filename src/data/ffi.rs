@@ -2660,6 +2660,216 @@ pub extern "C" fn stock_history_entry_get_part_ipn( ptr: *mut *mut history::Part
     }
 }
 
+
+/* ── User Management FFI ────────────────────────────────────────────── */
+
+#[no_mangle]
+pub extern "C" fn cache_get_user( ptr: *mut *mut data::DataCache, username: *const c_char ) -> *mut *mut api::user::User {
+    if ptr.is_null() || username.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return ptr::null_mut();
+    }
+
+    let username_str = ffi_string::const_cchar_to_string(username);
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
+
+    match api::user::get(&config, &token, &username_str) {
+        Ok(user) => Box::into_raw(Box::new(Box::into_raw(Box::new(user)))),
+        Err(_) => ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_all_users( ptr: *mut *mut data::DataCache, users_out: *mut *mut *mut *mut api::user::User ) -> usize {
+    if ptr.is_null() || users_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    match api::user::get_all(&config, &token) {
+        Ok(users) => {
+            let retval = ffi_string::vec_to_tptr::<api::user::User>(users);
+            unsafe {
+                *users_out = retval.0;
+            }
+            retval.1
+        },
+        Err(_) => 0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_create_user(
+    ptr: *mut *mut data::DataCache,
+    username: *const c_char,
+    email: *const c_char,
+    first_name: *const c_char,
+    last_name: *const c_char,
+    passwd: *const c_char,
+    role: i32,
+) -> bool {
+    if ptr.is_null() || username.is_null() || email.is_null() || first_name.is_null() || last_name.is_null() || passwd.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let user_role = match role {
+        0 => api::user::UserRole::GuestRole,
+        1 => api::user::UserRole::DefaultRole,
+        2 => api::user::UserRole::AdminRole,
+        _ => api::user::UserRole::DefaultRole,
+    };
+
+    let new_user = api::user::NewUser {
+        username: ffi_string::const_cchar_to_string(username),
+        email: ffi_string::const_cchar_to_string(email),
+        first_name: ffi_string::const_cchar_to_string(first_name),
+        last_name: ffi_string::const_cchar_to_string(last_name),
+        passwd: ffi_string::const_cchar_to_string(passwd),
+        role: user_role,
+    };
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::user::new(&config, &token, &new_user) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_edit_user( ptr: *mut *mut data::DataCache, username: *const c_char, user: *mut *mut api::user::User ) -> bool {
+    if ptr.is_null() || username.is_null() || user.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let username_str = ffi_string::const_cchar_to_string(username);
+    let user_ref: &api::user::User;
+    unsafe {
+        if (*user).is_null() {
+            return false;
+        }
+        user_ref = & **user;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::user::edit(&config, &token, &username_str, user_ref) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_update_user_role( ptr: *mut *mut data::DataCache, username: *const c_char, role: i32 ) -> bool {
+    if ptr.is_null() || username.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let username_str = ffi_string::const_cchar_to_string(username);
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::user::update_role(&config, &token, &username_str, role) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_change_user_password( ptr: *mut *mut data::DataCache, username: *const c_char, old_pw: *const c_char, new_pw: *const c_char ) -> bool {
+    if ptr.is_null() || username.is_null() || old_pw.is_null() || new_pw.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let username_str = ffi_string::const_cchar_to_string(username);
+    let old_pw_str = ffi_string::const_cchar_to_string(old_pw);
+    let new_pw_str = ffi_string::const_cchar_to_string(new_pw);
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::user::change_password(&config, &token, &username_str, &old_pw_str, &new_pw_str) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
 #[cfg(test)]
 mod tests{
     use boms::mock_bom;
