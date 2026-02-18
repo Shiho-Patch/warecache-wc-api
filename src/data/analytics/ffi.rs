@@ -356,3 +356,44 @@ pub extern "C" fn get_all_prj_for_part( ptr: *mut *mut data::DataCache, part: *m
     }
     return retval.1;
 }
+
+#[no_mangle]
+pub extern "C" fn cache_get_distributor_names( ptr: *mut *mut data::DataCache, names: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || names.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let dist_names = cache_ref.read().unwrap().distributors.keys();
+
+    let retval = ffi_string::string_vec_to_cchar_ptr(dist_names);
+    unsafe {
+        *names = retval.0;
+    }
+    return retval.1;
+}
+
+#[no_mangle]
+pub extern "C" fn cache_get_parts_from_dist( ptr: *mut *mut data::DataCache, dist_name: *const c_char, parts_out: *mut *mut *mut *mut parts::Part ) -> usize {
+    if ptr.is_null() || dist_name.is_null() || parts_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let part_vec = super::get_parts_from_dist(cache_ref, &name_str);
+
+    let retval = ffi_string::vec_to_tptr::<parts::Part>(part_vec);
+    unsafe {
+        *parts_out = retval.0;
+    }
+    return retval.1;
+}
