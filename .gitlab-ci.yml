@@ -120,7 +120,7 @@ create_release_notes:
     - echo "- \`libwc_api.so\` — Linux x86_64" >> release_notes.md
     - echo "- \`libwc_api-linux-arm64.so\` — Linux ARM64 (aarch64)" >> release_notes.md
     - echo "- \`wc_api-windows-amd64.dll\` — Windows x86_64" >> release_notes.md
-    - echo "- \`libwc_api-macos-arm64.dylib\` — macOS ARM64 (Apple Silicon)" >> release_notes.md
+    #- echo "- \`libwc_api-macos-arm64.dylib\` — macOS ARM64 (Apple Silicon)" >> release_notes.md
     - echo "" >> release_notes.md
     - echo "### Python" >> release_notes.md
     - echo "- Available via \`pip install wc-api --index-url ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi/simple\`" >> release_notes.md
@@ -152,8 +152,8 @@ upload:
       artifacts: true
     - job: "build:cross: [x86_64-pc-windows-gnu, wc_api.dll, windows-amd64]"
       artifacts: true
-    - job: "build:cross: [aarch64-apple-darwin, libwc_api.dylib, macos-arm64]"
-      artifacts: true
+    #- job: "build:cross: [aarch64-apple-darwin, libwc_api.dylib, macos-arm64]"
+    #  artifacts: true
   rules:
     - if: $CI_COMMIT_TAG
   script:
@@ -167,9 +167,9 @@ upload:
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file target/x86_64-pc-windows-gnu/release/wc_api.dll
         "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api-windows-amd64.dll"'
-    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
-        --upload-file target/aarch64-apple-darwin/release/libwc_api.dylib
-        "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"'
+    #- 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+    #    --upload-file target/aarch64-apple-darwin/release/libwc_api.dylib
+    #    "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"'
     # ── Public registry ──
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file target/release/libwc_api.so
@@ -180,9 +180,9 @@ upload:
     - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
         --upload-file target/x86_64-pc-windows-gnu/release/wc_api.dll
         "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api-windows-amd64.dll"'
-    - 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
-        --upload-file target/aarch64-apple-darwin/release/libwc_api.dylib
-        "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"'
+    #- 'curl --fail-with-body --header "JOB-TOKEN: $CI_JOB_TOKEN"
+    #    --upload-file target/aarch64-apple-darwin/release/libwc_api.dylib
+    #    "${PUBLIC_PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"'
 
 release:local:
   stage: deploy
@@ -209,8 +209,8 @@ release:local:
           url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-linux-arm64.so"
         - name: 'wc_api.dll (Windows x86_64)'
           url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/wc_api-windows-amd64.dll"
-        - name: 'libwc_api.dylib (macOS ARM64)'
-          url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"
+        #- name: 'libwc_api.dylib (macOS ARM64)'
+        #  url: "${PACKAGE_REGISTRY_URL}/$CI_COMMIT_TAG/libwc_api-macos-arm64.dylib"
         - name: 'Python Package (PyPI)'
           url: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi/simple/wc-api/"
 
@@ -248,12 +248,6 @@ release:public:
           "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/wc_api-windows-amd64.dll",
           "link_type": "package",
           "direct_asset_path": "/release/${CI_COMMIT_TAG}/wc_api-windows-amd64.dll"
-        },
-        {
-          "name": "libwc_api.dylib (macOS ARM64)",
-          "url": "${PUBLIC_PACKAGE_REGISTRY_URL}/${CI_COMMIT_TAG}/libwc_api-macos-arm64.dylib",
-          "link_type": "package",
-          "direct_asset_path": "/release/${CI_COMMIT_TAG}/libwc_api-macos-arm64.dylib"
         },
         {
           "name": "Python Package (PyPI)",

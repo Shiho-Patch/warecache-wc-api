@@ -94,9 +94,10 @@ build:cross:
       - TARGET: x86_64-pc-windows-gnu
         LIB_NAME: wc_api.dll
         PLATFORM: windows-amd64
-      - TARGET: aarch64-apple-darwin
-        LIB_NAME: libwc_api.dylib
-        PLATFORM: macos-arm64
+      # TODO: re-enable when a macOS CI runner is available
+      #- TARGET: aarch64-apple-darwin
+      #  LIB_NAME: libwc_api.dylib
+      #  PLATFORM: macos-arm64
   cache:
     key: "cross-$TARGET-$CI_COMMIT_REF_SLUG"
     paths:
@@ -114,13 +115,9 @@ build:cross:
         x86_64-pc-windows-gnu)
           apt-get install -yqq --no-install-recommends gcc-mingw-w64-x86-64
           ;;
-        aarch64-apple-darwin)
-          apt-get install -yqq --no-install-recommends xz-utils
-          curl -sSfL "https://ziglang.org/download/0.15.2/zig-linux-x86_64-0.15.2.tar.xz" -o /tmp/zig.tar.xz
-          tar -xJf /tmp/zig.tar.xz -C /opt
-          export PATH="/opt/zig-linux-x86_64-0.15.2:$PATH"
-          cargo install cargo-zigbuild
-          ;;
+        #aarch64-apple-darwin)
+        #  cargo install cargo-zigbuild
+        #  ;;
       esac
     - rustup target add $TARGET
   script:
@@ -140,9 +137,9 @@ build:cross:
           export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
           cargo build --release --target $TARGET
           ;;
-        aarch64-apple-darwin)
-          cargo zigbuild --release --target $TARGET
-          ;;
+        #aarch64-apple-darwin)
+        #  cargo zigbuild --release --target $TARGET
+        #  ;;
       esac
   artifacts:
     name: "library-$PLATFORM"
