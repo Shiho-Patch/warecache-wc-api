@@ -12,6 +12,7 @@ use crate::boms;
 use crate::prjs;
 use crate::sensors;
 use crate::containers;
+use crate::production;
 // use crate::invs;
 use crate::data;
 use crate::api;
@@ -2980,6 +2981,444 @@ pub extern "C" fn cache_change_user_password( ptr: *mut *mut data::DataCache, us
 
     match api::user::change_password(&config, &token, &username_str, &old_pw_str, &new_pw_str) {
         Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Production Orders FFI
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+// ─── Order Sources ──────────────────────────────────────────
+
+/// Read all order sources from the local cache.
+#[no_mangle]
+pub extern "C" fn cache_get_all_order_sources(
+    ptr: *mut *mut data::DataCache,
+    sources_out: *mut *mut *mut *mut production::OrderSource,
+) -> usize {
+    if ptr.is_null() || sources_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let sources = cache_ref.read().unwrap().production_sources.values();
+    let retval = ffi_string::vec_to_tptr::<production::OrderSource>(sources);
+    unsafe {
+        *sources_out = retval.0;
+    }
+    retval.1
+}
+
+/// Read a single order source from the local cache; falls back to remote if not found.
+#[no_mangle]
+pub extern "C" fn cache_get_order_source(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+) -> *mut *mut production::OrderSource {
+    if ptr.is_null() || name.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    // Try local cache first
+    if let Some(src) = cache_ref.read().unwrap().production_sources.get_value(&name_str) {
+        return Box::into_raw(Box::new(Box::into_raw(Box::new(src.clone()))));
+    }
+
+    // Fall back to remote
+    if !cache_ref.check_login() {
+        return ptr::null_mut();
+    }
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
+
+    if cache_ref.write().unwrap().production_sources.get_remote(&config, &token, &name_str) {
+        if let Some(src) = cache_ref.read().unwrap().production_sources.get_value(&name_str) {
+            return Box::into_raw(Box::new(Box::into_raw(Box::new(src.clone()))));
+        }
+    }
+    ptr::null_mut()
+}
+
+/// Create an order source via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_create_order_source(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+    contact_info: *const c_char,
+) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    let ci = if contact_info.is_null() {
+        None
+    } else {
+        let ci_str = ffi_string::const_cchar_to_string(contact_info);
+        if ci_str.is_empty() {
+            None
+        } else {
+            match serde_json::from_str(&ci_str) {
+                Ok(v) => Some(v),
+                Err(_) => Some(serde_json::Value::String(ci_str)),
+            }
+        }
+    };
+
+    let src = production::OrderSource {
+        name: name_str.clone(),
+        contact_info: ci,
+    };
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().production_sources.add_remote(&config, &token, &name_str, &src).is_some()
+}
+
+/// Delete an order source via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_delete_order_source(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().production_sources.rm_remote(&config, &token, &name_str)
+}
+
+// ─── Production Orders ──────────────────────────────────────
+
+/// Read all production orders from the local cache.
+#[no_mangle]
+pub extern "C" fn cache_get_all_orders(
+    ptr: *mut *mut data::DataCache,
+    orders_out: *mut *mut *mut *mut production::ProductionOrder,
+) -> usize {
+    if ptr.is_null() || orders_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let orders = cache_ref.read().unwrap().production_orders.values();
+    let retval = ffi_string::vec_to_tptr::<production::ProductionOrder>(orders);
+    unsafe {
+        *orders_out = retval.0;
+    }
+    retval.1
+}
+
+/// Read a single order from the local cache; falls back to remote if not found.
+#[no_mangle]
+pub extern "C" fn cache_get_order(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+) -> *mut *mut production::ProductionOrder {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    // Try local cache first
+    if let Some(order) = cache_ref.read().unwrap().production_orders.get_value(&id) {
+        return Box::into_raw(Box::new(Box::into_raw(Box::new(order.clone()))));
+    }
+
+    // Fall back to remote
+    if !cache_ref.check_login() {
+        return ptr::null_mut();
+    }
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
+
+    if cache_ref.write().unwrap().production_orders.get_remote(&config, &token, &id) {
+        if let Some(order) = cache_ref.read().unwrap().production_orders.get_value(&id) {
+            return Box::into_raw(Box::new(Box::into_raw(Box::new(order.clone()))));
+        }
+    }
+    ptr::null_mut()
+}
+
+/// Create an order via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_create_order(
+    ptr: *mut *mut data::DataCache,
+    requestor: *const c_char,
+    mpns: *const *const c_char,
+    versions: *const *const c_char,
+    quantities: *const i32,
+    nlines: usize,
+) -> bool {
+    if ptr.is_null() || requestor.is_null() || mpns.is_null() || versions.is_null() || quantities.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let requestor_str = ffi_string::const_cchar_to_string(requestor);
+
+    let mut lines = Vec::with_capacity(nlines);
+    for i in 0..nlines {
+        unsafe {
+            let mpn_ptr = *mpns.add(i);
+            let ver_ptr = *versions.add(i);
+            if mpn_ptr.is_null() || ver_ptr.is_null() {
+                return false;
+            }
+            lines.push(production::OrderLine {
+                project_mpn: ffi_string::const_cchar_to_string(mpn_ptr),
+                project_version: ffi_string::const_cchar_to_string(ver_ptr),
+                q_ordered: *quantities.add(i),
+                q_completed: 0,
+            });
+        }
+    }
+
+    // Build a temporary ProductionOrder for add_remote (id=0 signals new)
+    let temp_order = production::ProductionOrder {
+        id: 0,
+        requestor: requestor_str,
+        status: production::ProductionStatus::Draft,
+        lines,
+        time_created: chrono::Utc::now(),
+        time_completed: None,
+    };
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().production_orders.add_remote(&config, &token, &0, &temp_order).is_some()
+}
+
+/// Update order status via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_update_order_status(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+    status: i32,
+) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let ps = match status {
+        0 => production::ProductionStatus::Draft,
+        1 => production::ProductionStatus::Pending,
+        2 => production::ProductionStatus::Confirmed,
+        3 => production::ProductionStatus::InProgress,
+        4 => production::ProductionStatus::Completed,
+        5 => production::ProductionStatus::Cancelled,
+        _ => return false,
+    };
+
+    // Update the local cache entry's status, then push to remote via edit_remote
+    {
+        let mut write_lock = cache_ref.write().unwrap();
+        if let Some(order) = write_lock.production_orders.get_value(&id) {
+            let mut updated = order.clone();
+            updated.status = ps;
+            write_lock.production_orders.edit(&id, &updated);
+        } else {
+            return false;
+        }
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().production_orders.edit_remote(&config, &token, &id)
+}
+
+/// Delete an order via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_delete_order(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().production_orders.rm_remote(&config, &token, &id)
+}
+
+// ─── Produced Projects ──────────────────────────────────────
+
+/// Get all produced projects — no local cache exists for these, so this hits the API.
+#[no_mangle]
+pub extern "C" fn cache_get_all_produced(
+    ptr: *mut *mut data::DataCache,
+    produced_out: *mut *mut *mut *mut production::ProducedProject,
+) -> usize {
+    if ptr.is_null() || produced_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    match api::production::get_all_produced(&config, &token) {
+        Ok(produced) => {
+            let retval = ffi_string::vec_to_tptr::<production::ProducedProject>(produced);
+            unsafe {
+                *produced_out = retval.0;
+            }
+            retval.1
+        },
+        Err(_) => 0
+    }
+}
+
+/// Record a produced unit. No local produced cache, so this hits the API directly.
+/// After success, refreshes the affected order in the local cache so completed
+/// counts update immediately.
+#[no_mangle]
+pub extern "C" fn cache_create_produced(
+    ptr: *mut *mut data::DataCache,
+    project_mpn: *const c_char,
+    project_version: *const c_char,
+    order_id: i32,
+) -> bool {
+    if ptr.is_null() || project_mpn.is_null() || project_version.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let mpn_str = ffi_string::const_cchar_to_string(project_mpn);
+    let ver_str = ffi_string::const_cchar_to_string(project_version);
+
+    let new_produced = production::NewProducedProject {
+        project_mpn: mpn_str,
+        project_version: ver_str,
+        order_id,
+    };
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::production::new_produced(&config, &token, &new_produced) {
+        Ok(_) => {
+            // Refresh the affected order in the local cache so completed counts update
+            cache_ref.write().unwrap().production_orders.update_local(&config, &token, &order_id);
+            true
+        },
         Err(_) => false
     }
 }

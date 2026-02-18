@@ -170,6 +170,95 @@ pub extern "C" fn production_order_get_line_q_completed(ptr: *mut *mut productio
     }
 }
 
+#[no_mangle]
+pub extern "C" fn production_order_get_line_project_version(ptr: *mut *mut production::ProductionOrder, idx: usize) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    let order: &production::ProductionOrder;
+    unsafe { order = & **ptr; }
+    match order.lines.get(idx) {
+        Some(line) => ffi_string::string_to_cchar_ptr(line.project_version.clone()),
+        None => ptr::null_mut(),
+    }
+}
+
+// ─── OrderSource contact_info ────────────────────────────────
+
+/// Returns the contact_info JSON as a string, or NULL if absent.
+#[no_mangle]
+pub extern "C" fn order_source_get_contact_info(ptr: *mut *mut production::OrderSource) -> *mut *mut c_char {
+    if ptr.is_null() {
+        return ptr::null_mut();
+    }
+    let src: &production::OrderSource;
+    unsafe { src = & **ptr; }
+    match &src.contact_info {
+        Some(serde_json::Value::String(s)) => ffi_string::string_to_cchar_ptr(s.clone()),
+        Some(v) => ffi_string::string_to_cchar_ptr(serde_json::to_string_pretty(v).unwrap_or_default()),
+        None => ptr::null_mut(),
+    }
+}
+
+// ─── Vec free functions ──────────────────────────────────────
+
+#[no_mangle]
+pub extern "C" fn free_production_order_vec(ptr: *mut *mut *mut production::ProductionOrder, len: usize) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let outer = Vec::from_raw_parts(ptr, len, len);
+        for dptr in outer {
+            if !dptr.is_null() {
+                let inner = Box::from_raw(dptr);
+                if !(*inner).is_null() {
+                    let _ = Box::from_raw(*inner);
+                }
+            }
+        }
+    }
+    true
+}
+
+#[no_mangle]
+pub extern "C" fn free_order_source_vec(ptr: *mut *mut *mut production::OrderSource, len: usize) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let outer = Vec::from_raw_parts(ptr, len, len);
+        for dptr in outer {
+            if !dptr.is_null() {
+                let inner = Box::from_raw(dptr);
+                if !(*inner).is_null() {
+                    let _ = Box::from_raw(*inner);
+                }
+            }
+        }
+    }
+    true
+}
+
+#[no_mangle]
+pub extern "C" fn free_produced_project_vec(ptr: *mut *mut *mut production::ProducedProject, len: usize) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let outer = Vec::from_raw_parts(ptr, len, len);
+        for dptr in outer {
+            if !dptr.is_null() {
+                let inner = Box::from_raw(dptr);
+                if !(*inner).is_null() {
+                    let _ = Box::from_raw(*inner);
+                }
+            }
+        }
+    }
+    true
+}
+
 // ─── ProducedProject ─────────────────────────────────────────
 
 #[no_mangle]
@@ -293,4 +382,152 @@ pub extern "C" fn free_status_update(ptr: *mut *mut production::StatusUpdate) ->
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr;
+
+    #[test]
+    fn test_production_order_get_line_project_version() {
+        let order = production::ProductionOrder {
+            id: 1,
+            requestor: "Test".to_string(),
+            status: production::ProductionStatus::Draft,
+            time_created: chrono::Utc::now(),
+            time_completed: None,
+            lines: vec![production::OrderLine {
+                project_mpn: "PRJ-001".to_string(),
+                project_version: "2.5".to_string(),
+                q_ordered: 10,
+                q_completed: 0,
+            }],
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(order))));
+        let ver = production_order_get_line_project_version(dptr, 0);
+        assert!(!ver.is_null());
+        unsafe {
+            let s = std::ffi::CStr::from_ptr(*ver).to_str().unwrap();
+            assert_eq!(s, "2.5");
+        }
+        ffi_string::free_string(ver);
+        free_production_order(dptr);
+    }
+
+    #[test]
+    fn test_production_order_get_line_project_version_null() {
+        let result = production_order_get_line_project_version(ptr::null_mut(), 0);
+        assert!(result.is_null());
+    }
+
+    #[test]
+    fn test_production_order_get_line_project_version_oob() {
+        let order = production::ProductionOrder {
+            id: 1,
+            requestor: "Test".to_string(),
+            status: production::ProductionStatus::Draft,
+            time_created: chrono::Utc::now(),
+            time_completed: None,
+            lines: vec![],
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(order))));
+        let result = production_order_get_line_project_version(dptr, 5);
+        assert!(result.is_null());
+        free_production_order(dptr);
+    }
+
+    #[test]
+    fn test_order_source_get_contact_info() {
+        let src = production::OrderSource {
+            name: "Acme".to_string(),
+            contact_info: Some(serde_json::json!({"email": "a@b.com", "phone": "555-1234"})),
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(src))));
+        let info = order_source_get_contact_info(dptr);
+        assert!(!info.is_null());
+        unsafe {
+            let s = std::ffi::CStr::from_ptr(*info).to_str().unwrap();
+            assert!(s.contains("email"));
+            assert!(s.contains("a@b.com"));
+        }
+        ffi_string::free_string(info);
+        free_order_source(dptr);
+    }
+
+    #[test]
+    fn test_order_source_get_contact_info_none() {
+        let src = production::OrderSource {
+            name: "Empty".to_string(),
+            contact_info: None,
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(src))));
+        let info = order_source_get_contact_info(dptr);
+        assert!(info.is_null());
+        free_order_source(dptr);
+    }
+
+    #[test]
+    fn test_free_production_order_vec_null() {
+        assert!(!free_production_order_vec(ptr::null_mut(), 0));
+    }
+
+    #[test]
+    fn test_free_order_source_vec_null() {
+        assert!(!free_order_source_vec(ptr::null_mut(), 0));
+    }
+
+    #[test]
+    fn test_free_produced_project_vec_null() {
+        assert!(!free_produced_project_vec(ptr::null_mut(), 0));
+    }
+
+    #[test]
+    fn test_free_production_order_vec_roundtrip() {
+        use crate::ffi_string::vec_to_tptr;
+        let orders = vec![
+            production::ProductionOrder {
+                id: 2,
+                requestor: "B".to_string(),
+                status: production::ProductionStatus::Pending,
+                time_created: chrono::Utc::now(),
+                time_completed: None,
+                lines: vec![],
+            },
+            production::ProductionOrder {
+                id: 1,
+                requestor: "A".to_string(),
+                status: production::ProductionStatus::Draft,
+                time_created: chrono::Utc::now(),
+                time_completed: None,
+                lines: vec![],
+            },
+        ];
+        let (ptr, len) = vec_to_tptr(orders);
+        assert_eq!(len, 2);
+        assert!(!ptr.is_null());
+        // Verify sorted by id
+        unsafe {
+            let first = & **(*ptr.add(0));
+            assert_eq!(first.id, 1);
+        }
+        assert!(free_production_order_vec(ptr, len));
+    }
+
+    #[test]
+    fn test_free_order_source_vec_roundtrip() {
+        use crate::ffi_string::vec_to_tptr;
+        let sources = vec![
+            production::OrderSource { name: "Zebra".to_string(), contact_info: None },
+            production::OrderSource { name: "Alpha".to_string(), contact_info: None },
+        ];
+        let (ptr, len) = vec_to_tptr(sources);
+        assert_eq!(len, 2);
+        // Verify sorted by name
+        unsafe {
+            let first = & **(*ptr.add(0));
+            assert_eq!(first.name, "Alpha");
+        }
+        assert!(free_order_source_vec(ptr, len));
+    }
 }

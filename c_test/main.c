@@ -1816,6 +1816,7 @@ bool test_production_order_null_safety(void) {
     if (production_order_get_time_completed(NULL) != 0) return false;
     if (production_order_get_line_count(NULL) != 0) return false;
     if (production_order_get_line_project_mpn(NULL, 0) != NULL) return false;
+    if (production_order_get_line_project_version(NULL, 0) != NULL) return false;
     if (production_order_get_line_q_ordered(NULL, 0) != 0) return false;
     if (production_order_get_line_q_completed(NULL, 0) != 0) return false;
     return true;
@@ -1830,6 +1831,52 @@ bool test_produced_project_null_safety(void) {
     if (produced_project_get_prj_ipn(NULL) != -1) return false;
     if (produced_project_get_order_id(NULL) != -1) return false;
     if (produced_project_get_time_completed(NULL) != 0) return false;
+    return true;
+}
+
+bool test_order_source_contact_info_null(void) {
+    if (order_source_get_contact_info(NULL) != NULL) return false;
+    /* Source with no contact info should return NULL */
+    OrderSource **src = new_order_source("NoContact");
+    if (src == NULL) return false;
+    if (order_source_get_contact_info(src) != NULL) {
+        free_order_source(src);
+        return false;
+    }
+    free_order_source(src);
+    return true;
+}
+
+bool test_free_vec_null_safety(void) {
+    if (free_production_order_vec(NULL, 0)) return false;
+    if (free_order_source_vec(NULL, 0)) return false;
+    if (free_produced_project_vec(NULL, 0)) return false;
+    return true;
+}
+
+bool test_cache_production_null_safety(void) {
+    /* All cache-level production functions should handle NULL cache gracefully */
+    OrderSource ***s = NULL;
+    if (cache_get_all_order_sources(NULL, &s) != 0) return false;
+    if (cache_get_order_source(NULL, "x") != NULL) return false;
+    if (cache_create_order_source(NULL, "x", NULL)) return false;
+    if (cache_create_order_source(NULL, "x", "info")) return false;
+    if (cache_delete_order_source(NULL, "x")) return false;
+
+    ProductionOrder ***o = NULL;
+    if (cache_get_all_orders(NULL, &o) != 0) return false;
+    if (cache_get_order(NULL, 1) != NULL) return false;
+
+    const char *mpn = "P";
+    const char *ver = "1";
+    int32_t qty = 1;
+    if (cache_create_order(NULL, "r", &mpn, &ver, &qty, 1)) return false;
+    if (cache_update_order_status(NULL, 1, 1)) return false;
+    if (cache_delete_order(NULL, 1)) return false;
+
+    ProducedProject ***p = NULL;
+    if (cache_get_all_produced(NULL, &p) != 0) return false;
+    if (cache_create_produced(NULL, "p", "v", 1)) return false;
     return true;
 }
 
@@ -3978,9 +4025,12 @@ int main(void) {
     printf("\n=== Production Type Tests ===\n");
     RUN_TEST(test_order_source);
     RUN_TEST(test_order_source_null_safety);
+    RUN_TEST(test_order_source_contact_info_null);
     RUN_TEST(test_status_update);
     RUN_TEST(test_production_order_null_safety);
     RUN_TEST(test_produced_project_null_safety);
+    RUN_TEST(test_free_vec_null_safety);
+    RUN_TEST(test_cache_production_null_safety);
 
     printf("\n=== Changelog Type Tests ===\n");
     RUN_TEST(test_changelog_null_safety);

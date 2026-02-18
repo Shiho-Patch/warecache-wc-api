@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Serialize, Deserialize};
 
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProductionStatus {
     Draft,
@@ -20,6 +20,20 @@ pub enum ProductionStatus {
 pub struct OrderSource {
     pub name: String,
     pub contact_info: Option<serde_json::Value>,
+}
+
+impl Eq for OrderSource {}
+
+impl Ord for OrderSource {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.name.cmp(&other.name)
+    }
+}
+
+impl PartialOrd for OrderSource {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +52,20 @@ pub struct ProductionOrder {
     pub time_created: DateTime<Utc>,
     pub time_completed: Option<DateTime<Utc>>,
     pub lines: Vec<OrderLine>,
+}
+
+impl Eq for ProductionOrder {}
+
+impl Ord for ProductionOrder {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.id.cmp(&other.id)
+    }
+}
+
+impl PartialOrd for ProductionOrder {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +94,20 @@ pub struct ProducedProject {
     pub prj_ipn: i32,
     pub order_id: i32,
     pub time_completed: Option<DateTime<Utc>>,
+}
+
+impl Eq for ProducedProject {}
+
+impl Ord for ProducedProject {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.id.cmp(&other.id)
+    }
+}
+
+impl PartialOrd for ProducedProject {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -166,5 +208,52 @@ mod tests {
         assert!(json.contains("\"orderId\":3"));
         let back: NewProducedProject = serde_json::from_str(&json).unwrap();
         assert_eq!(back, npp);
+    }
+
+    #[test]
+    fn test_order_source_ordering() {
+        let a = OrderSource { name: "Alpha".to_string(), contact_info: None };
+        let b = OrderSource { name: "Beta".to_string(), contact_info: None };
+        let c = OrderSource { name: "Charlie".to_string(), contact_info: None };
+        let mut vec = vec![c.clone(), a.clone(), b.clone()];
+        vec.sort();
+        assert_eq!(vec[0].name, "Alpha");
+        assert_eq!(vec[1].name, "Beta");
+        assert_eq!(vec[2].name, "Charlie");
+    }
+
+    #[test]
+    fn test_production_order_ordering() {
+        let make_order = |id: i32| ProductionOrder {
+            id,
+            requestor: "Test".to_string(),
+            status: ProductionStatus::Draft,
+            time_created: Utc::now(),
+            time_completed: None,
+            lines: vec![],
+        };
+        let mut vec = vec![make_order(3), make_order(1), make_order(2)];
+        vec.sort();
+        assert_eq!(vec[0].id, 1);
+        assert_eq!(vec[1].id, 2);
+        assert_eq!(vec[2].id, 3);
+    }
+
+    #[test]
+    fn test_produced_project_ordering() {
+        let make_pp = |id: i32| ProducedProject {
+            id,
+            serial_number: 1,
+            project_mpn: "P".to_string(),
+            project_version: "1".to_string(),
+            prj_ipn: 1,
+            order_id: 1,
+            time_completed: None,
+        };
+        let mut vec = vec![make_pp(5), make_pp(2), make_pp(8)];
+        vec.sort();
+        assert_eq!(vec[0].id, 2);
+        assert_eq!(vec[1].id, 5);
+        assert_eq!(vec[2].id, 8);
     }
 }
