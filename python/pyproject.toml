@@ -27,9 +27,9 @@ include = ["wc_api*"]
 
 [tool.setuptools.package-data]
 "wc_api" = [
-    "lib/**/*.so",
-    "lib/**/*.dll",
-    "lib/**/*.dylib",
+    "lib/*/*.so",
+    "lib/*/*.dll",
+    "lib/*/*.dylib",
 ]
 
 [tool.pytest.ini_options]
