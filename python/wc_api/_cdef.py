@@ -725,6 +725,11 @@ bool cache_delete_order(struct DataCache **ptr, int32_t id);
 
 uintptr_t cache_get_all_produced(struct DataCache **ptr, struct ProducedProject ****produced_out);
 
+uintptr_t cache_get_produced_for_project(struct DataCache **ptr,
+                                         const char *project_mpn,
+                                         const char *project_version,
+                                         struct ProducedProject ****produced_out);
+
 bool cache_create_produced(struct DataCache **ptr,
                            const char *project_mpn,
                            const char *project_version,

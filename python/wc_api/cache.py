@@ -16,6 +16,7 @@ from .exceptions import WarecacheAPIError, WarecacheAuthError, WarecacheNotFound
 from .item import Item
 from .part import Part
 from .prj import Prj
+from .production import OrderSource, ProducedProject, ProductionOrder
 from .sensor import Sensor
 from .stock_history import PartStockHistory
 
@@ -804,6 +805,125 @@ class DataCache(OpaquePointer):
         if length == 0:
             return []
         return [Prj(prjs[0][i], owned=False) for i in range(length)]
+
+    # ========================================================================
+    # Production — Order Sources
+    # ========================================================================
+
+    def get_all_order_sources(self) -> list[OrderSource]:
+        self._check_alive()
+        out = ffi.new("struct OrderSource ****")
+        length = lib.cache_get_all_order_sources(self._ptr, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(OrderSource(out[0][i], owned=True))
+        return result
+
+    def get_order_source(self, name: str) -> OrderSource:
+        self._check_alive()
+        ptr = lib.cache_get_order_source(self._ptr, string_to_ffi(name))
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Order source '{name}' not found")
+        return OrderSource(ptr, owned=True)
+
+    def create_order_source(self, name: str, contact_info: str | None = None) -> None:
+        self._check_alive()
+        ci = ffi.NULL if contact_info is None else string_to_ffi(contact_info)
+        if not lib.cache_create_order_source(self._ptr, string_to_ffi(name), ci):
+            raise WarecacheAPIError(f"Failed to create order source '{name}'")
+
+    def delete_order_source(self, name: str) -> None:
+        self._check_alive()
+        if not lib.cache_delete_order_source(self._ptr, string_to_ffi(name)):
+            raise WarecacheAPIError(f"Failed to delete order source '{name}'")
+
+    # ========================================================================
+    # Production — Orders
+    # ========================================================================
+
+    def get_all_orders(self) -> list[ProductionOrder]:
+        self._check_alive()
+        out = ffi.new("struct ProductionOrder ****")
+        length = lib.cache_get_all_orders(self._ptr, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(ProductionOrder(out[0][i], owned=True))
+        return result
+
+    def get_order(self, order_id: int) -> ProductionOrder:
+        self._check_alive()
+        ptr = lib.cache_get_order(self._ptr, order_id)
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Order {order_id} not found")
+        return ProductionOrder(ptr, owned=True)
+
+    def create_order(
+        self,
+        requestor: str,
+        lines: list[tuple[str, str, int]],
+    ) -> None:
+        """Create a production order.
+
+        ``lines`` is a list of (project_mpn, project_version, quantity) tuples.
+        """
+        self._check_alive()
+        nlines = len(lines)
+        mpns = ffi.new("char*[]", [string_to_ffi(l[0]) for l in lines])
+        versions = ffi.new("char*[]", [string_to_ffi(l[1]) for l in lines])
+        quantities = ffi.new("int32_t[]", [l[2] for l in lines])
+        if not lib.cache_create_order(
+            self._ptr, string_to_ffi(requestor), mpns, versions, quantities, nlines
+        ):
+            raise WarecacheAPIError("Failed to create production order")
+
+    def update_order_status(self, order_id: int, status: int) -> None:
+        self._check_alive()
+        if not lib.cache_update_order_status(self._ptr, order_id, status):
+            raise WarecacheAPIError(f"Failed to update order {order_id} status")
+
+    def delete_order(self, order_id: int) -> None:
+        self._check_alive()
+        if not lib.cache_delete_order(self._ptr, order_id):
+            raise WarecacheAPIError(f"Failed to delete order {order_id}")
+
+    # ========================================================================
+    # Production — Produced Projects
+    # ========================================================================
+
+    def get_all_produced(self) -> list[ProducedProject]:
+        self._check_alive()
+        out = ffi.new("struct ProducedProject ****")
+        length = lib.cache_get_all_produced(self._ptr, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(ProducedProject(out[0][i], owned=True))
+        return result
+
+    def get_produced_for_project(self, project_mpn: str, project_version: str) -> list[ProducedProject]:
+        self._check_alive()
+        out = ffi.new("struct ProducedProject ****")
+        length = lib.cache_get_produced_for_project(
+            self._ptr, string_to_ffi(project_mpn), string_to_ffi(project_version), out
+        )
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(ProducedProject(out[0][i], owned=True))
+        return result
+
+    def create_produced(self, project_mpn: str, project_version: str, order_id: int) -> None:
+        self._check_alive()
+        if not lib.cache_create_produced(
+            self._ptr, string_to_ffi(project_mpn), string_to_ffi(project_version), order_id
+        ):
+            raise WarecacheAPIError("Failed to record produced project")
 
     # ========================================================================
     # Server health

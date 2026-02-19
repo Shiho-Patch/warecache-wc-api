@@ -25,6 +25,11 @@ class OrderSource(OpaquePointer):
         self._check_alive()
         return string_from_ffi(lib.order_source_get_name(self._ptr))
 
+    @property
+    def contact_info(self) -> str | None:
+        self._check_alive()
+        return string_from_ffi(lib.order_source_get_contact_info(self._ptr))
+
     def __repr__(self) -> str:
         if self._ptr is None:
             return "OrderSource(<freed>)"
@@ -78,6 +83,10 @@ class ProductionOrder(OpaquePointer):
     def line_q_completed(self, idx: int) -> int:
         self._check_alive()
         return int(lib.production_order_get_line_q_completed(self._ptr, idx))
+
+    def line_project_version(self, idx: int) -> str | None:
+        self._check_alive()
+        return string_from_ffi(lib.production_order_get_line_project_version(self._ptr, idx))
 
     def __repr__(self) -> str:
         if self._ptr is None:
