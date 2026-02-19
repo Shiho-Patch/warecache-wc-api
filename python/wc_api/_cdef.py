@@ -37,6 +37,8 @@ typedef struct Sensor Sensor;
 
 typedef struct StatusUpdate StatusUpdate;
 
+typedef struct User User;
+
 typedef struct ConfigFfi {
   bool https;
   char *base_url;
@@ -328,6 +330,16 @@ int32_t production_order_get_line_q_ordered(struct ProductionOrder **ptr, uintpt
 
 int32_t production_order_get_line_q_completed(struct ProductionOrder **ptr, uintptr_t idx);
 
+char **production_order_get_line_project_version(struct ProductionOrder **ptr, uintptr_t idx);
+
+char **order_source_get_contact_info(struct OrderSource **ptr);
+
+bool free_production_order_vec(struct ProductionOrder ***ptr, uintptr_t len);
+
+bool free_order_source_vec(struct OrderSource ***ptr, uintptr_t len);
+
+bool free_produced_project_vec(struct ProducedProject ***ptr, uintptr_t len);
+
 bool free_produced_project(struct ProducedProject **ptr);
 
 int32_t produced_project_get_id(struct ProducedProject **ptr);
@@ -360,8 +372,6 @@ char **changelog_entry_get_entity_data(struct ChangeLogEntry **ptr);
 
 bool free_string(char **ptr);
 
-bool free_string_boxed(char **ptr);
-
 bool free_string_vec(char **ptr, uintptr_t len);
 
 bool free_u64_vec(uint64_t *ptr, uintptr_t len);
@@ -383,6 +393,10 @@ bool cache_login_with_ttl(struct DataCache **ptr,
 bool cache_is_token_expired(struct DataCache **ptr);
 
 int64_t cache_get_token_remaining_seconds(struct DataCache **ptr);
+
+bool cache_check_login(struct DataCache **ptr);
+
+void cache_invalidate_login(struct DataCache **ptr);
 
 int64_t cache_get_last_updated(struct DataCache **ptr);
 
@@ -617,6 +631,19 @@ bool container_new_cert(struct DataCache **ptr,
                         char **cert,
                         char **privkey);
 
+uintptr_t cache_get_container_type_names(struct DataCache **ptr, char ***names);
+
+bool cache_create_container_type(struct DataCache **ptr,
+                                 const char *product_name,
+                                 int32_t n_x,
+                                 int32_t n_y);
+
+bool cache_setup_container(struct DataCache **ptr,
+                           const char *sn,
+                           const char *location,
+                           const char *container_type,
+                           const char *save_dir);
+
 bool cache_dump_to_file(struct DataCache **ptr, const char *filepath);
 
 bool cache_load_from_file(struct DataCache **ptr, const char *filepath);
@@ -651,6 +678,57 @@ int64_t stock_history_entry_get_timestamp(struct PartStockHistoryEntry **ptr);
 char **stock_history_entry_get_part_type(struct PartStockHistoryEntry **ptr);
 
 int64_t stock_history_entry_get_part_ipn(struct PartStockHistoryEntry **ptr);
+
+struct User **cache_get_user(struct DataCache **ptr, const char *username);
+
+uintptr_t cache_get_all_users(struct DataCache **ptr, struct User ****users_out);
+
+bool cache_create_user(struct DataCache **ptr,
+                       const char *username,
+                       const char *email,
+                       const char *first_name,
+                       const char *last_name,
+                       const char *passwd,
+                       int32_t role);
+
+bool cache_edit_user(struct DataCache **ptr, const char *username, struct User **user);
+
+bool cache_update_user_role(struct DataCache **ptr, const char *username, int32_t role);
+
+bool cache_change_user_password(struct DataCache **ptr,
+                                const char *username,
+                                const char *old_pw,
+                                const char *new_pw);
+
+uintptr_t cache_get_all_order_sources(struct DataCache **ptr, struct OrderSource ****sources_out);
+
+struct OrderSource **cache_get_order_source(struct DataCache **ptr, const char *name);
+
+bool cache_create_order_source(struct DataCache **ptr, const char *name, const char *contact_info);
+
+bool cache_delete_order_source(struct DataCache **ptr, const char *name);
+
+uintptr_t cache_get_all_orders(struct DataCache **ptr, struct ProductionOrder ****orders_out);
+
+struct ProductionOrder **cache_get_order(struct DataCache **ptr, int32_t id);
+
+bool cache_create_order(struct DataCache **ptr,
+                        const char *requestor,
+                        const char *const *mpns,
+                        const char *const *versions,
+                        const int32_t *quantities,
+                        uintptr_t nlines);
+
+bool cache_update_order_status(struct DataCache **ptr, int32_t id, int32_t status);
+
+bool cache_delete_order(struct DataCache **ptr, int32_t id);
+
+uintptr_t cache_get_all_produced(struct DataCache **ptr, struct ProducedProject ****produced_out);
+
+bool cache_create_produced(struct DataCache **ptr,
+                           const char *project_mpn,
+                           const char *project_version,
+                           int32_t order_id);
 
 bool import_part_csv(struct DataCache **ptr, char *ptype, char *file);
 
@@ -709,7 +787,33 @@ int64_t cache_get_prj_part_for_lifecycle(struct DataCache **ptr,
 
 uintptr_t get_all_prj_for_part(struct DataCache **ptr, struct Part **part, struct Prj ****prjs);
 
+uintptr_t cache_get_distributor_names(struct DataCache **ptr, char ***names);
+
+uintptr_t cache_get_parts_from_dist(struct DataCache **ptr,
+                                    const char *dist_name,
+                                    struct Part ****parts_out);
+
 bool api_check_server(const struct ConfigFfi *config_ptr);
 
 bool api_check_server_static(const struct ConfigFfi *config_ptr);
+
+struct User **new_user_ffi(const char *username,
+                           const char *email,
+                           const char *first_name,
+                           const char *last_name,
+                           int32_t role);
+
+bool free_user(struct User **ptr);
+
+bool free_user_vec(struct User ***ptr, uintptr_t len);
+
+char **user_get_username(struct User **ptr);
+
+char **user_get_email(struct User **ptr);
+
+char **user_get_first_name(struct User **ptr);
+
+char **user_get_last_name(struct User **ptr);
+
+int32_t user_get_role(struct User **ptr);
 """

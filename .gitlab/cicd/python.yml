@@ -85,7 +85,7 @@ python:test:
   script:
     - pip install --no-cache-dir pytest
     - pip install python/dist/*.whl
-    - cd python && python -m pytest tests/ -v -m "not integration"
+    - python -m pytest python/tests/ -v -m "not integration"
 
 python:publish:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
