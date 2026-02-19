@@ -1876,6 +1876,7 @@ bool test_cache_production_null_safety(void) {
 
     ProducedProject ***p = NULL;
     if (cache_get_all_produced(NULL, &p) != 0) return false;
+    if (cache_get_produced_for_project(NULL, "p", "v", &p) != 0) return false;
     if (cache_create_produced(NULL, "p", "v", 1)) return false;
     return true;
 }

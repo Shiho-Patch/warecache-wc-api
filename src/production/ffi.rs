@@ -530,4 +530,147 @@ mod tests {
         }
         assert!(free_order_source_vec(ptr, len));
     }
+
+    #[test]
+    fn test_produced_project_getters() {
+        let now = chrono::Utc::now();
+        let pp = production::ProducedProject {
+            id: 42,
+            serial_number: 7,
+            project_mpn: "PRJ-001".to_string(),
+            project_version: "2.0".to_string(),
+            prj_ipn: 100,
+            order_id: 5,
+            time_completed: Some(now),
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(pp))));
+
+        assert_eq!(produced_project_get_id(dptr), 42);
+        assert_eq!(produced_project_get_serial_number(dptr), 7);
+        assert_eq!(produced_project_get_prj_ipn(dptr), 100);
+        assert_eq!(produced_project_get_order_id(dptr), 5);
+        assert_eq!(produced_project_get_time_completed(dptr), now.timestamp() as u64);
+
+        let mpn = produced_project_get_project_mpn(dptr);
+        assert!(!mpn.is_null());
+        unsafe {
+            let s = std::ffi::CStr::from_ptr(*mpn).to_str().unwrap();
+            assert_eq!(s, "PRJ-001");
+        }
+        ffi_string::free_string(mpn);
+
+        let ver = produced_project_get_project_version(dptr);
+        assert!(!ver.is_null());
+        unsafe {
+            let s = std::ffi::CStr::from_ptr(*ver).to_str().unwrap();
+            assert_eq!(s, "2.0");
+        }
+        ffi_string::free_string(ver);
+
+        free_produced_project(dptr);
+    }
+
+    #[test]
+    fn test_produced_project_getters_null_safety() {
+        assert_eq!(produced_project_get_id(ptr::null_mut()), -1);
+        assert_eq!(produced_project_get_serial_number(ptr::null_mut()), -1);
+        assert!(produced_project_get_project_mpn(ptr::null_mut()).is_null());
+        assert!(produced_project_get_project_version(ptr::null_mut()).is_null());
+        assert_eq!(produced_project_get_prj_ipn(ptr::null_mut()), -1);
+        assert_eq!(produced_project_get_order_id(ptr::null_mut()), -1);
+        assert_eq!(produced_project_get_time_completed(ptr::null_mut()), 0);
+    }
+
+    #[test]
+    fn test_produced_project_time_completed_none() {
+        let pp = production::ProducedProject {
+            id: 1,
+            serial_number: 1,
+            project_mpn: "P".to_string(),
+            project_version: "1".to_string(),
+            prj_ipn: 1,
+            order_id: 1,
+            time_completed: None,
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(pp))));
+        assert_eq!(produced_project_get_time_completed(dptr), 0);
+        free_produced_project(dptr);
+    }
+
+    #[test]
+    fn test_free_produced_project_null() {
+        assert!(!free_produced_project(ptr::null_mut()));
+    }
+
+    #[test]
+    fn test_free_produced_project_roundtrip() {
+        let pp = production::ProducedProject {
+            id: 10,
+            serial_number: 3,
+            project_mpn: "PRJ-X".to_string(),
+            project_version: "1.0".to_string(),
+            prj_ipn: 50,
+            order_id: 2,
+            time_completed: None,
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(pp))));
+        assert!(free_produced_project(dptr));
+    }
+
+    #[test]
+    fn test_free_produced_project_vec_roundtrip() {
+        use crate::ffi_string::vec_to_tptr;
+        let produced = vec![
+            production::ProducedProject {
+                id: 5,
+                serial_number: 2,
+                project_mpn: "PRJ-B".to_string(),
+                project_version: "1.0".to_string(),
+                prj_ipn: 20,
+                order_id: 1,
+                time_completed: None,
+            },
+            production::ProducedProject {
+                id: 2,
+                serial_number: 1,
+                project_mpn: "PRJ-A".to_string(),
+                project_version: "1.0".to_string(),
+                prj_ipn: 10,
+                order_id: 1,
+                time_completed: None,
+            },
+        ];
+        let (ptr, len) = vec_to_tptr(produced);
+        assert_eq!(len, 2);
+        assert!(!ptr.is_null());
+        // Verify sorted by id
+        unsafe {
+            let first = & **(*ptr.add(0));
+            assert_eq!(first.id, 2);
+            let second = & **(*ptr.add(1));
+            assert_eq!(second.id, 5);
+        }
+        assert!(free_produced_project_vec(ptr, len));
+    }
+
+    #[test]
+    fn test_new_status_update_valid() {
+        for status in 0..=5 {
+            let ptr = new_status_update(status);
+            assert!(!ptr.is_null());
+            free_status_update(ptr);
+        }
+    }
+
+    #[test]
+    fn test_new_status_update_invalid() {
+        assert!(new_status_update(-1).is_null());
+        assert!(new_status_update(6).is_null());
+        assert!(new_status_update(100).is_null());
+    }
+
+    #[test]
+    fn test_free_status_update_null() {
+        assert!(!free_status_update(ptr::null_mut()));
+    }
 }

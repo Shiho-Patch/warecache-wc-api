@@ -13,6 +13,15 @@ impl cache::IntoItem<String> for production::OrderSource {
     }
 }
 
+impl cache::IntoItem<i32> for production::ProducedProject {
+    fn into_item(&self) -> cache::Item<i32, Self> {
+        cache::Item {
+            key: self.id,
+            value: self.clone()
+        }
+    }
+}
+
 impl cache::IntoItem<i32> for production::ProductionOrder {
     fn into_item(&self) -> cache::Item<i32, Self> {
         cache::Item {
@@ -283,6 +292,130 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
 }
 
 impl ProductionOrderCache {
+    pub fn new(init_size: Option<usize>) -> Self {
+        Self {
+            0: cache::Cache::new(init_size)
+        }
+    }
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProducedProjectCache(cache::Cache<i32, production::ProducedProject>);
+
+impl std::ops::Deref for ProducedProjectCache {
+    type Target = cache::Cache<i32, production::ProducedProject>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ProducedProjectCache {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl cache::RemoteConnection<i32, production::ProducedProject> for ProducedProjectCache {
+    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+        self.clear();
+
+        let produced = match api::production::get_all_produced(config, token) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[wc-api] productioncache init_remote: get_all_produced failed: {}", e);
+                return false;
+            }
+        };
+
+        self.add_vec(&produced)
+    }
+
+    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, _key: &i32, value: &production::ProducedProject ) -> Option<i64> {
+        let new_produced = production::NewProducedProject {
+            project_mpn: value.project_mpn.clone(),
+            project_version: value.project_version.clone(),
+            order_id: value.order_id,
+        };
+
+        let created = match api::production::new_produced(config, token, &new_produced) {
+            Ok(v) => v,
+            Err(_) => return None
+        };
+
+        let id = created.id;
+        if !self.add(&created.id, &created) {
+            return None;
+        }
+        Some(id as i64)
+    }
+
+    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<production::ProducedProject> ) -> bool {
+        if items.is_empty() {
+            return false;
+        }
+
+        for item in items.iter() {
+            if self.add_remote(config, token, &item.id, item).is_none() {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i32) -> bool {
+        match api::production::get_produced(config, token, *key) {
+            Ok(v) => self.add(&v.id, &v),
+            Err(_) => false
+        }
+    }
+
+    fn edit_remote(self: &mut Self, _config: &api::config::Config, _token: &api::auth::AuthToken, _key: &i32 ) -> bool {
+        /* ProducedProject records are immutable */
+        false
+    }
+
+    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i32 ) -> bool {
+        let remote = match api::production::get_produced(config, token, *key) {
+            Ok(v) => v,
+            Err(_) => return false
+        };
+
+        self.edit(key, &remote)
+    }
+
+    fn rm_remote(self: &mut Self, _config: &api::config::Config, _token: &api::auth::AuthToken, _key: &i32 ) -> bool {
+        /* ProducedProject records cannot be deleted */
+        false
+    }
+
+    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+        let all = match api::production::get_all_produced(config, token) {
+            Ok(v) => v,
+            Err(_) => {
+                return self;
+            }
+        };
+
+        for item in all {
+            if self.exists(&item.id) {
+                let local = self.get_value(&item.id).unwrap();
+                if item != *local {
+                    self.edit(&item.id, &item);
+                }
+            }
+            else {
+                self.add(&item.id, &item);
+            }
+        }
+
+        return self;
+    }
+}
+
+impl ProducedProjectCache {
     pub fn new(init_size: Option<usize>) -> Self {
         Self {
             0: cache::Cache::new(init_size)

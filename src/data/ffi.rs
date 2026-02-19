@@ -3353,27 +3353,52 @@ pub extern "C" fn cache_get_all_produced(
         return 0;
     }
 
-    let config = cache_ref.read().unwrap().config.clone();
-    let token = match cache_ref.read().unwrap().token.clone() {
-        Some(t) => t,
-        None => return 0
-    };
-
-    match api::production::get_all_produced(&config, &token) {
-        Ok(produced) => {
-            let retval = ffi_string::vec_to_tptr::<production::ProducedProject>(produced);
-            unsafe {
-                *produced_out = retval.0;
-            }
-            retval.1
-        },
-        Err(_) => 0
+    let produced = cache_ref.read().unwrap().produced_projects.values();
+    let retval = ffi_string::vec_to_tptr::<production::ProducedProject>(produced);
+    unsafe {
+        *produced_out = retval.0;
     }
+    retval.1
 }
 
-/// Record a produced unit. No local produced cache, so this hits the API directly.
-/// After success, refreshes the affected order in the local cache so completed
-/// counts update immediately.
+/// Get produced projects filtered by project MPN and version from the local cache.
+#[no_mangle]
+pub extern "C" fn cache_get_produced_for_project(
+    ptr: *mut *mut data::DataCache,
+    project_mpn: *const c_char,
+    project_version: *const c_char,
+    produced_out: *mut *mut *mut *mut production::ProducedProject,
+) -> usize {
+    if ptr.is_null() || project_mpn.is_null() || project_version.is_null() || produced_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let mpn_str = ffi_string::const_cchar_to_string(project_mpn);
+    let ver_str = ffi_string::const_cchar_to_string(project_version);
+
+    let all = cache_ref.read().unwrap().produced_projects.values();
+    let filtered: Vec<production::ProducedProject> = all.into_iter()
+        .filter(|p| p.project_mpn == mpn_str && p.project_version == ver_str)
+        .collect();
+
+    let retval = ffi_string::vec_to_tptr::<production::ProducedProject>(filtered);
+    unsafe {
+        *produced_out = retval.0;
+    }
+    retval.1
+}
+
+/// Record a produced unit via the cache layer. Updates both local cache and remote.
+/// Also refreshes the affected order so completed counts update.
 #[no_mangle]
 pub extern "C" fn cache_create_produced(
     ptr: *mut *mut data::DataCache,
@@ -3397,10 +3422,14 @@ pub extern "C" fn cache_create_produced(
     let mpn_str = ffi_string::const_cchar_to_string(project_mpn);
     let ver_str = ffi_string::const_cchar_to_string(project_version);
 
-    let new_produced = production::NewProducedProject {
+    let temp = production::ProducedProject {
+        id: 0,
+        serial_number: 0,
         project_mpn: mpn_str,
         project_version: ver_str,
+        prj_ipn: 0,
         order_id,
+        time_completed: None,
     };
 
     let config = cache_ref.read().unwrap().config.clone();
@@ -3409,13 +3438,14 @@ pub extern "C" fn cache_create_produced(
         None => return false
     };
 
-    match api::production::new_produced(&config, &token, &new_produced) {
-        Ok(_) => {
+    let result = cache_ref.write().unwrap().produced_projects.add_remote(&config, &token, &0, &temp);
+    match result {
+        Some(_) => {
             // Refresh the affected order in the local cache so completed counts update
             cache_ref.write().unwrap().production_orders.update_local(&config, &token, &order_id);
             true
         },
-        Err(_) => false
+        None => false
     }
 }
 
@@ -3640,6 +3670,241 @@ mod tests{
             assert_eq!( 100, **part_ipns);
         }
 
+    }
+
+    /* ── Helper: mock ProducedProject ────────────────────────────── */
+
+    fn mock_produced(id: i32, serial: i32, mpn: &str, ver: &str, ipn: i32, order: i32) -> production::ProducedProject {
+        production::ProducedProject {
+            id,
+            serial_number: serial,
+            project_mpn: mpn.to_string(),
+            project_version: ver.to_string(),
+            prj_ipn: ipn,
+            order_id: order,
+            time_completed: None,
+        }
+    }
+
+    fn setup_cache_logged_in() -> data::DataCache {
+        let cache = setup_cache();
+        cache.logged_in.store(true, std::sync::atomic::Ordering::Relaxed);
+        cache
+    }
+
+    /* ── ProducedProjectCache local operations ───────────────────── */
+
+    #[test]
+    fn produced_project_cache_local_ops(){
+        let dc = setup_cache();
+        let pp1 = mock_produced(1, 100, "PRJ-A", "1.0", 10, 1);
+        let pp2 = mock_produced(2, 101, "PRJ-A", "1.0", 10, 1);
+        let pp3 = mock_produced(3, 102, "PRJ-B", "2.0", 20, 2);
+
+        /* Cache should start empty */
+        assert!( dc.read().unwrap().produced_projects.is_empty() );
+
+        /* Add items locally */
+        dc.write().unwrap().produced_projects.add(&pp1.id, &pp1);
+        dc.write().unwrap().produced_projects.add(&pp2.id, &pp2);
+        dc.write().unwrap().produced_projects.add(&pp3.id, &pp3);
+
+        /* Verify count */
+        assert_eq!( dc.read().unwrap().produced_projects.len(), 3 );
+
+        /* Verify existence */
+        assert!( dc.read().unwrap().produced_projects.exists(&1) );
+        assert!( dc.read().unwrap().produced_projects.exists(&2) );
+        assert!( dc.read().unwrap().produced_projects.exists(&3) );
+        assert!( !dc.read().unwrap().produced_projects.exists(&99) );
+
+        /* Verify values round-trip */
+        let got = dc.read().unwrap().produced_projects.get_value(&1).unwrap().clone();
+        assert_eq!(got.serial_number, 100);
+        assert_eq!(got.project_mpn, "PRJ-A");
+        assert_eq!(got.project_version, "1.0");
+
+        /* Verify values() returns all items */
+        let all = dc.read().unwrap().produced_projects.values();
+        assert_eq!(all.len(), 3);
+    }
+
+    /* ── cache_get_all_produced FFI ──────────────────────────────── */
+
+    #[test]
+    fn cache_get_all_produced_null_safety(){
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        assert_eq!(cache_get_all_produced(std::ptr::null_mut(), &mut out), 0);
+    }
+
+    #[test]
+    fn cache_get_all_produced_no_login(){
+        let dc = setup_cache(); /* logged_in is false */
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        assert_eq!(cache_get_all_produced(dc_ptr, &mut out), 0);
+    }
+
+    #[test]
+    fn cache_get_all_produced_with_data(){
+        let dc = setup_cache_logged_in();
+        let pp1 = mock_produced(1, 100, "PRJ-A", "1.0", 10, 1);
+        let pp2 = mock_produced(2, 101, "PRJ-B", "2.0", 20, 2);
+        dc.write().unwrap().produced_projects.add(&pp1.id, &pp1);
+        dc.write().unwrap().produced_projects.add(&pp2.id, &pp2);
+
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let count = cache_get_all_produced(dc_ptr, &mut out);
+        assert_eq!(count, 2);
+        assert!(!out.is_null());
+
+        /* Verify data via getters */
+        unsafe {
+            let first = *out.add(0);
+            let id0 = production::ffi::produced_project_get_id(first);
+            assert!(id0 == 1 || id0 == 2);
+        }
+
+        /* Clean up */
+        production::ffi::free_produced_project_vec(out, count);
+    }
+
+    #[test]
+    fn cache_get_all_produced_empty(){
+        let dc = setup_cache_logged_in();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let count = cache_get_all_produced(dc_ptr, &mut out);
+        assert_eq!(count, 0);
+    }
+
+    /* ── cache_get_produced_for_project FFI ──────────────────────── */
+
+    #[test]
+    fn cache_get_produced_for_project_null_safety(){
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let mpn = ffi_string::string_to_cchar("P".to_string());
+        let ver = ffi_string::string_to_cchar("1".to_string());
+
+        /* All-null */
+        assert_eq!(cache_get_produced_for_project(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), &mut out), 0);
+        /* Null cache */
+        assert_eq!(cache_get_produced_for_project(std::ptr::null_mut(), mpn, ver, &mut out), 0);
+    }
+
+    #[test]
+    fn cache_get_produced_for_project_filter(){
+        let dc = setup_cache_logged_in();
+        /* Add 3 items: 2 match PRJ-A/1.0, 1 matches PRJ-B/2.0 */
+        let pp1 = mock_produced(1, 100, "PRJ-A", "1.0", 10, 1);
+        let pp2 = mock_produced(2, 101, "PRJ-A", "1.0", 10, 1);
+        let pp3 = mock_produced(3, 102, "PRJ-B", "2.0", 20, 2);
+        dc.write().unwrap().produced_projects.add(&pp1.id, &pp1);
+        dc.write().unwrap().produced_projects.add(&pp2.id, &pp2);
+        dc.write().unwrap().produced_projects.add(&pp3.id, &pp3);
+
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+
+        /* Filter for PRJ-A/1.0 → should get 2 */
+        let mpn_a = ffi_string::string_to_cchar("PRJ-A".to_string());
+        let ver_a = ffi_string::string_to_cchar("1.0".to_string());
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let count = cache_get_produced_for_project(dc_ptr, mpn_a, ver_a, &mut out);
+        assert_eq!(count, 2);
+        assert!(!out.is_null());
+        production::ffi::free_produced_project_vec(out, count);
+
+        /* Filter for PRJ-B/2.0 → should get 1 */
+        let mpn_b = ffi_string::string_to_cchar("PRJ-B".to_string());
+        let ver_b = ffi_string::string_to_cchar("2.0".to_string());
+        let mut out2: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let count2 = cache_get_produced_for_project(dc_ptr, mpn_b, ver_b, &mut out2);
+        assert_eq!(count2, 1);
+        assert!(!out2.is_null());
+        unsafe {
+            let pp = *out2.add(0);
+            assert_eq!(production::ffi::produced_project_get_id(pp), 3);
+            assert_eq!(production::ffi::produced_project_get_serial_number(pp), 102);
+        }
+        production::ffi::free_produced_project_vec(out2, count2);
+
+        /* Filter for non-existent → should get 0 */
+        let mpn_x = ffi_string::string_to_cchar("NOPE".to_string());
+        let ver_x = ffi_string::string_to_cchar("0.0".to_string());
+        let mut out3: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let count3 = cache_get_produced_for_project(dc_ptr, mpn_x, ver_x, &mut out3);
+        assert_eq!(count3, 0);
+    }
+
+    #[test]
+    fn cache_get_produced_for_project_version_mismatch(){
+        let dc = setup_cache_logged_in();
+        let pp = mock_produced(1, 100, "PRJ-A", "1.0", 10, 1);
+        dc.write().unwrap().produced_projects.add(&pp.id, &pp);
+
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+
+        /* Same MPN, wrong version → 0 results */
+        let mpn = ffi_string::string_to_cchar("PRJ-A".to_string());
+        let ver = ffi_string::string_to_cchar("9.9".to_string());
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        let count = cache_get_produced_for_project(dc_ptr, mpn, ver, &mut out);
+        assert_eq!(count, 0);
+    }
+
+    /* ── cache_create_produced null safety ────────────────────────── */
+
+    #[test]
+    fn cache_create_produced_null_safety(){
+        let mpn = ffi_string::string_to_cchar("P".to_string());
+        let ver = ffi_string::string_to_cchar("1".to_string());
+
+        assert!(!cache_create_produced(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 1));
+        assert!(!cache_create_produced(std::ptr::null_mut(), mpn, ver, 1));
+    }
+
+    #[test]
+    fn cache_create_produced_no_login(){
+        let dc = setup_cache(); /* logged_in is false */
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mpn = ffi_string::string_to_cchar("P".to_string());
+        let ver = ffi_string::string_to_cchar("1".to_string());
+        /* Should fail because not logged in — no network call made */
+        assert!(!cache_create_produced(dc_ptr, mpn, ver, 1));
+    }
+
+    /* ── ProducedProjectCache in dump/load round-trip ────────────── */
+
+    #[test]
+    fn cache_dump_load_with_produced(){
+        let dc = setup_cache_logged_in();
+        let pp1 = mock_produced(1, 100, "PRJ-A", "1.0", 10, 1);
+        let pp2 = mock_produced(2, 101, "PRJ-B", "2.0", 20, 2);
+        dc.write().unwrap().produced_projects.add(&pp1.id, &pp1);
+        dc.write().unwrap().produced_projects.add(&pp2.id, &pp2);
+
+        /* Dump to temp file */
+        let path = "/tmp/wc_api_test_produced_dump.json";
+        assert!(dc.dump_to_file(path));
+
+        /* Load into fresh cache */
+        let mock_config = api::config::mock_config();
+        let dc2 = data::DataCache::new(&mock_config, 10, 10, 10);
+        assert!(dc2.load_from_file(path));
+
+        /* Verify produced projects survived the round-trip */
+        let read_lock = dc2.read().unwrap();
+        assert_eq!(read_lock.produced_projects.len(), 2);
+        assert!(read_lock.produced_projects.exists(&1));
+        assert!(read_lock.produced_projects.exists(&2));
+
+        let got = read_lock.produced_projects.get_value(&1).unwrap();
+        assert_eq!(got.serial_number, 100);
+        assert_eq!(got.project_mpn, "PRJ-A");
+
+        std::mem::drop(read_lock);
+        let _ = std::fs::remove_file(path);
     }
 
 }

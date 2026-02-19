@@ -14,7 +14,7 @@ pub use prjcache::PrjCache;
 pub use bomcache::BomCache;
 pub use sensorcache::SensorCache;
 pub use containercache::ContainerCache;
-pub use productioncache::{ProductionSourceCache, ProductionOrderCache};
+pub use productioncache::{ProductionSourceCache, ProductionOrderCache, ProducedProjectCache};
 pub use distributorcache::DistributorCache;
 
 pub use cache::{

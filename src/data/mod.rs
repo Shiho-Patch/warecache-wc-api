@@ -43,6 +43,7 @@ pub struct CacheSnapshot {
     pub container: ContainerCache,
     pub production_sources: ProductionSourceCache,
     pub production_orders: ProductionOrderCache,
+    pub produced_projects: ProducedProjectCache,
     pub distributors: DistributorCache,
 }
 
@@ -147,6 +148,7 @@ pub struct DataCacheInner {
     pub container: ContainerCache,
     pub production_sources: ProductionSourceCache,
     pub production_orders: ProductionOrderCache,
+    pub produced_projects: ProducedProjectCache,
     pub distributors: DistributorCache,
     pub selections: Selections
 }
@@ -174,6 +176,7 @@ impl DataCache {
         let container_map= ContainerCache::new(Some(8));
         let production_source_map = ProductionSourceCache::new(Some(16));
         let production_order_map = ProductionOrderCache::new(Some(32));
+        let produced_project_map = ProducedProjectCache::new(Some(maxprjs));
         let distributor_map = DistributorCache::new(Some(16));
 
         let part_map = PartTypes::new(Some(maxptypes));
@@ -192,6 +195,7 @@ impl DataCache {
                 container: container_map,
                 production_sources: production_source_map,
                 production_orders: production_order_map,
+                produced_projects: produced_project_map,
                 distributors: distributor_map,
                 selections: Selections::new(),
             }),
@@ -212,6 +216,7 @@ impl DataCache {
         write_lock.container.clear();
         write_lock.production_sources.clear();
         write_lock.production_orders.clear();
+        write_lock.produced_projects.clear();
         write_lock.distributors.clear();
         write_lock.selections.clear();
     }
@@ -305,6 +310,10 @@ impl DataCache {
                 eprintln!("[wc-api] init: production_orders.init_remote failed");
                 all_ok = false;
             }
+            if !write_lock.produced_projects.init_remote(&config, &token) {
+                eprintln!("[wc-api] init: produced_projects.init_remote failed");
+                all_ok = false;
+            }
             if !write_lock.distributors.init_remote(&config, &token) {
                 eprintln!("[wc-api] init: distributors.init_remote failed");
                 all_ok = false;
@@ -353,6 +362,7 @@ impl DataCache {
 
         write_lock.production_sources.import_remote(&config, &token);
         write_lock.production_orders.import_remote(&config, &token);
+        write_lock.produced_projects.import_remote(&config, &token);
         write_lock.distributors.import_remote(&config, &token);
 
         write_lock.last_updated = Some(Utc::now());
@@ -467,6 +477,7 @@ impl DataCache {
             container: read_lock.container.clone(),
             production_sources: read_lock.production_sources.clone(),
             production_orders: read_lock.production_orders.clone(),
+            produced_projects: read_lock.produced_projects.clone(),
             distributors: read_lock.distributors.clone(),
         }
     }
@@ -505,6 +516,7 @@ impl DataCache {
         write_lock.container = snap.container;
         write_lock.production_sources = snap.production_sources;
         write_lock.production_orders = snap.production_orders;
+        write_lock.produced_projects = snap.produced_projects;
         write_lock.distributors = snap.distributors;
         write_lock.state.store(true, Ordering::SeqCst);
         true
