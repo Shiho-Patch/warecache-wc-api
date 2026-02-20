@@ -165,7 +165,7 @@ pub fn get_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) ->
 }
 
 pub fn update_order_status( config: &config::Config, token: &auth::AuthToken, id: i32, status: &production::StatusUpdate ) -> Result<production::ProductionOrder, String> {
-    let api_call = format!("production/orders/{}", id);
+    let api_call = format!("production/orders/{}/status", id);
     let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
     match client.put(uri)
@@ -255,28 +255,27 @@ pub fn get_produced( config: &config::Config, token: &auth::AuthToken, id: i32 )
     }
 }
 
-pub fn new_produced( config: &config::Config, token: &auth::AuthToken, produced: &production::NewProducedProject ) -> Result<production::ProducedProject, String> {
-    let uri = config.get_uri("production/produced");
+pub fn complete_produced( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
+    let api_call = format!("production/produced/{}", id);
+    let uri = config.get_uri(&api_call);
     let client = reqwest::blocking::Client::new();
-    match client.post(uri)
+    match client.put(uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<production::NewProducedProject>(produced)
         .send() {
         Ok(response) => {
             match response.status() {
-                reqwest::StatusCode::CREATED => {
+                reqwest::StatusCode::OK => {
                     match response.json::<production::ProducedProject>() {
                         Ok(v) => Ok(v),
                         Err(e) => Err(format!("Error parsing json: {:?}", e)),
                     }
                 },
-                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Client sent incorrect data")),
-                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to create produced projects")),
-                reqwest::StatusCode::NOT_FOUND => Err(String::from("Order or project version not found")),
-                reqwest::StatusCode::METHOD_NOT_ALLOWED => Err(String::from("Order must be InProgress to record production")),
-                _ => Err(String::from("Unexpected error response from server")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to complete produced projects")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Produced project does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
         Err(e) => Err(format!("Error with connecting to server: {}", e)),
     }
 }
+

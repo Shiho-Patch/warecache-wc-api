@@ -183,13 +183,20 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
     fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
-        let orders = match api::production::get_all_orders(config, token) {
+        let mut orders = match api::production::get_all_orders(config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] productioncache init_remote: get_all_orders failed: {}", e);
                 return false;
             }
         };
+
+        /* Fetch full order details (including lines) for each order */
+        for order in orders.iter_mut() {
+            if let Ok(full_order) = api::production::get_order(config, token, order.id) {
+                order.lines = full_order.lines;
+            }
+        }
 
         self.add_vec(&orders)
     }
@@ -206,7 +213,10 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
 
         let created = match api::production::new_order(config, token, &new_order) {
             Ok(v) => v,
-            Err(_) => return None
+            Err(e) => {
+                eprintln!("[wc-api] productioncache add_remote: new_order failed: {}", e);
+                return None;
+            }
         };
 
         if !self.add(&created.id, &created) {
@@ -268,12 +278,19 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
     }
 
     fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match api::production::get_all_orders(config, token) {
+        let mut all = match api::production::get_all_orders(config, token) {
             Ok(v) => v,
             Err(_) => {
                 return self;
             }
         };
+
+        /* Fetch full order details (including lines) for each order */
+        for order in all.iter_mut() {
+            if let Ok(full_order) = api::production::get_order(config, token, order.id) {
+                order.lines = full_order.lines;
+            }
+        }
 
         for item in all {
             if self.exists(&item.id) {
@@ -332,23 +349,9 @@ impl cache::RemoteConnection<i32, production::ProducedProject> for ProducedProje
         self.add_vec(&produced)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, _key: &i32, value: &production::ProducedProject ) -> Option<i64> {
-        let new_produced = production::NewProducedProject {
-            project_mpn: value.project_mpn.clone(),
-            project_version: value.project_version.clone(),
-            order_id: value.order_id,
-        };
-
-        let created = match api::production::new_produced(config, token, &new_produced) {
-            Ok(v) => v,
-            Err(_) => return None
-        };
-
-        let id = created.id;
-        if !self.add(&created.id, &created) {
-            return None;
-        }
-        Some(id as i64)
+    fn add_remote(self: &mut Self, _config: &api::config::Config, _token: &api::auth::AuthToken, _key: &i32, _value: &production::ProducedProject ) -> Option<i64> {
+        /* ProducedProject records are auto-created on order Confirmed transition */
+        None
     }
 
     fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<production::ProducedProject> ) -> bool {
@@ -372,9 +375,12 @@ impl cache::RemoteConnection<i32, production::ProducedProject> for ProducedProje
         }
     }
 
-    fn edit_remote(self: &mut Self, _config: &api::config::Config, _token: &api::auth::AuthToken, _key: &i32 ) -> bool {
-        /* ProducedProject records are immutable */
-        false
+    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i32 ) -> bool {
+        /* Mark produced project as completed (server sets time_completed) */
+        match api::production::complete_produced(config, token, *key) {
+            Ok(updated) => self.edit(key, &updated),
+            Err(_) => false
+        }
     }
 
     fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i32 ) -> bool {
@@ -399,6 +405,9 @@ impl cache::RemoteConnection<i32, production::ProducedProject> for ProducedProje
             }
         };
 
+        /* Collect server-side IDs to detect deletions (e.g. cancel removes pending items) */
+        let server_ids: std::collections::HashSet<i32> = all.iter().map(|p| p.id).collect();
+
         for item in all {
             if self.exists(&item.id) {
                 let local = self.get_value(&item.id).unwrap();
@@ -411,6 +420,14 @@ impl cache::RemoteConnection<i32, production::ProducedProject> for ProducedProje
             }
         }
 
+        /* Remove local items that no longer exist on the server */
+        let local_ids: Vec<i32> = self.iter().map(|i| i.key.clone()).collect();
+        for id in local_ids {
+            if !server_ids.contains(&id) {
+                self.rm(&id);
+            }
+        }
+
         return self;
     }
 }
@@ -420,5 +437,53 @@ impl ProducedProjectCache {
         Self {
             0: cache::Cache::new(init_size)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cache::RemoteConnection;
+
+    #[test]
+    fn produced_project_add_remote_always_none(){
+        let config = api::config::mock_config();
+        let token = api::auth::AuthToken::new("dummy".to_string(), 0);
+        let mut cache = ProducedProjectCache::new(Some(10));
+
+        let pp = production::ProducedProject {
+            id: 1,
+            serial_number: 100,
+            project_mpn: "PRJ-A".to_string(),
+            project_version: "1.0".to_string(),
+            prj_ipn: 10,
+            order_id: 1,
+            time_completed: None,
+        };
+
+        /* add_remote is a no-op stub — always returns None */
+        assert!(cache.add_remote(&config, &token, &1, &pp).is_none());
+        /* Cache should remain empty since add_remote is a no-op */
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn produced_project_add_vec_remote_always_false(){
+        let config = api::config::mock_config();
+        let token = api::auth::AuthToken::new("dummy".to_string(), 0);
+        let mut cache = ProducedProjectCache::new(Some(10));
+
+        let pp = production::ProducedProject {
+            id: 1,
+            serial_number: 100,
+            project_mpn: "PRJ-A".to_string(),
+            project_version: "1.0".to_string(),
+            prj_ipn: 10,
+            order_id: 1,
+            time_completed: None,
+        };
+
+        /* add_vec_remote delegates to add_remote which returns None → false */
+        assert!(!cache.add_vec_remote(&config, &token, &vec![pp]));
     }
 }

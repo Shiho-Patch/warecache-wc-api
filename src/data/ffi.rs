@@ -897,7 +897,7 @@ pub extern "C" fn cache_prj_add_version( ptr: *mut *mut data::DataCache, prj: *m
 
 
 #[no_mangle]
-pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, prjs: *mut *mut *mut prjs::Prj) -> usize {
+pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, prjs: *mut *mut *mut *mut prjs::Prj) -> usize {
     if ptr.is_null() || prjs.is_null() {
         return 0;
     }
@@ -908,7 +908,7 @@ pub extern "C" fn cache_get_all_toplevel_prj( ptr: *mut *mut data::DataCache, pr
     }
 
     let tmp_vec: Vec<prjs::Prj> = cache_ref.read().unwrap().prj.get_toplevel_prjs();
-    let retval = ffi_string::vec_to_dptr::<prjs::Prj>(tmp_vec);
+    let retval = ffi_string::vec_to_tptr::<prjs::Prj>(tmp_vec);
 
     unsafe{
         *prjs = retval.0;
@@ -955,14 +955,7 @@ pub extern "C" fn cache_free_toplevel_prj_vec( ptr: *mut *mut *mut prjs::Prj, le
     if ptr.is_null() {
         return false;
     }
-    // unsafe {
-    //     let vector = Box::from_raw(ptr);
-    //     let _: Vec<prjs::Prj> = Vec::from_raw_parts(*Box::from_raw(*vector), len, len);
-    // }
-
-    let _ = ffi_string::dptr_to_vec::<prjs::Prj>(ptr, len);
-
-    return true;
+    return ffi_string::free_boxed_vec(ptr, len);
 }
 
 
@@ -3294,10 +3287,15 @@ pub extern "C" fn cache_update_order_status(
     };
 
     // Update remote first; only update local cache on success
-    let status_update = production::StatusUpdate { status: ps };
+    let status_update = production::StatusUpdate { status: ps.clone() };
     match api::production::update_order_status(&config, &token, id, &status_update) {
         Ok(updated_order) => {
             cache_ref.write().unwrap().production_orders.edit(&id, &updated_order);
+            // On Confirmed, produced items were auto-created on the server — refresh cache
+            // On Cancelled, pending produced items were deleted on the server — refresh cache
+            if ps == production::ProductionStatus::Confirmed || ps == production::ProductionStatus::Cancelled {
+                cache_ref.write().unwrap().produced_projects.import_remote(&config, &token);
+            }
             true
         }
         Err(_) => false
@@ -3397,16 +3395,26 @@ pub extern "C" fn cache_get_produced_for_project(
     retval.1
 }
 
-/// Record a produced unit via the cache layer. Updates both local cache and remote.
-/// Also refreshes the affected order so completed counts update.
+/// Produced items are now auto-created when an order transitions to Confirmed.
+/// This function is kept as a stub to avoid C++ build breakage.
 #[no_mangle]
 pub extern "C" fn cache_create_produced(
-    ptr: *mut *mut data::DataCache,
-    project_mpn: *const c_char,
-    project_version: *const c_char,
-    order_id: i32,
+    _ptr: *mut *mut data::DataCache,
+    _project_mpn: *const c_char,
+    _project_version: *const c_char,
+    _order_id: i32,
 ) -> bool {
-    if ptr.is_null() || project_mpn.is_null() || project_version.is_null() {
+    eprintln!("[wc-api] cache_create_produced: no-op — produced items are auto-created on Confirmed");
+    false
+}
+
+/// Mark a produced project as completed. Server sets time_completed = NOW().
+#[no_mangle]
+pub extern "C" fn cache_produced_complete(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+) -> bool {
+    if ptr.is_null() {
         return false;
     }
 
@@ -3419,34 +3427,23 @@ pub extern "C" fn cache_create_produced(
         return false;
     }
 
-    let mpn_str = ffi_string::const_cchar_to_string(project_mpn);
-    let ver_str = ffi_string::const_cchar_to_string(project_version);
-
-    let temp = production::ProducedProject {
-        id: 0,
-        serial_number: 0,
-        project_mpn: mpn_str,
-        project_version: ver_str,
-        prj_ipn: 0,
-        order_id,
-        time_completed: None,
-    };
-
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    let result = cache_ref.write().unwrap().produced_projects.add_remote(&config, &token, &0, &temp);
-    match result {
-        Some(_) => {
-            // Refresh the affected order in the local cache so completed counts update
-            cache_ref.write().unwrap().production_orders.update_local(&config, &token, &order_id);
-            true
-        },
-        None => false
+    let result = cache_ref.write().unwrap().produced_projects.edit_remote(&config, &token, &id);
+    if result {
+        // Refresh the produced item and its order — status may have auto-transitioned
+        let order_id = cache_ref.read().unwrap().produced_projects.get_value(&id)
+            .map(|p| p.order_id);
+        if let Some(oid) = order_id {
+            cache_ref.write().unwrap().production_orders.update_local(&config, &token, &oid);
+        }
+        cache_ref.write().unwrap().produced_projects.update_local(&config, &token, &id);
     }
+    result
 }
 
 #[cfg(test)]
@@ -3871,6 +3868,33 @@ mod tests{
         let mpn = ffi_string::string_to_cchar("P".to_string());
         let ver = ffi_string::string_to_cchar("1".to_string());
         /* Should fail because not logged in — no network call made */
+        assert!(!cache_create_produced(dc_ptr, mpn, ver, 1));
+    }
+
+    /* ── cache_produced_complete null safety ─────────────────────── */
+
+    #[test]
+    fn cache_produced_complete_null_safety(){
+        assert!(!cache_produced_complete(std::ptr::null_mut(), 1));
+    }
+
+    #[test]
+    fn cache_produced_complete_no_login(){
+        let dc = setup_cache(); /* logged_in is false */
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        /* Should fail because not logged in — no network call made */
+        assert!(!cache_produced_complete(dc_ptr, 1));
+    }
+
+    /* ── cache_create_produced stub behavior ─────────────────────── */
+
+    #[test]
+    fn cache_create_produced_stub_returns_false(){
+        /* Even when logged in with valid args, the stub always returns false */
+        let dc = setup_cache_logged_in();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mpn = ffi_string::string_to_cchar("PRJ-A".to_string());
+        let ver = ffi_string::string_to_cchar("1.0".to_string());
         assert!(!cache_create_produced(dc_ptr, mpn, ver, 1));
     }
 
