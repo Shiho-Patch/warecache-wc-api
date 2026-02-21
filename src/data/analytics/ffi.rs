@@ -6,7 +6,7 @@ use crate::ffi_string;
 use crate::{ data, sensors, containers, parts, prjs, boms};
 
 #[no_mangle]
-pub extern "C" fn get_all_parts_for_prjver( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, items: *mut *mut *mut boms::Item) -> usize {
+pub extern "C" fn get_all_parts_for_prjver( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, items: *mut *mut *mut *mut boms::Item) -> usize {
     if ptr.is_null() || prj.is_null() || version.is_null() || items.is_null() {
         return 0;
     }
@@ -30,7 +30,7 @@ pub extern "C" fn get_all_parts_for_prjver( ptr: *mut *mut data::DataCache, prj:
 
     let item_vec = super::get_all_parts_for_prjver(cache_ref, &prj_version);
 
-    let retval = ffi_string::vec_to_dptr::<boms::Item>(item_vec);
+    let retval = ffi_string::vec_to_tptr::<boms::Item>(item_vec);
     unsafe {
         *items = retval.0;
     }

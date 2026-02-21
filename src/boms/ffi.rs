@@ -75,6 +75,15 @@ pub extern "C" fn free_item( ptr: *mut *mut boms::Item  ) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn free_item_vec( ptr: *mut *mut *mut boms::Item, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    return ffi_string::free_boxed_vec(ptr, len);
+}
+
+#[no_mangle]
 pub extern "C" fn bom_to_json( ptr: *mut *mut boms::Bom, string: *mut *mut c_char ) -> usize {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
