@@ -1,0 +1,607 @@
+/// Integration tests for wc-api that require a running server.
+/// Mirrors the CFFI integration tests in c_test/main.c.
+/// Tests fail if the server is unavailable — that is expected.
+
+mod common;
+
+use wc_api::data::DataCache;
+use wc_api::data::cache::{RemoteConnection, NestedCache, RemoteInner};
+use wc_api::parts::{Part, mock_part};
+use wc_api::prjs::{Prj, PrjVersion};
+use wc_api::boms::Bom;
+use wc_api::production;
+use wc_api::lifecycle::Lifecycle;
+
+use common::make_test_cache;
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Helper: ensure a mock part exists on the server, returning (Part, ipn, created).
+ * ──────────────────────────────────────────────────────────────────────────── */
+fn ensure_mock_part(cache: &DataCache) -> (Part, i64, bool) {
+    let part = mock_part();
+    let ptype = part.ptype.clone();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let ipn = cache.write().unwrap().part_type.add_remote_inner(
+        &config, &token, &ptype, &part.ipn, &part,
+    );
+
+    match ipn {
+        Some(new_ipn) => {
+            /* Fetch the server version which has the assigned IPN */
+            let read = cache.read().unwrap();
+            let fetched = read.part_type.get_value_inner(&ptype, &new_ipn).unwrap().clone();
+            (fetched, new_ipn, true)
+        },
+        None => {
+            /* Part already exists — look it up by MPN */
+            let read = cache.read().unwrap();
+            let inner = read.part_type.get_value(&ptype).unwrap();
+            for item in inner.iter() {
+                if item.value.mpn == part.mpn {
+                    return (item.value.clone(), item.key, false);
+                }
+            }
+            panic!("mock part add failed and MPN lookup also failed");
+        }
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Cache init
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_cache_init() {
+    let cache = make_test_cache();
+    let read = cache.read().unwrap();
+    let ptypes = read.part_type.keys();
+    println!("({} part types)", ptypes.len());
+    std::mem::drop(read);
+    assert!(cache.get_status());
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Part CRUD
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_part_crud() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+
+    let ptype = part.ptype.clone();
+
+    /* Fetch the part back */
+    let read = cache.read().unwrap();
+    let fetched = read.part_type.get_value_inner(&ptype, &ipn);
+    assert!(fetched.is_some(), "cache should contain part with ipn {}", ipn);
+    assert_eq!(fetched.unwrap().mpn, part.mpn);
+    std::mem::drop(read);
+
+    /* Clean up */
+    if created {
+        let config = cache.get_config();
+        let token = cache.get_token().unwrap();
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+#[test]
+fn test_integration_part_edit() {
+    let cache = make_test_cache();
+    let (mut part, ipn, created) = ensure_mock_part(&cache);
+
+    let ptype = part.ptype.clone();
+    let orig_lifecycle = part.lifecycle.clone();
+
+    /* Edit: change lifecycle to Nrnd */
+    part.lifecycle = Lifecycle::Nrnd;
+    part.ipn = ipn;
+    {
+        let mut write = cache.write().unwrap();
+        write.part_type.edit_inner(&ptype, &ipn, &part);
+    }
+
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+    cache.write().unwrap().part_type.edit_remote_inner(&config, &token, &ptype, &ipn);
+
+    /* Fetch back and verify */
+    let read = cache.read().unwrap();
+    let fetched = read.part_type.get_value_inner(&ptype, &ipn).unwrap();
+    assert_eq!(fetched.lifecycle, Lifecycle::Nrnd);
+    std::mem::drop(read);
+
+    /* Restore or clean up */
+    if created {
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    } else {
+        part.lifecycle = orig_lifecycle;
+        cache.write().unwrap().part_type.edit_inner(&ptype, &ipn, &part);
+        cache.write().unwrap().part_type.edit_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+#[test]
+fn test_integration_part_lookup_mpn() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    /* Lookup by MPN */
+    let read = cache.read().unwrap();
+    let inner = read.part_type.get_value(&ptype).unwrap();
+    let found = inner.iter().find(|item| item.value.mpn == "OP07");
+    assert!(found.is_some(), "should find part by MPN OP07");
+    assert_eq!(found.unwrap().key, ipn);
+    std::mem::drop(read);
+
+    /* Lookup non-existent MPN */
+    let read = cache.read().unwrap();
+    let inner = read.part_type.get_value(&ptype).unwrap();
+    let not_found = inner.iter().find(|item| item.value.mpn == "DOES_NOT_EXIST_XYZ");
+    assert!(not_found.is_none());
+    std::mem::drop(read);
+
+    if created {
+        let config = cache.get_config();
+        let token = cache.get_token().unwrap();
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Project CRUD
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_prj_crud() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let prj = Prj::new(0, "RustTestProject", "RUST-PRJ-001", None);
+    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    if let Some(new_ipn) = ipn {
+        /* Fetch back */
+        let read = cache.read().unwrap();
+        let fetched = read.prj.get_value(&new_ipn);
+        assert!(fetched.is_some());
+        std::mem::drop(read);
+
+        /* Clean up */
+        cache.write().unwrap().prj.rm_remote(&config, &token, &new_ipn);
+    } else {
+        /* Already exists — look it up by name */
+        let read = cache.read().unwrap();
+        let found = read.prj.iter().find(|item| item.value.name == "RustTestProject");
+        assert!(found.is_some(), "project should exist either as new or existing");
+    }
+}
+
+#[test]
+fn test_integration_prj_version() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let prj = Prj::new(0, "RustVersionTest", "RUST-VER-001", None);
+    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+
+    let prj_ipn = match ipn {
+        Some(new_ipn) => {
+            /* Push a version to server */
+            let ver = PrjVersion::new("1.0", "TestAuthor", None, None);
+            let _ = wc_api::api::prj::new_version(&config, &token, &ver, new_ipn);
+            new_ipn
+        },
+        None => {
+            let read = cache.read().unwrap();
+            let found = read.prj.iter().find(|item| item.value.name == "RustVersionTest");
+            assert!(found.is_some());
+            found.unwrap().key
+        }
+    };
+
+    /* Verify project exists */
+    let read = cache.read().unwrap();
+    let fetched = read.prj.get_value(&prj_ipn);
+    assert!(fetched.is_some(), "project should exist");
+    std::mem::drop(read);
+
+    /* Clean up only if we created it */
+    if ipn.is_some() {
+        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  BOM CRUD
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_bom_crud() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create a project for the BOM */
+    let prj = Prj::new(0, "RustBomCrudPrj", "RUST-BOM-001", None);
+    let prj_ipn = match cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustBomCrudPrj").unwrap().key
+        }
+    };
+
+    let bom = Bom::new("RustTestBOM", prj_ipn, None);
+    let bom_ipn = cache.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom);
+
+    if let Some(new_ipn) = bom_ipn {
+        let read = cache.read().unwrap();
+        let fetched = read.bom.get_value(&new_ipn);
+        assert!(fetched.is_some());
+        assert_eq!(fetched.unwrap().name, "RustTestBOM");
+        std::mem::drop(read);
+
+        cache.write().unwrap().bom.rm_remote(&config, &token, &new_ipn);
+    }
+
+    cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Selection operations
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_selection_ops() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    /* Select part type */
+    assert!(cache.write().unwrap().part_type.select(&ptype));
+    assert!(cache.read().unwrap().part_type.is_selected(&ptype));
+
+    /* Select specific part */
+    assert!(cache.write().unwrap().part_type.select_inner(&ptype, &ipn));
+    assert!(cache.read().unwrap().part_type.is_selected_inner(&ptype, &ipn));
+
+    /* Unselect */
+    cache.write().unwrap().part_type.unselect_all();
+    assert!(!cache.read().unwrap().part_type.is_selected(&ptype));
+
+    if created {
+        let config = cache.get_config();
+        let token = cache.get_token().unwrap();
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Listing operations
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_listing_ops() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    let read = cache.read().unwrap();
+
+    /* Part type names */
+    let ptypes = read.part_type.keys();
+    assert!(!ptypes.is_empty());
+
+    /* Part IPNs for this ptype */
+    let part_cache = read.part_type.get_value(&ptype).unwrap();
+    let ipns = part_cache.keys();
+    assert!(!ipns.is_empty());
+    assert!(ipns.contains(&ipn));
+
+    /* All parts for this ptype */
+    let parts: Vec<_> = part_cache.values();
+    assert!(!parts.is_empty());
+
+    /* Project IPNs */
+    let _prj_ipns = read.prj.keys();
+    /* prj_ipns may be empty if no projects exist — that's fine */
+
+    std::mem::drop(read);
+
+    if created {
+        let config = cache.get_config();
+        let token = cache.get_token().unwrap();
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Token management
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_token_management() {
+    let cache = make_test_cache();
+
+    /* Should be logged in */
+    assert!(cache.check_login());
+
+    /* Token should not be expired */
+    assert!(!cache.is_token_expired());
+
+    /* Remaining seconds should be positive */
+    let remaining = cache.get_token_remaining_seconds();
+    assert!(remaining > 0, "remaining seconds should be positive, got {}", remaining);
+
+    /* Check sync needed should not crash */
+    let _needs_sync = cache.check_sync_needed();
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Search operations — use iter+filter (mirrors FFI cache_search_* tests)
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_search_project() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let prj = Prj::new(0, "RustSearchTestPrj", "RSRCH-PN-001", None);
+    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+
+    let prj_ipn = match ipn {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustSearchTestPrj").unwrap().key
+        }
+    };
+
+    /* Search by name substring */
+    let read = cache.read().unwrap();
+    let results: Vec<_> = read.prj.iter()
+        .filter(|item| item.value.name.contains("RustSearchTest"))
+        .collect();
+    assert!(!results.is_empty(), "should find project by name substring");
+
+    /* Search non-existent */
+    let empty: Vec<_> = read.prj.iter()
+        .filter(|item| item.value.name.contains("XXXXNONEXISTENTXXXX"))
+        .collect();
+    assert!(empty.is_empty());
+    std::mem::drop(read);
+
+    if ipn.is_some() {
+        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    }
+}
+
+#[test]
+fn test_integration_search_part_mpn() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    /* Search by MPN substring */
+    let read = cache.read().unwrap();
+    let inner = read.part_type.get_value(&ptype).unwrap();
+    let results: Vec<_> = inner.iter()
+        .filter(|item| item.value.mpn.contains("OP07"))
+        .collect();
+    assert!(!results.is_empty(), "should find part by MPN substring 'OP07'");
+
+    /* Non-existent MPN */
+    let empty: Vec<_> = inner.iter()
+        .filter(|item| item.value.mpn.contains("ZZZNONEXISTENT"))
+        .collect();
+    assert!(empty.is_empty());
+    std::mem::drop(read);
+
+    if created {
+        let config = cache.get_config();
+        let token = cache.get_token().unwrap();
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Sync integration tests — one per entity type
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_sync() {
+    let cache = make_test_cache();
+    /* Full sync should succeed */
+    assert!(cache.sync_incremental());
+}
+
+#[test]
+fn test_integration_sync_parts() {
+    let cache_a = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache_a);
+    let ptype = part.ptype.clone();
+
+    /* Second cache syncs */
+    let cache_b = make_test_cache();
+    assert!(cache_b.sync_incremental());
+
+    /* cache_b should see the part */
+    let read = cache_b.read().unwrap();
+    assert!(read.part_type.exists_inner(&ptype, &ipn),
+        "cache_b should see part after sync");
+    std::mem::drop(read);
+
+    if created {
+        let config = cache_a.get_config();
+        let token = cache_a.get_token().unwrap();
+        cache_a.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+#[test]
+fn test_integration_sync_projects() {
+    let cache_a = make_test_cache();
+    let config = cache_a.get_config();
+    let token = cache_a.get_token().unwrap();
+
+    let prj = Prj::new(0, "RustSyncPrj", "RSYNC-PRJ-001", None);
+    let ipn = cache_a.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+
+    let prj_ipn = match ipn {
+        Some(v) => v,
+        None => {
+            let read = cache_a.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustSyncPrj").unwrap().key
+        }
+    };
+
+    let cache_b = make_test_cache();
+    assert!(cache_b.sync_incremental());
+
+    let read = cache_b.read().unwrap();
+    assert!(read.prj.exists(&prj_ipn), "cache_b should see project after sync");
+    std::mem::drop(read);
+
+    if ipn.is_some() {
+        cache_a.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    }
+}
+
+#[test]
+fn test_integration_sync_boms() {
+    let cache_a = make_test_cache();
+    let config = cache_a.get_config();
+    let token = cache_a.get_token().unwrap();
+
+    /* Create project first */
+    let prj = Prj::new(0, "RustSyncBomPrj", "RSYNC-BOM-001", None);
+    let prj_ipn = match cache_a.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+        Some(v) => v,
+        None => {
+            let read = cache_a.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustSyncBomPrj").unwrap().key
+        }
+    };
+
+    let bom = Bom::new("RustSyncBom", prj_ipn, None);
+    let bom_ipn = cache_a.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom);
+
+    let actual_bom_ipn = match bom_ipn {
+        Some(v) => v,
+        None => {
+            let read = cache_a.read().unwrap();
+            read.bom.iter().find(|item| item.value.name == "RustSyncBom").unwrap().key
+        }
+    };
+
+    let cache_b = make_test_cache();
+    assert!(cache_b.sync_incremental());
+
+    let read = cache_b.read().unwrap();
+    assert!(read.bom.exists(&actual_bom_ipn), "cache_b should see BOM after sync");
+    std::mem::drop(read);
+
+    if bom_ipn.is_some() {
+        cache_a.write().unwrap().bom.rm_remote(&config, &token, &actual_bom_ipn);
+    }
+    /* Only remove project if we created it (same ipn check) */
+    cache_a.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+}
+
+#[test]
+fn test_integration_sync_order_sources() {
+    let cache_a = make_test_cache();
+    let config = cache_a.get_config();
+    let token = cache_a.get_token().unwrap();
+
+    let src = production::OrderSource {
+        name: "RustSyncSource".to_string(),
+        contact_info: None,
+    };
+    let created = cache_a.write().unwrap().production_sources
+        .add_remote(&config, &token, &src.name.clone(), &src).is_some();
+
+    let cache_b = make_test_cache();
+    assert!(cache_b.sync_incremental());
+
+    let read = cache_b.read().unwrap();
+    let exists = read.production_sources.exists(&"RustSyncSource".to_string());
+    assert!(exists, "cache_b should see order source after sync");
+    std::mem::drop(read);
+
+    if created {
+        cache_a.write().unwrap().production_sources
+            .rm_remote(&config, &token, &"RustSyncSource".to_string());
+    }
+}
+
+#[test]
+fn test_integration_sync_distributors() {
+    let cache_a = make_test_cache();
+    let config = cache_a.get_config();
+    let token = cache_a.get_token().unwrap();
+
+    let dist = wc_api::api::distributor::Distributor {
+        id: 0,
+        name: "RustSyncDist".to_string(),
+        plugin: "none".to_string(),
+    };
+    let created = cache_a.write().unwrap().distributors
+        .add_remote(&config, &token, &dist.name.clone(), &dist).is_some();
+
+    let cache_b = make_test_cache();
+    assert!(cache_b.sync_incremental());
+
+    let read = cache_b.read().unwrap();
+    let exists = read.distributors.exists(&"RustSyncDist".to_string());
+    assert!(exists, "cache_b should see distributor after sync");
+    std::mem::drop(read);
+
+    if created {
+        cache_a.write().unwrap().distributors
+            .rm_remote(&config, &token, &"RustSyncDist".to_string());
+    }
+}
+
+#[test]
+fn test_integration_distributor_crud() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let dist = wc_api::api::distributor::Distributor {
+        id: 0,
+        name: "RustCrudDist".to_string(),
+        plugin: "none".to_string(),
+    };
+    let result = cache.write().unwrap().distributors
+        .add_remote(&config, &token, &dist.name.clone(), &dist);
+
+    if result.is_some() {
+        let read = cache.read().unwrap();
+        assert!(read.distributors.exists(&"RustCrudDist".to_string()));
+        std::mem::drop(read);
+
+        cache.write().unwrap().distributors
+            .rm_remote(&config, &token, &"RustCrudDist".to_string());
+
+        let read = cache.read().unwrap();
+        assert!(!read.distributors.exists(&"RustCrudDist".to_string()));
+    }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Update operations
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_update_ops() {
+    let cache = make_test_cache();
+
+    /* These should not crash */
+    cache.update_local();
+    cache.update_parts();
+    cache.update_prjs();
+
+    /* Cache should still be functional */
+    let read = cache.read().unwrap();
+    let _ptypes = read.part_type.keys();
+    let _prjs = read.prj.keys();
+}

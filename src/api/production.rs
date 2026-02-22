@@ -2,14 +2,16 @@ use crate::production;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 
 
 pub fn get_all_sources( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::OrderSource>, String> {
     let uri = config.get_uri("production/sources");
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -22,17 +24,18 @@ pub fn get_all_sources( config: &config::Config, token: &auth::AuthToken ) -> Re
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn new_source( config: &config::Config, token: &auth::AuthToken, source: &production::NewOrderSource ) -> Result<production::OrderSource, String> {
     let uri = config.get_uri("production/sources");
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<production::NewOrderSource>(source)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<production::NewOrderSource>(source)
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
@@ -47,17 +50,18 @@ pub fn new_source( config: &config::Config, token: &auth::AuthToken, source: &pr
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_source( config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<production::OrderSource, String> {
     let api_call = format!("production/sources/{}", name);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -71,17 +75,18 @@ pub fn get_source( config: &config::Config, token: &auth::AuthToken, name: &str 
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn rm_source( config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<(), String> {
     let api_call = format!("production/sources/{}", name);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().delete(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => Ok(()),
@@ -90,16 +95,17 @@ pub fn rm_source( config: &config::Config, token: &auth::AuthToken, name: &str )
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_all_orders( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProductionOrder>, String> {
     let uri = config.get_uri("production/orders");
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -112,17 +118,18 @@ pub fn get_all_orders( config: &config::Config, token: &auth::AuthToken ) -> Res
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn new_order( config: &config::Config, token: &auth::AuthToken, order: &production::NewProductionOrder ) -> Result<production::ProductionOrder, String> {
     let uri = config.get_uri("production/orders");
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<production::NewProductionOrder>(order)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<production::NewProductionOrder>(order)
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
@@ -136,17 +143,18 @@ pub fn new_order( config: &config::Config, token: &auth::AuthToken, order: &prod
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProductionOrder, String> {
     let api_call = format!("production/orders/{}", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -160,18 +168,19 @@ pub fn get_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) ->
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn update_order_status( config: &config::Config, token: &auth::AuthToken, id: i32, status: &production::StatusUpdate ) -> Result<production::ProductionOrder, String> {
     let api_call = format!("production/orders/{}/status", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<production::StatusUpdate>(status)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<production::StatusUpdate>(status)
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -186,17 +195,18 @@ pub fn update_order_status( config: &config::Config, token: &auth::AuthToken, id
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn rm_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<(), String> {
     let api_call = format!("production/orders/{}", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().delete(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => Ok(()),
@@ -205,16 +215,17 @@ pub fn rm_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> 
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_all_produced( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProducedProject>, String> {
     let uri = config.get_uri("production/produced");
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -227,17 +238,18 @@ pub fn get_all_produced( config: &config::Config, token: &auth::AuthToken ) -> R
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_produced( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
     let api_call = format!("production/produced/{}", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -251,17 +263,18 @@ pub fn get_produced( config: &config::Config, token: &auth::AuthToken, id: i32 )
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn complete_produced( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
     let api_call = format!("production/produced/{}", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -275,7 +288,7 @@ pub fn complete_produced( config: &config::Config, token: &auth::AuthToken, id: 
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 

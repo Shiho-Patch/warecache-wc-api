@@ -3126,6 +3126,75 @@ pub extern "C" fn cache_delete_order_source(
     cache_ref.write().unwrap().production_sources.rm_remote(&config, &token, &name_str)
 }
 
+// ─── Distributors ───────────────────────────────────────────
+
+/// Create a new distributor via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_add_distributor(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+    plugin: *const c_char,
+) -> bool {
+    if ptr.is_null() || name.is_null() || plugin.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let plugin_str = ffi_string::const_cchar_to_string(plugin);
+
+    let dist = api::distributor::Distributor {
+        id: 0,
+        name: name_str.clone(),
+        plugin: plugin_str,
+    };
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().distributors.add_remote(&config, &token, &name_str, &dist).is_some()
+}
+
+/// Delete a distributor via the cache layer (updates local cache + remote).
+#[no_mangle]
+pub extern "C" fn cache_rm_distributor(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+) -> bool {
+    if ptr.is_null() || name.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().distributors.rm_remote(&config, &token, &name_str)
+}
+
 // ─── Production Orders ──────────────────────────────────────
 
 /// Read all production orders from the local cache.

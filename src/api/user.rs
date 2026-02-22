@@ -1,6 +1,7 @@
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 use serde::{Serialize, Deserialize};
 
 
@@ -52,11 +53,12 @@ pub struct NewUser {
 
 pub fn new( config: &config::Config, token: &auth::AuthToken, user: &NewUser ) -> Result<User, String> {
     let uri = config.get_uri("users");
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<NewUser>(user)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
@@ -71,17 +73,18 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, user: &NewUser ) -
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get( config: &config::Config, token: &auth::AuthToken, username: &str ) -> Result<User, String> {
     let api_call = format!("users/{}", username);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -95,18 +98,19 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, username: &str ) -
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn update_role( config: &config::Config, token: &auth::AuthToken, username: &str, role: i32 ) -> Result<(), String> {
     let api_call = format!("users/{}/role", username);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<i32>(&role)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => Ok(()),
@@ -116,16 +120,17 @@ pub fn update_role( config: &config::Config, token: &auth::AuthToken, username: 
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<User>, String> {
     let uri = config.get_uri("users");
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -138,18 +143,19 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn edit( config: &config::Config, token: &auth::AuthToken, username: &str, user: &User ) -> Result<(), String> {
     let api_call = format!("users/{}", username);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<User>(user)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => Ok(()),
@@ -159,22 +165,23 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, username: &str, u
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn change_password( config: &config::Config, token: &auth::AuthToken, username: &str, old_pw: &str, new_pw: &str ) -> Result<(), String> {
     let api_call = format!("users/{}/passwd", username);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
     let body = ChangePassword {
         old_password: old_pw.to_string(),
         new_password: new_pw.to_string(),
     };
-    match client.put(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<ChangePassword>(&body)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => Ok(()),
@@ -184,7 +191,7 @@ pub fn change_password( config: &config::Config, token: &auth::AuthToken, userna
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 

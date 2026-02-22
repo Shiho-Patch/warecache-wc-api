@@ -710,3 +710,88 @@ pub extern "C" fn prj_get_version_boms( ptr: *mut *mut prjs::Prj, version: *cons
     return retval.1;
 
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffi_prj_null_safety() {
+        assert!(!free_prj(ptr::null_mut()));
+
+        let json_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_to_json(ptr::null_mut(), json_out), 0);
+
+        let name_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_name(ptr::null_mut(), name_out), 0);
+
+        let pn_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_pn(ptr::null_mut(), pn_out), 0);
+
+        assert_eq!(prj_get_ipn(ptr::null_mut()), 0);
+        assert_eq!(prj_get_time_created(ptr::null_mut()), 0);
+        assert_eq!(prj_get_time_mod(ptr::null_mut()), 0);
+
+        assert!(!prj_add_version(ptr::null_mut(),
+            std::ffi::CString::new("v1").unwrap().into_raw(),
+            std::ffi::CString::new("A").unwrap().into_raw()));
+        assert!(!prj_rm_version(ptr::null_mut(),
+            std::ffi::CString::new("v1").unwrap().into_raw()));
+
+        let ver_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_latest_version_name(ptr::null_mut(), ver_out), 0);
+
+        assert_eq!(prj_get_version_len(ptr::null_mut()), 0);
+
+        let names_out: *mut *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_version_names(ptr::null_mut(), names_out), 0);
+    }
+
+    #[test]
+    fn ffi_prj_bom_edit_and_remove() {
+        let prj = prjs::Prj::new(1, "BomEditTest", "PN", Some(vec![
+            prjs::PrjVersion::new("v1", "Author", None, None),
+        ]));
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(prj))));
+
+        let v1 = std::ffi::CString::new("v1").unwrap().into_raw();
+        let bom_v1 = std::ffi::CString::new("bom_v1").unwrap().into_raw();
+
+        /* Add BOM */
+        assert!(prj_version_add_bom(dptr, v1, bom_v1, 100));
+
+        /* Edit BOM (replace with same IPN) */
+        assert!(prj_version_edit_bom(dptr, v1, bom_v1, 100));
+
+        /* Should still have 1 BOM */
+        assert_eq!(prj_get_version_boms_len(dptr, v1), 1);
+
+        /* Remove BOM */
+        assert!(prj_version_rm_bom(dptr, v1, bom_v1, 100));
+        assert_eq!(prj_get_version_boms_len(dptr, v1), 0);
+
+        free_prj(dptr);
+    }
+
+    #[test]
+    fn ffi_prj_subprj_edit() {
+        let prj = prjs::Prj::new(1, "SubEditTest", "PN", Some(vec![
+            prjs::PrjVersion::new("v1", "Author", None, None),
+        ]));
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(prj))));
+
+        let v1 = std::ffi::CString::new("v1").unwrap().into_raw();
+        let sv1 = std::ffi::CString::new("sub_v1").unwrap().into_raw();
+
+        /* Add subproject */
+        assert!(prj_version_add_subprj(dptr, v1, sv1, 400, 3));
+
+        /* Edit subproject (change quantity) */
+        assert!(prj_version_edit_subprj(dptr, v1, sv1, 400, 5));
+
+        /* Should still have 1 subproject (not doubled) */
+        assert_eq!(prj_get_version_subprjs_len(dptr, v1), 1);
+
+        free_prj(dptr);
+    }
+}

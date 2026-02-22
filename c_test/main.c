@@ -1878,6 +1878,7 @@ bool test_cache_production_null_safety(void) {
     if (cache_get_all_produced(NULL, &p) != 0) return false;
     if (cache_get_produced_for_project(NULL, "p", "v", &p) != 0) return false;
     if (cache_create_produced(NULL, "p", "v", 1)) return false;
+    if (cache_produced_complete(NULL, 1)) return false;
     return true;
 }
 
@@ -2255,6 +2256,260 @@ bool test_stock_history_cache_no_server(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  User FFI tests (local — no server required)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_user_creation_and_getters(void) {
+    User **user = new_user_ffi("testuser", "test@example.com", "John", "Doe", 0);
+    if (user == NULL) {
+        printf("new_user_ffi returned NULL\n");
+        return false;
+    }
+
+    /* username */
+    char **username = user_get_username(user);
+    if (username == NULL || strcmp(*username, "testuser") != 0) {
+        printf("username mismatch\n");
+        if (username) free_string(username);
+        free_user(user);
+        return false;
+    }
+    free_string(username);
+
+    /* email */
+    char **email = user_get_email(user);
+    if (email == NULL || strcmp(*email, "test@example.com") != 0) {
+        printf("email mismatch\n");
+        if (email) free_string(email);
+        free_user(user);
+        return false;
+    }
+    free_string(email);
+
+    /* first_name */
+    char **first = user_get_first_name(user);
+    if (first == NULL || strcmp(*first, "John") != 0) {
+        printf("first_name mismatch\n");
+        if (first) free_string(first);
+        free_user(user);
+        return false;
+    }
+    free_string(first);
+
+    /* last_name */
+    char **last = user_get_last_name(user);
+    if (last == NULL || strcmp(*last, "Doe") != 0) {
+        printf("last_name mismatch\n");
+        if (last) free_string(last);
+        free_user(user);
+        return false;
+    }
+    free_string(last);
+
+    /* role */
+    int32_t role = user_get_role(user);
+    if (role != 0) {
+        printf("Expected role 0, got %d\n", role);
+        free_user(user);
+        return false;
+    }
+
+    free_user(user);
+    return true;
+}
+
+bool test_user_null_safety(void) {
+    /* All getters with NULL */
+    if (user_get_username(NULL) != NULL) return false;
+    if (user_get_email(NULL) != NULL) return false;
+    if (user_get_first_name(NULL) != NULL) return false;
+    if (user_get_last_name(NULL) != NULL) return false;
+    if (user_get_role(NULL) != -1) return false;
+
+    /* free_user with NULL */
+    if (free_user(NULL)) return false;
+
+    /* free_user_vec with NULL */
+    if (free_user_vec(NULL, 0)) return false;
+
+    return true;
+}
+
+bool test_user_role_values(void) {
+    /* Test different role values */
+    for (int32_t role = 0; role <= 2; role++) {
+        User **user = new_user_ffi("u", "e", "f", "l", role);
+        if (user == NULL) {
+            printf("new_user_ffi(role=%d) returned NULL\n", role);
+            return false;
+        }
+        int32_t got = user_get_role(user);
+        if (got != role) {
+            printf("Expected role %d, got %d\n", role, got);
+            free_user(user);
+            return false;
+        }
+        free_user(user);
+    }
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  API server check null safety
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_api_check_server_null_safety(void) {
+    /* NULL config should return false without crashing */
+    if (api_check_server(NULL)) return false;
+    if (api_check_server_static(NULL)) return false;
+    return true;
+}
+
+bool test_api_retry_smoke(void) {
+    /* Verify the retry wrapper is transparent through FFI.
+     * A bad port guarantees connection failure; with_retry should surface
+     * the connection error (not crash or hang) exactly like before. */
+    ConfigFfi bad_cfg = {
+        .https = false,
+        .base_url = "localhost",
+        .port = 1,
+        .version = "v1"
+    };
+    /* Should return false (server unreachable), not crash */
+    if (api_check_server(&bad_cfg)) return false;
+    if (api_check_server_static(&bad_cfg)) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Cache auth tests (local — no server required)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_cache_login_null_safety(void) {
+    /* NULL cache */
+    if (cache_login(NULL, "user", "pass")) return false;
+    if (cache_login_with_ttl(NULL, "user", "pass", 3600)) return false;
+    if (cache_check_login(NULL)) return false;
+    if (!cache_is_token_expired(NULL)) return false; /* NULL = expired */
+    if (cache_get_token_remaining_seconds(NULL) != -1) return false; /* NULL = -1 */
+    return true;
+}
+
+bool test_cache_invalidate_login(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* Invalidate on fresh cache should not crash */
+    cache_invalidate_login(cache);
+
+    /* After invalidation, login check should be false */
+    if (cache_check_login(cache)) {
+        printf("Expected check_login false after invalidation\n");
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_update_cfg(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    /* Update config to new values */
+    ConfigFfi new_cfg = {
+        .https = true,
+        .base_url = "newhost.example.com",
+        .port = 9999,
+        .version = "v2"
+    };
+
+    if (!cache_update_cfg(cache, &new_cfg)) {
+        printf("cache_update_cfg failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify config changed */
+    ConfigFfi *config = cache_get_config(cache);
+    if (config == NULL) {
+        printf("cache_get_config returned NULL after update\n");
+        free_cache(cache);
+        return false;
+    }
+    if (config->https != true) {
+        printf("Expected https=true after update\n");
+        free_cache(cache);
+        return false;
+    }
+    if (config->port != 9999) {
+        printf("Expected port=9999 after update, got %u\n", config->port);
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_update_cfg_null_safety(void) {
+    /* NULL cache */
+    ConfigFfi cfg = { .https = false, .base_url = "x", .port = 1, .version = "v1" };
+    if (cache_update_cfg(NULL, &cfg)) return false;
+    /* NULL config */
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+    if (cache_update_cfg(cache, NULL)) return false;
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Project version subproject versions getter
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_prj_subprj_versions_getter(void) {
+    Prj **prj = new_prj("SubVerTest", "PN-020");
+    if (prj == NULL) return false;
+
+    prj_add_version(prj, "v1", "Author");
+
+    /* Add subproject with version "sub_v1" */
+    if (!prj_version_add_subprj(prj, "v1", "sub_v1", 500, 2)) {
+        printf("prj_version_add_subprj failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Get subproject versions */
+    char **versions = NULL;
+    size_t nvs = prj_get_version_subprjs_versions(prj, "v1", &versions);
+    if (nvs != 1) {
+        printf("Expected 1 subprj version, got %zu\n", nvs);
+        if (nvs > 0) free_string_vec(versions, nvs);
+        free_prj(prj);
+        return false;
+    }
+    if (versions == NULL || strcmp(versions[0], "sub_v1") != 0) {
+        printf("subprj version mismatch\n");
+        if (nvs > 0) free_string_vec(versions, nvs);
+        free_prj(prj);
+        return false;
+    }
+    free_string_vec(versions, nvs);
+
+    /* NULL pointer safety */
+    if (prj_get_version_subprjs_versions(NULL, "v1", &versions) != 0) {
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Integration tests (requires running server)
  *
  *  All tests use make_test_cache() with hardcoded credentials (admin / admin)
@@ -2301,6 +2556,42 @@ static DataCache** make_test_cache(void) {
     }
 
     return cache;
+}
+
+/*
+ * Add the mock part to the cache, or retrieve the existing one if it already exists.
+ * Sets *out_ipn to the part IPN and *out_created to whether a new part was created.
+ * Returns the Part** (caller must free_part), or NULL on failure.
+ */
+static Part** ensure_mock_part(DataCache **cache, uint64_t *out_ipn, bool *out_created) {
+    Part **part = mock_part();
+    if (part == NULL) return NULL;
+
+    char **pt = part_get_ptype(part);
+    if (pt == NULL) {
+        free_part(part);
+        return NULL;
+    }
+
+    uint64_t ipn = cache_add_part(cache, *pt, part);
+    if (ipn == 0) {
+        /* Part already exists — look it up by MPN */
+        char **mpn = part_get_mpn(part);
+        Part **existing = cache_get_part_from_mpn(cache, *pt, mpn ? *mpn : "");
+        if (mpn) free_string(mpn);
+        free_string(pt);
+        free_part(part);
+        if (existing == NULL) return NULL;
+        ipn = part_get_ipn(existing);
+        if (out_ipn) *out_ipn = ipn;
+        if (out_created) *out_created = false;
+        return existing;
+    }
+
+    free_string(pt);
+    if (out_ipn) *out_ipn = ipn;
+    if (out_created) *out_created = true;
+    return part;
 }
 
 /*
@@ -2366,14 +2657,14 @@ bool test_integration_part_crud(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a test part */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
-    /* Get the ptype from the part */
     char **ptype = part_get_ptype(part);
     if (ptype == NULL) {
         free_part(part);
@@ -2381,21 +2672,13 @@ bool test_integration_part_crud(void) {
         return false;
     }
 
-    /* Add part to server via cache */
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
-        free_part(part);
-        free_cache(cache);
-        return false;
-    }
     printf("(ipn=%lu) ", (unsigned long)ipn);
 
     /* Fetch the part back */
     Part **fetched = cache_get_part(cache, *ptype, ipn);
     if (fetched == NULL) {
         printf("cache_get_part returned NULL for ipn %lu\n", (unsigned long)ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2410,6 +2693,7 @@ bool test_integration_part_crud(void) {
         if (fetched_mpn) free_string(fetched_mpn);
         if (orig_mpn) free_string(orig_mpn);
         free_part(fetched);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2418,8 +2702,8 @@ bool test_integration_part_crud(void) {
     free_string(fetched_mpn);
     free_string(orig_mpn);
 
-    /* Remove the part */
-    cache_rm_part(cache, *ptype, ipn);
+    /* Remove the part only if we created it */
+    if (created) cache_rm_part(cache, *ptype, ipn);
 
     free_part(fetched);
     free_string(ptype);
@@ -2432,18 +2716,16 @@ bool test_integration_stock_history(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a test part so we have something to query history for */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
@@ -2460,7 +2742,7 @@ bool test_integration_stock_history(void) {
         if (hist_part == NULL) {
             printf("stock_history_get_part returned NULL\n");
             free_stock_history(history);
-            cache_rm_part(cache, *ptype, ipn);
+            if (created) cache_rm_part(cache, *ptype, ipn);
             free_string(ptype);
             free_part(part);
             free_cache(cache);
@@ -2474,7 +2756,7 @@ bool test_integration_stock_history(void) {
                    (unsigned long)hist_ipn, (unsigned long)ipn);
             free_part(hist_part);
             free_stock_history(history);
-            cache_rm_part(cache, *ptype, ipn);
+            if (created) cache_rm_part(cache, *ptype, ipn);
             free_string(ptype);
             free_part(part);
             free_cache(cache);
@@ -2491,7 +2773,7 @@ bool test_integration_stock_history(void) {
             if (entry == NULL) {
                 printf("stock_history_get_entry(0) returned NULL\n");
                 free_stock_history(history);
-                cache_rm_part(cache, *ptype, ipn);
+                if (created) cache_rm_part(cache, *ptype, ipn);
                 free_string(ptype);
                 free_part(part);
                 free_cache(cache);
@@ -2516,7 +2798,7 @@ bool test_integration_stock_history(void) {
         if (stock_history_get_entry(history, entry_count) != NULL) {
             printf("Out-of-bounds entry should return NULL\n");
             free_stock_history(history);
-            cache_rm_part(cache, *ptype, ipn);
+            if (created) cache_rm_part(cache, *ptype, ipn);
             free_string(ptype);
             free_part(part);
             free_cache(cache);
@@ -2526,8 +2808,8 @@ bool test_integration_stock_history(void) {
         free_stock_history(history);
     }
 
-    /* Clean up: remove the test part */
-    cache_rm_part(cache, *ptype, ipn);
+    /* Clean up: remove the test part only if we created it */
+    if (created) cache_rm_part(cache, *ptype, ipn);
     free_string(ptype);
     free_part(part);
     free_cache(cache);
@@ -2684,32 +2966,33 @@ bool test_integration_part_edit(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a test part */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
     }
 
-    /* Set IPN on part (cache_add_part returns IPN but doesn't update the struct) */
+    /* Set IPN on part (ensure_mock_part returns IPN but doesn't update the struct) */
     part_set_ipn(part, ipn);
 
-    /* Edit: change status from Production to Nrnd */
+    /* Remember original status so we can restore it if we didn't create the part */
+    enum Lifecycle orig_status = part_get_status(part);
+
+    /* Edit: change status to Nrnd */
     part_set_status(part, Nrnd);
     uint64_t edit_ipn = cache_edit_part(cache, *ptype, part);
     if (edit_ipn == 0) {
         printf("cache_edit_part returned 0\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2720,7 +3003,7 @@ bool test_integration_part_edit(void) {
     Part **fetched = cache_get_part(cache, *ptype, ipn);
     if (fetched == NULL) {
         printf("cache_get_part returned NULL after edit\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2731,7 +3014,7 @@ bool test_integration_part_edit(void) {
     if (st != Nrnd) {
         printf("Expected Nrnd after edit, got %d\n", (int)st);
         free_part(fetched);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2740,8 +3023,13 @@ bool test_integration_part_edit(void) {
 
     printf("(ipn=%lu) ", (unsigned long)ipn);
 
-    /* Clean up */
-    cache_rm_part(cache, *ptype, ipn);
+    /* Clean up: restore original status if part existed, or remove if we created it */
+    if (created) {
+        cache_rm_part(cache, *ptype, ipn);
+    } else {
+        part_set_status(part, orig_status);
+        cache_edit_part(cache, *ptype, part);
+    }
     free_part(fetched);
     free_string(ptype);
     free_part(part);
@@ -2753,18 +3041,16 @@ bool test_integration_part_lookup_mpn(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a test part with known MPN */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
@@ -2774,7 +3060,7 @@ bool test_integration_part_lookup_mpn(void) {
     Part **found = cache_get_part_from_mpn(cache, *ptype, "OP07BRZ");
     if (found == NULL) {
         printf("cache_get_part_from_mpn returned NULL\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2787,7 +3073,7 @@ bool test_integration_part_lookup_mpn(void) {
         printf("IPN mismatch: expected %lu, got %lu\n",
                (unsigned long)ipn, (unsigned long)found_ipn);
         free_part(found);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2800,7 +3086,7 @@ bool test_integration_part_lookup_mpn(void) {
         printf("Expected NULL for non-existent MPN\n");
         free_part(not_found);
         free_part(found);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2810,7 +3096,7 @@ bool test_integration_part_lookup_mpn(void) {
     printf("(ipn=%lu) ", (unsigned long)ipn);
 
     /* Clean up */
-    cache_rm_part(cache, *ptype, ipn);
+    if (created) cache_rm_part(cache, *ptype, ipn);
     free_part(found);
     free_string(ptype);
     free_part(part);
@@ -2967,18 +3253,16 @@ bool test_integration_selection_ops(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a part to select */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
@@ -2987,7 +3271,7 @@ bool test_integration_selection_ops(void) {
     /* Select part type */
     if (!cache_select_part_type(cache, *ptype)) {
         printf("cache_select_part_type failed\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -2996,7 +3280,7 @@ bool test_integration_selection_ops(void) {
 
     if (!cache_is_selected_part_type(cache, *ptype)) {
         printf("part type not selected after cache_select_part_type\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3008,7 +3292,7 @@ bool test_integration_selection_ops(void) {
     if (sel_ptype == NULL || strcmp(*sel_ptype, *ptype) != 0) {
         printf("selected part type mismatch\n");
         if (sel_ptype) free_string(sel_ptype);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3019,7 +3303,7 @@ bool test_integration_selection_ops(void) {
     /* Select specific part */
     if (!cache_select_part(cache, *ptype, ipn)) {
         printf("cache_select_part failed\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3028,7 +3312,7 @@ bool test_integration_selection_ops(void) {
 
     if (!cache_is_selected_part(cache, *ptype, ipn)) {
         printf("part not selected after cache_select_part\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3039,7 +3323,7 @@ bool test_integration_selection_ops(void) {
     Part **sel_part = cache_get_selected_part(cache);
     if (sel_part == NULL) {
         printf("cache_get_selected_part returned NULL\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3050,7 +3334,7 @@ bool test_integration_selection_ops(void) {
         printf("selected part IPN mismatch: expected %lu, got %lu\n",
                (unsigned long)ipn, (unsigned long)sel_ipn);
         free_part(sel_part);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3063,7 +3347,7 @@ bool test_integration_selection_ops(void) {
 
     if (cache_is_selected_part(cache, *ptype, ipn)) {
         printf("part still selected after unselect_all\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3073,7 +3357,7 @@ bool test_integration_selection_ops(void) {
     printf("(ipn=%lu) ", (unsigned long)ipn);
 
     /* Clean up */
-    cache_rm_part(cache, *ptype, ipn);
+    if (created) cache_rm_part(cache, *ptype, ipn);
     free_string(ptype);
     free_part(part);
     free_cache(cache);
@@ -3084,18 +3368,16 @@ bool test_integration_listing_ops(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a part so we have data to list */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
@@ -3106,7 +3388,7 @@ bool test_integration_listing_ops(void) {
     size_t ptype_count = cache_get_part_type_names(cache, &ptypes);
     if (ptype_count == 0) {
         printf("cache_get_part_type_names returned 0\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3119,7 +3401,7 @@ bool test_integration_listing_ops(void) {
     size_t ipn_count = cache_get_part_ipns(cache, *ptype, &ipns);
     if (ipn_count == 0) {
         printf("cache_get_part_ipns returned 0\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3137,7 +3419,7 @@ bool test_integration_listing_ops(void) {
     free(ipns);
     if (!found) {
         printf("our IPN %lu not found in part IPN list\n", (unsigned long)ipn);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3149,7 +3431,7 @@ bool test_integration_listing_ops(void) {
     size_t parts_count = cache_ptype_get_all_parts(cache, *ptype, &all_parts);
     if (parts_count == 0) {
         printf("cache_ptype_get_all_parts returned 0\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3164,7 +3446,7 @@ bool test_integration_listing_ops(void) {
     /* Create a project to test project listings */
     Prj **prj = new_prj("ListingTestPrj", "LIST-PN-001");
     if (prj == NULL) {
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3174,7 +3456,7 @@ bool test_integration_listing_ops(void) {
     if (!cache_add_prj(cache, prj)) {
         printf("cache_add_prj failed\n");
         free_prj(prj);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3189,7 +3471,7 @@ bool test_integration_listing_ops(void) {
         printf("cache_get_prj_ipns returned 0\n");
         cache_rm_prj(cache, prj_ipn);
         free_prj(prj);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3204,7 +3486,7 @@ bool test_integration_listing_ops(void) {
         printf("cache_get_all_prj_names returned 0\n");
         cache_rm_prj(cache, prj_ipn);
         free_prj(prj);
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3218,7 +3500,7 @@ bool test_integration_listing_ops(void) {
     /* Clean up */
     cache_rm_prj(cache, prj_ipn);
     free_prj(prj);
-    cache_rm_part(cache, *ptype, ipn);
+    if (created) cache_rm_part(cache, *ptype, ipn);
     free_string(ptype);
     free_part(part);
     free_cache(cache);
@@ -3263,18 +3545,16 @@ bool test_integration_search_part_mpn(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a test part */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
@@ -3285,7 +3565,7 @@ bool test_integration_search_part_mpn(void) {
     size_t nresults = cache_search_ptype_part_mpn(cache, *ptype, "OP07", &results);
     if (nresults == 0) {
         printf("cache_search_ptype_part_mpn returned 0 results for 'OP07'\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3310,7 +3590,7 @@ bool test_integration_search_part_mpn(void) {
     printf("(found in %zu results) ", nresults);
 
     /* Clean up */
-    cache_rm_part(cache, *ptype, ipn);
+    if (created) cache_rm_part(cache, *ptype, ipn);
     free_string(ptype);
     free_part(part);
     free_cache(cache);
@@ -3453,6 +3733,550 @@ bool test_integration_bom_version_items(void) {
     free_bom(bom);
     free_prj(prj);
     free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Incremental sync integration tests — one per entity type.
+ *  Each test uses two cache instances: cache_a mutates data, cache_b syncs.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_integration_sync_parts(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    /* Create a part via cache_a, or use existing one */
+    Part **part = mock_part();
+    if (part == NULL) { free_cache(cache_a); return false; }
+    char **ptype = part_get_ptype(part);
+    bool created_new = false;
+    uint64_t ipn = cache_add_part(cache_a, *ptype, part);
+    if (ipn == 0) {
+        /* Part already exists — look it up by MPN */
+        char **mpn = part_get_mpn(part);
+        Part **existing = cache_get_part_from_mpn(cache_a, *ptype, mpn ? *mpn : "");
+        if (mpn) free_string(mpn);
+        if (existing == NULL) {
+            printf("part exists but lookup failed\n");
+            free_string(ptype); free_part(part); free_cache(cache_a);
+            return false;
+        }
+        ipn = part_get_ipn(existing);
+        free_part(existing);
+    } else {
+        created_new = true;
+    }
+
+    /* Create cache_b and run incremental sync */
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) {
+        if (created_new) cache_rm_part(cache_a, *ptype, ipn);
+        free_string(ptype); free_part(part); free_cache(cache_a);
+        return false;
+    }
+    cache_sync_incremental(cache_b);
+
+    /* Verify cache_b has the part */
+    Part **found = cache_get_part(cache_b, *ptype, ipn);
+    if (found == NULL) {
+        printf("cache_b did not sync part ipn=%lu\n", (unsigned long)ipn);
+        if (created_new) cache_rm_part(cache_a, *ptype, ipn);
+        free_string(ptype); free_part(part);
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+    free_part(found);
+
+    printf("(ipn=%lu) ", (unsigned long)ipn);
+
+    /* Clean up */
+    if (created_new) cache_rm_part(cache_a, *ptype, ipn);
+    free_string(ptype); free_part(part);
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_projects(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    bool created_new = false;
+    Prj **prj = new_prj("SyncTestPrj", "SYNC-PRJ-001");
+    if (prj == NULL) { free_cache(cache_a); return false; }
+    if (!cache_add_prj(cache_a, prj)) {
+        /* Project already exists — look it up */
+        free_prj(prj);
+        uint64_t existing_ipn = cache_get_prj_ipn_from_name(cache_a, "SyncTestPrj");
+        if (existing_ipn == 0) {
+            printf("project exists but lookup failed\n");
+            free_cache(cache_a);
+            return false;
+        }
+        prj = cache_get_prj(cache_a, existing_ipn);
+        if (prj == NULL) {
+            printf("cache_get_prj returned NULL\n");
+            free_cache(cache_a);
+            return false;
+        }
+    } else {
+        created_new = true;
+    }
+    uint64_t prj_ipn = prj_get_ipn(prj);
+
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) {
+        if (created_new) cache_rm_prj(cache_a, prj_ipn);
+        free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+    cache_sync_incremental(cache_b);
+
+    Prj **found = cache_get_prj(cache_b, prj_ipn);
+    if (found == NULL) {
+        printf("cache_b did not sync project ipn=%lu\n", (unsigned long)prj_ipn);
+        if (created_new) cache_rm_prj(cache_a, prj_ipn);
+        free_prj(prj); free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+    free_prj(found);
+
+    printf("(ipn=%lu) ", (unsigned long)prj_ipn);
+
+    if (created_new) cache_rm_prj(cache_a, prj_ipn);
+    free_prj(prj); free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_boms(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    /* BOM requires a project */
+    Prj **prj = ensure_project_with_version(cache_a, "SyncBomPrj", "SYNC-BOM-PRJ-001", "1.0");
+    if (prj == NULL) { free_cache(cache_a); return false; }
+    uint64_t prj_ipn = prj_get_ipn(prj);
+
+    bool bom_created = false;
+    Bom **bom = new_bom("SyncBom", (int32_t)prj_ipn);
+    if (bom == NULL) {
+        cache_rm_prj(cache_a, prj_ipn);
+        free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+    uint64_t bom_ipn = 0;
+    if (!cache_add_bom(cache_a, bom)) {
+        /* BOM already exists — find it by iterating IPNs */
+        free_bom(bom);
+        bom = NULL;
+        uint64_t *ipns = NULL;
+        size_t nipns = cache_get_bom_ipns(cache_a, &ipns);
+        for (size_t i = 0; i < nipns; i++) {
+            Bom **candidate = cache_get_bom(cache_a, ipns[i]);
+            if (candidate == NULL) continue;
+            char *name = NULL;
+            bom_get_name(candidate, &name);
+            if (name && strcmp(name, "SyncBom") == 0) {
+                bom_ipn = ipns[i];
+                bom = candidate;
+                free_string(&name);
+                break;
+            }
+            if (name) free_string(&name);
+            free_bom(candidate);
+        }
+        if (nipns > 0) free_u64_vec(ipns, nipns);
+        if (bom_ipn == 0) {
+            printf("bom exists but lookup failed\n");
+            free_prj(prj); free_cache(cache_a);
+            return false;
+        }
+    } else {
+        bom_created = true;
+        bom_ipn = bom_get_ipn(bom);
+    }
+
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) {
+        if (bom_created) cache_rm_bom(cache_a, bom_ipn);
+        free_bom(bom); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+    cache_sync_incremental(cache_b);
+
+    Bom **found = cache_get_bom(cache_b, bom_ipn);
+    if (found == NULL) {
+        printf("cache_b did not sync bom ipn=%lu\n", (unsigned long)bom_ipn);
+        if (bom_created) cache_rm_bom(cache_a, bom_ipn);
+        free_bom(bom); free_prj(prj);
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+    free_bom(found);
+
+    printf("(bom=%lu) ", (unsigned long)bom_ipn);
+
+    if (bom_created) cache_rm_bom(cache_a, bom_ipn);
+    free_bom(bom); free_prj(prj);
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_order_sources(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    if (!cache_create_order_source(cache_a, "SyncTestSource", "sync@test.com")) {
+        OrderSource **existing = cache_get_order_source(cache_a, "SyncTestSource");
+        if (existing == NULL) {
+            printf("cache_create_order_source failed\n");
+            free_cache(cache_a);
+            return false;
+        }
+        free_order_source(existing);
+    }
+
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) {
+        cache_delete_order_source(cache_a, "SyncTestSource");
+        free_cache(cache_a);
+        return false;
+    }
+    cache_sync_incremental(cache_b);
+
+    OrderSource **found = cache_get_order_source(cache_b, "SyncTestSource");
+    if (found == NULL) {
+        printf("cache_b did not sync order source\n");
+        cache_delete_order_source(cache_a, "SyncTestSource");
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+    free_order_source(found);
+
+    printf("(ok) ");
+
+    cache_delete_order_source(cache_a, "SyncTestSource");
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_production_orders(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    /* Need a project + order source for creating an order */
+    Prj **prj = ensure_project_with_version(cache_a, "SyncOrdPrj", "SYNC-ORD-001", "1.0");
+    if (prj == NULL) { free_cache(cache_a); return false; }
+    uint64_t prj_ipn = prj_get_ipn(prj);
+
+    if (!cache_create_order_source(cache_a, "SyncOrdSrc", NULL)) {
+        OrderSource **existing = cache_get_order_source(cache_a, "SyncOrdSrc");
+        if (existing == NULL) {
+            cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+            return false;
+        }
+        free_order_source(existing);
+    }
+
+    const char *mpn = "SYNC-ORD-001";
+    const char *ver = "1.0";
+    int32_t qty = 1;
+    if (!cache_create_order(cache_a, "SyncOrdSrc", &mpn, &ver, &qty, 1)) {
+        printf("cache_create_order failed\n");
+        cache_delete_order_source(cache_a, "SyncOrdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+
+    /* Find the order ID */
+    ProductionOrder ***orders = NULL;
+    size_t norders = cache_get_all_orders(cache_a, &orders);
+    int32_t order_id = -1;
+    for (size_t i = 0; i < norders; i++) {
+        char **req = production_order_get_requestor(orders[i]);
+        if (req && strcmp(*req, "SyncOrdSrc") == 0) {
+            int32_t oid = production_order_get_id(orders[i]);
+            if (oid > order_id) order_id = oid;
+        }
+        if (req) free_string(req);
+    }
+    if (norders > 0 && orders) free_production_order_vec(orders, norders);
+
+    if (order_id < 0) {
+        printf("could not find created order\n");
+        cache_delete_order_source(cache_a, "SyncOrdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) {
+        cache_delete_order(cache_a, order_id);
+        cache_delete_order_source(cache_a, "SyncOrdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+    cache_sync_incremental(cache_b);
+
+    ProductionOrder **found = cache_get_order(cache_b, order_id);
+    if (found == NULL) {
+        printf("cache_b did not sync order id=%d\n", order_id);
+        cache_delete_order(cache_a, order_id);
+        cache_delete_order_source(cache_a, "SyncOrdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj);
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+    free_production_order(found);
+
+    printf("(order=%d) ", order_id);
+
+    cache_delete_order(cache_a, order_id);
+    cache_delete_order_source(cache_a, "SyncOrdSrc");
+    cache_rm_prj(cache_a, prj_ipn); free_prj(prj);
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_produced_projects(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    /* Create project + order source + order, then confirm to auto-create produced items */
+    Prj **prj = ensure_project_with_version(cache_a, "SyncProdPrj", "SYNC-PROD-001", "1.0");
+    if (prj == NULL) { free_cache(cache_a); return false; }
+    uint64_t prj_ipn = prj_get_ipn(prj);
+
+    if (!cache_create_order_source(cache_a, "SyncProdSrc", NULL)) {
+        OrderSource **existing = cache_get_order_source(cache_a, "SyncProdSrc");
+        if (existing == NULL) {
+            cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+            return false;
+        }
+        free_order_source(existing);
+    }
+
+    const char *mpn = "SYNC-PROD-001";
+    const char *ver = "1.0";
+    int32_t qty = 2;
+    if (!cache_create_order(cache_a, "SyncProdSrc", &mpn, &ver, &qty, 1)) {
+        printf("cache_create_order failed\n");
+        cache_delete_order_source(cache_a, "SyncProdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+
+    /* Find order ID */
+    ProductionOrder ***orders = NULL;
+    size_t norders = cache_get_all_orders(cache_a, &orders);
+    int32_t order_id = -1;
+    for (size_t i = 0; i < norders; i++) {
+        char **req = production_order_get_requestor(orders[i]);
+        if (req && strcmp(*req, "SyncProdSrc") == 0) {
+            int32_t oid = production_order_get_id(orders[i]);
+            if (oid > order_id) order_id = oid;
+        }
+        if (req) free_string(req);
+    }
+    if (norders > 0 && orders) free_production_order_vec(orders, norders);
+
+    if (order_id < 0) {
+        printf("could not find order\n");
+        cache_delete_order_source(cache_a, "SyncProdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+
+    /* Confirm order to auto-create produced items */
+    if (!cache_update_order_status(cache_a, order_id, 1)) { /* Pending */
+        printf("Draft→Pending failed\n");
+        cache_delete_order(cache_a, order_id);
+        cache_delete_order_source(cache_a, "SyncProdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+    if (!cache_update_order_status(cache_a, order_id, 2)) { /* Confirmed */
+        printf("Pending→Confirmed failed\n");
+        cache_delete_order(cache_a, order_id);
+        cache_delete_order_source(cache_a, "SyncProdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+
+    /* Now create cache_b and sync — should pick up the produced items */
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) {
+        cache_update_order_status(cache_a, order_id, 5);
+        cache_delete_order(cache_a, order_id);
+        cache_delete_order_source(cache_a, "SyncProdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj); free_cache(cache_a);
+        return false;
+    }
+    cache_sync_incremental(cache_b);
+
+    ProducedProject ***produced = NULL;
+    size_t nproduced = cache_get_produced_for_project(cache_b, "SYNC-PROD-001", "1.0", &produced);
+    printf("(produced=%zu) ", nproduced);
+
+    if (nproduced < 2) {
+        printf("Expected >= 2 produced items in cache_b, got %zu\n", nproduced);
+        if (nproduced > 0 && produced) free_produced_project_vec(produced, nproduced);
+        cache_update_order_status(cache_a, order_id, 5);
+        cache_delete_order(cache_a, order_id);
+        cache_delete_order_source(cache_a, "SyncProdSrc");
+        cache_rm_prj(cache_a, prj_ipn); free_prj(prj);
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+    if (nproduced > 0 && produced) free_produced_project_vec(produced, nproduced);
+
+    /* Clean up */
+    cache_update_order_status(cache_a, order_id, 5); /* Cancelled */
+    cache_delete_order(cache_a, order_id);
+    cache_delete_order_source(cache_a, "SyncProdSrc");
+    cache_rm_prj(cache_a, prj_ipn); free_prj(prj);
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_distributors(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    /* After init, check distributor names are synced to cache_b */
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) { free_cache(cache_a); return false; }
+    cache_sync_incremental(cache_b);
+
+    /* Both caches should have the same distributor count */
+    char **names_a = NULL;
+    size_t na = cache_get_distributor_names(cache_a, &names_a);
+    char **names_b = NULL;
+    size_t nb = cache_get_distributor_names(cache_b, &names_b);
+
+    printf("(a=%zu b=%zu) ", na, nb);
+
+    if (na != nb) {
+        printf("distributor count mismatch: a=%zu b=%zu\n", na, nb);
+        if (na > 0) free_string_vec(names_a, na);
+        if (nb > 0) free_string_vec(names_b, nb);
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+
+    if (na > 0) free_string_vec(names_a, na);
+    if (nb > 0) free_string_vec(names_b, nb);
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_distributor_crud(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create a distributor */
+    if (!cache_add_distributor(cache, "TestDistCRUD", "none")) {
+        /* May already exist — check */
+        char **names = NULL;
+        size_t n = cache_get_distributor_names(cache, &names);
+        bool found = false;
+        for (size_t i = 0; i < n; i++) {
+            if (strcmp(names[i], "TestDistCRUD") == 0) found = true;
+        }
+        if (n > 0) free_string_vec(names, n);
+        if (!found) {
+            printf("cache_add_distributor failed\n");
+            free_cache(cache);
+            return false;
+        }
+    }
+
+    /* Verify it exists in the cache */
+    char **names = NULL;
+    size_t n = cache_get_distributor_names(cache, &names);
+    bool found = false;
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(names[i], "TestDistCRUD") == 0) found = true;
+    }
+    if (n > 0) free_string_vec(names, n);
+
+    if (!found) {
+        printf("distributor not found after add\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Delete the distributor */
+    if (!cache_rm_distributor(cache, "TestDistCRUD")) {
+        printf("cache_rm_distributor failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify it's gone */
+    names = NULL;
+    n = cache_get_distributor_names(cache, &names);
+    found = false;
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(names[i], "TestDistCRUD") == 0) found = true;
+    }
+    if (n > 0) free_string_vec(names, n);
+
+    if (found) {
+        printf("distributor still exists after rm\n");
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(ok) ");
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_sync_containers(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    /* After init, both caches should agree on container count */
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) { free_cache(cache_a); return false; }
+    cache_sync_incremental(cache_b);
+
+    size_t na = cache_get_num_container(cache_a);
+    size_t nb = cache_get_num_container(cache_b);
+
+    printf("(a=%zu b=%zu) ", na, nb);
+
+    if (na != nb) {
+        printf("container count mismatch\n");
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+
+    free_cache(cache_b); free_cache(cache_a);
+    return true;
+}
+
+bool test_integration_sync_sensors(void) {
+    DataCache **cache_a = make_test_cache();
+    if (cache_a == NULL) return false;
+
+    DataCache **cache_b = make_test_cache();
+    if (cache_b == NULL) { free_cache(cache_a); return false; }
+    cache_sync_incremental(cache_b);
+
+    size_t na = cache_get_num_sensor(cache_a);
+    size_t nb = cache_get_num_sensor(cache_b);
+
+    printf("(a=%zu b=%zu) ", na, nb);
+
+    if (na != nb) {
+        printf("sensor count mismatch\n");
+        free_cache(cache_b); free_cache(cache_a);
+        return false;
+    }
+
+    free_cache(cache_b); free_cache(cache_a);
     return true;
 }
 
@@ -3700,18 +4524,16 @@ bool test_integration_part_mpns(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Create a test part */
-    Part **part = mock_part();
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
     if (part == NULL) {
         free_cache(cache);
         return false;
     }
 
     char **ptype = part_get_ptype(part);
-    uint64_t ipn = cache_add_part(cache, *ptype, part);
-    if (ipn == 0) {
-        printf("cache_add_part returned 0\n");
-        free_string(ptype);
+    if (ptype == NULL) {
         free_part(part);
         free_cache(cache);
         return false;
@@ -3722,7 +4544,7 @@ bool test_integration_part_mpns(void) {
     size_t n = cache_get_part_mpns(cache, *ptype, &mpns);
     if (n == 0) {
         printf("cache_get_part_mpns returned 0\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3740,7 +4562,7 @@ bool test_integration_part_mpns(void) {
 
     if (!found) {
         printf("OP07BRZ not found in MPNs list\n");
-        cache_rm_part(cache, *ptype, ipn);
+        if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
@@ -3750,7 +4572,7 @@ bool test_integration_part_mpns(void) {
     printf("(ipn=%lu, mpns=%zu) ", (unsigned long)ipn, n);
 
     /* Clean up */
-    cache_rm_part(cache, *ptype, ipn);
+    if (created) cache_rm_part(cache, *ptype, ipn);
     free_string(ptype);
     free_part(part);
     free_cache(cache);
@@ -4416,6 +5238,7 @@ int main(void) {
     RUN_TEST(test_prj_null_safety);
     RUN_TEST(test_prj_bom_edit_and_remove);
     RUN_TEST(test_prj_subprj_edit);
+    RUN_TEST(test_prj_subprj_versions_getter);
 
     printf("\n=== Sensor FFI Tests ===\n");
     RUN_TEST(test_sensor_creation);
@@ -4491,6 +5314,21 @@ int main(void) {
     printf("\n=== Cache File Operations Tests ===\n");
     RUN_TEST(test_integration_cache_file_ops);
 
+    printf("\n=== User FFI Tests ===\n");
+    RUN_TEST(test_user_creation_and_getters);
+    RUN_TEST(test_user_null_safety);
+    RUN_TEST(test_user_role_values);
+
+    printf("\n=== API Server Check Tests ===\n");
+    RUN_TEST(test_api_check_server_null_safety);
+    RUN_TEST(test_api_retry_smoke);
+
+    printf("\n=== Cache Auth Tests ===\n");
+    RUN_TEST(test_cache_login_null_safety);
+    RUN_TEST(test_cache_invalidate_login);
+    RUN_TEST(test_cache_update_cfg);
+    RUN_TEST(test_cache_update_cfg_null_safety);
+
     printf("\n=== Stock History Tests ===\n");
     RUN_TEST(test_stock_history_null_safety);
     RUN_TEST(test_stock_history_cache_no_server);
@@ -4511,6 +5349,19 @@ int main(void) {
     RUN_TEST(test_integration_search_part_mpn);
     RUN_TEST(test_integration_bom_version_items);
     RUN_TEST(test_integration_sync);
+
+    printf("\n=== Incremental Sync Per-Entity Tests (server required) ===\n");
+    RUN_TEST(test_integration_sync_parts);
+    RUN_TEST(test_integration_sync_projects);
+    RUN_TEST(test_integration_sync_boms);
+    RUN_TEST(test_integration_sync_order_sources);
+    RUN_TEST(test_integration_sync_production_orders);
+    RUN_TEST(test_integration_sync_produced_projects);
+    RUN_TEST(test_integration_sync_distributors);
+    RUN_TEST(test_integration_distributor_crud);
+    RUN_TEST(test_integration_sync_containers);
+    RUN_TEST(test_integration_sync_sensors);
+
     RUN_TEST(test_integration_prj_edit);
     RUN_TEST(test_integration_search_bom_name);
     RUN_TEST(test_integration_toplevel_prjs);

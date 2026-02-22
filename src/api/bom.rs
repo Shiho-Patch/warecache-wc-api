@@ -2,6 +2,7 @@ use crate::boms;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 
 
 pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) -> Result<boms::Bom, String> {
@@ -9,11 +10,12 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
 
     let uri = config.get_uri("boms");
 
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<boms::NewBom>(&newbom)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             let status = response.status();
             match status {
@@ -43,8 +45,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -54,10 +55,11 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resu
     let api_call = format!("boms/{}", ipn);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -92,8 +94,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resu
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -102,10 +103,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
 
     let uri = config.get_uri("boms");
 
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -137,8 +139,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -149,11 +150,12 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom )
     let api_call = format!("boms/{}", bom.ipn);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<boms::NewBom>(&newbom)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -175,8 +177,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom )
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -197,10 +198,11 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
     let api_call = format!("boms/{}", ipn);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -219,8 +221,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -228,10 +229,11 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
 pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, vnum: &str ) -> Result<boms::BomVersion, String> {
     let api_call = format!("boms/{}/version/{}", ipn, vnum);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -245,17 +247,18 @@ pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, 
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<boms::BomVersion>, String> {
     let api_call = format!("boms/{}/version", ipn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -269,7 +272,7 @@ pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: 
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
@@ -280,11 +283,12 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
     let api_call = format!("boms/{}/version/{}", ipn, version);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<boms::BomVersion>(&bom)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             let status = response.status();
             match status {
@@ -310,8 +314,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -321,10 +324,11 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
     let api_call = format!("boms/{}/version/{}", ipn, version);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -351,8 +355,7 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }

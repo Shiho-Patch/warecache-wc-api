@@ -1,6 +1,7 @@
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 use serde::{Serialize, Deserialize};
 
 
@@ -19,10 +20,12 @@ pub struct NewSensorType {
 
 pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<SensorType>, String> {
     let uri = config.get_uri("sensor_types");
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -35,17 +38,19 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn new( config: &config::Config, token: &auth::AuthToken, stype: &NewSensorType ) -> Result<SensorType, String> {
     let uri = config.get_uri("sensor_types");
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<NewSensorType>(stype)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .post(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<NewSensorType>(stype)
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
@@ -60,17 +65,19 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, stype: &NewSensorT
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<SensorType, String> {
     let api_call = format!("sensor_types/{}", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -84,17 +91,19 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Resul
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn rm( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<(), String> {
     let api_call = format!("sensor_types/{}", id);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .delete(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => Ok(()),
@@ -103,6 +112,6 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result
                 _ => Err(String::from("Unexpected error response from server")),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }

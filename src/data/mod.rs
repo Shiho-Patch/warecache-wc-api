@@ -438,6 +438,16 @@ impl DataCache {
         }
     }
 
+    /// Get a clone of the current config.
+    pub fn get_config( self: &Self ) -> api::config::Config {
+        self.read().unwrap().config.clone()
+    }
+
+    /// Get a clone of the current token, if any.
+    pub fn get_token( self: &Self ) -> Option<api::auth::AuthToken> {
+        self.read().unwrap().token.clone()
+    }
+
     /// Check if the stored token has expired
     pub fn is_token_expired( self: &Self ) -> bool {
         match &self.read().unwrap().token {
@@ -792,6 +802,186 @@ mod tests{
     fn init_test() {
         let mut dc = setup_cache();
         dc.init();
+    }
 
+    #[test]
+    fn cache_lifecycle() {
+        let dc = setup_cache();
+        let read = dc.read().unwrap();
+        assert!(read.part_type.is_empty());
+        std::mem::drop(read);
+    }
+
+    #[test]
+    fn cache_part_type_management() {
+        let dc = setup_cache();
+        assert_eq!(dc.read().unwrap().part_type.len(), 0);
+
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        assert_eq!(dc.read().unwrap().part_type.len(), 2);
+        assert_eq!(dc.read().unwrap().part_type.len_inner(&"opamp".to_string()), 0);
+
+        let keys = dc.read().unwrap().part_type.keys();
+        assert_eq!(keys.len(), 2);
+
+        dc.write().unwrap().part_type.rm(&"resistor".to_string());
+        assert_eq!(dc.read().unwrap().part_type.len(), 1);
+    }
+
+    #[test]
+    fn cache_selection_part_type() {
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+
+        assert!(!dc.read().unwrap().part_type.is_selected(&"opamp".to_string()));
+
+        assert!(dc.write().unwrap().part_type.select(&"opamp".to_string()));
+        assert!(dc.read().unwrap().part_type.is_selected(&"opamp".to_string()));
+
+        dc.write().unwrap().part_type.unselect_all();
+        assert!(!dc.read().unwrap().part_type.is_selected(&"opamp".to_string()));
+    }
+
+    #[test]
+    fn cache_selection_bom() {
+        let dc = setup_cache();
+        assert!(!dc.read().unwrap().bom.is_selected(&1));
+
+        dc.write().unwrap().bom.select(&42);
+        assert!(!dc.read().unwrap().bom.is_selected(&99));
+
+        dc.write().unwrap().bom.unselect();
+    }
+
+    #[test]
+    fn cache_selection_prj() {
+        let dc = setup_cache();
+        assert!(!dc.read().unwrap().prj.is_selected(&1));
+        dc.write().unwrap().prj.select(&10);
+        dc.write().unwrap().prj.unselect();
+    }
+
+    #[test]
+    fn cache_unselect_all() {
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.select(&"opamp".to_string());
+        dc.write().unwrap().bom.select(&1);
+        dc.write().unwrap().prj.select(&1);
+
+        dc.clear_selections();
+
+        assert!(!dc.read().unwrap().part_type.is_selected(&"opamp".to_string()));
+    }
+
+    #[test]
+    fn cache_search_empty() {
+        let dc = setup_cache();
+        let read = dc.read().unwrap();
+        let results: Vec<_> = read.part_type.search("opamp");
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn cache_search_ptype() {
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("operational_amplifier", Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+
+        let read = dc.read().unwrap();
+
+        let op_results: Vec<_> = read.part_type.search("op");
+        assert_eq!(op_results.len(), 2);
+
+        let res_results: Vec<_> = read.part_type.search("res");
+        assert_eq!(res_results.len(), 1);
+
+        let none: Vec<_> = read.part_type.search("xyz");
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn cache_clear_operations() {
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        assert_eq!(dc.read().unwrap().part_type.len(), 2);
+
+        dc.clear();
+        assert_eq!(dc.read().unwrap().part_type.len(), 0);
+    }
+
+    #[test]
+    fn cache_config_retrieval() {
+        let dc = setup_cache();
+        let config = dc.get_config();
+        assert!(!config.https);
+        assert_eq!(config.port, Some(8118));
+        assert!(!config.base_url.is_empty());
+        assert!(!config.version.is_empty());
+    }
+
+    #[test]
+    fn cache_status_and_timestamps() {
+        let dc = setup_cache();
+        let _status = dc.get_status();
+        assert_eq!(dc.get_last_updated(), 0);
+    }
+
+    #[test]
+    fn cache_inv_names() {
+        let dc = setup_cache();
+        assert_eq!(dc.read().unwrap().part_type.keys().len(), 0);
+
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        assert_eq!(dc.read().unwrap().part_type.keys().len(), 2);
+    }
+
+    #[test]
+    fn cache_prj_len_local() {
+        let dc = setup_cache();
+        assert_eq!(dc.read().unwrap().prj.len(), 0);
+    }
+
+    #[test]
+    fn cache_part_unselect() {
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.select(&"opamp".to_string());
+        dc.write().unwrap().part_type.unselect_inner(&"opamp".to_string());
+
+        assert!(dc.read().unwrap().part_type.is_selected(&"opamp".to_string()));
+    }
+
+    #[test]
+    fn sync_hooks_local_cache() {
+        let dc = setup_cache();
+        let read = dc.read().unwrap();
+        assert!(read.last_sync_time.is_none());
+        std::mem::drop(read);
+        assert_eq!(dc.get_last_updated(), 0);
+    }
+
+    #[test]
+    fn cache_file_ops() {
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("test_opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("test_resistor", Some(10));
+
+        let path = "/tmp/wc_rust_test_cache_dump.json";
+        assert!(dc.dump_to_file(path));
+
+        let dc2 = setup_cache();
+        assert!(dc2.load_from_file(path));
+
+        assert!(dc2.read().unwrap().part_type.len() >= 2);
+        assert!(dc2.read().unwrap().part_type.exists(&"test_opamp".to_string()));
+        assert!(dc2.read().unwrap().part_type.exists(&"test_resistor".to_string()));
+
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -1,5 +1,6 @@
 use reqwest;
 use crate::api::config;
+use crate::api::http_client;
 use serde::{Serialize, Deserialize};
 use chrono::{DateTime, Utc};
 
@@ -78,10 +79,12 @@ fn login_with_ttl( config: &config::Config, user: &str, pass: &str, ttl_seconds:
 
     let uri = config.get_base_uri("auth/login");
 
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
-        .json::<UserLogin>(&login_data)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .post(&uri)
+            .json::<UserLogin>(&login_data)
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
@@ -110,8 +113,7 @@ fn login_with_ttl( config: &config::Config, user: &str, pass: &str, ttl_seconds:
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     }
 }

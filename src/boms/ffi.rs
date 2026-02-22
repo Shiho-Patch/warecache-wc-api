@@ -607,6 +607,60 @@ mod tests{
     }
 
     #[test]
+    fn ffi_bom_null_safety() {
+        assert!(!free_bom(ptr::null_mut()));
+        assert!(!free_item(ptr::null_mut()));
+
+        let json_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(bom_to_json(ptr::null_mut(), json_out), 0);
+
+        let name_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(bom_get_name(ptr::null_mut(), name_out), 0);
+
+        assert_eq!(bom_get_ipn(ptr::null_mut()), 0);
+
+        assert!(!bom_new_version(ptr::null_mut(),
+            std::ffi::CString::new("v1").unwrap().into_raw()));
+        assert!(!bom_rm_version(ptr::null_mut(),
+            std::ffi::CString::new("v1").unwrap().into_raw()));
+
+        assert_eq!(bom_version_item_len(ptr::null_mut(),
+            std::ffi::CString::new("v1").unwrap().into_raw()), 0);
+
+        let ver_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(bom_get_latest_version_name(ptr::null_mut(), ver_out), 0);
+
+        assert_eq!(bom_get_version_len(ptr::null_mut()), 0);
+
+        let names_out: *mut *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(bom_get_version_names(ptr::null_mut(), names_out), 0);
+
+        assert_eq!(bom_get_time_created(ptr::null_mut()), 0);
+        assert_eq!(bom_get_time_mod(ptr::null_mut()), 0);
+
+        assert_eq!(bom_get_version_time_created(ptr::null_mut(),
+            std::ffi::CString::new("v1").unwrap().into_raw()), 0);
+
+        assert_eq!(bom_item_get_ipn(ptr::null_mut()), 0);
+        assert_eq!(bom_item_get_q(ptr::null_mut()), 0);
+        assert!(bom_item_get_ptype(ptr::null_mut()).is_null());
+    }
+
+    #[test]
+    fn ffi_bom_version_time_created() {
+        let bom = boms::Bom::new("B", 1, Some(vec![boms::BomVersion::new("1.0")]));
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(bom))));
+
+        let v10 = std::ffi::CString::new("1.0").unwrap().into_raw();
+        assert!(bom_get_version_time_created(dptr, v10) > 0);
+
+        let v99 = std::ffi::CString::new("9.9.9").unwrap().into_raw();
+        assert_eq!(bom_get_version_time_created(dptr, v99), 0);
+
+        free_bom(dptr);
+    }
+
+    #[test]
     fn ffi_bom_from_json(){
         let name = "PCB-BOM";
         let version_str = "1.2.3";

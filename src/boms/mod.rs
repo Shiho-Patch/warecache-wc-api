@@ -527,6 +527,23 @@ mod tests {
     }
 
     #[test]
+    fn test_bom_version_time_created() {
+        let bom = Bom::new("B", 1, Some(vec![BomVersion::new("1.0")]));
+        let ver = bom.get_ver("1.0").unwrap();
+        assert!(ver.time_created.timestamp() > 0);
+
+        /* Non-existent version */
+        assert!(bom.get_ver("9.9.9").is_none());
+    }
+
+    #[test]
+    fn test_bom_timestamps() {
+        let bom = Bom::new("TimeBom", 1, None);
+        assert!(bom.time_created.timestamp() > 0);
+        assert!(bom.time_modified.timestamp() > 0);
+    }
+
+    #[test]
     fn test_flat_bom_version_serde() {
         let fbv = FlatBomVersion {
             bom_ipn: 42,

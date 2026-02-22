@@ -5,6 +5,7 @@ use crate::api::part_type;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 use serde_json;
 
 
@@ -19,11 +20,12 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
     eprintln!("[wc-api] POST {} payload: {}", api_call,
         serde_json::to_string(&newpart).unwrap_or_else(|e| format!("(serialize error: {})", e)));
 
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<parts::NewPart>(&newpart)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::CREATED => {
@@ -56,8 +58,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -67,10 +68,11 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn:
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -107,8 +109,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn:
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -117,10 +118,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
 
     let api_call = format!("parts/{}", ptype);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -151,8 +153,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -160,10 +161,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
 pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<String>, String> {
 
     let uri = config.get_uri("part_types");
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -194,8 +196,7 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -208,11 +209,12 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
     let uri = config.get_uri(&api_call);
 
 
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<parts::NewPart>(&newpart)
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -233,8 +235,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -244,10 +245,11 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
 
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -277,8 +279,7 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -297,10 +298,11 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &s
 pub fn get_distributors( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<Vec<distributor::DistPart>, String> {
     let api_call = format!("parts/{}/{}/distributors", ptype, ipn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -314,17 +316,18 @@ pub fn get_distributors( config: &config::Config, token: &auth::AuthToken, ptype
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_stock_history( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<history::PartStockHistory, String> {
     let api_call = format!("parts/{}/{}/history", ptype, ipn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+        .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -338,7 +341,7 @@ pub fn get_stock_history( config: &config::Config, token: &auth::AuthToken, ptyp
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 

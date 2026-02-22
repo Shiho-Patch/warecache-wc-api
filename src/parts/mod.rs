@@ -868,4 +868,32 @@ mod tests{
         assert_eq!(val2, 0);
     }
 
+    #[test]
+    fn test_part_timestamps_and_project_link() {
+        let part = mock_part();
+        assert!(part.time_created.timestamp() > 0);
+        assert!(part.time_modified.timestamp() > 0);
+        assert!(part.prj_version.is_none());
+        assert!(part.prj_ipn.is_none());
+    }
+
+    #[test]
+    fn test_part_setter_roundtrip() {
+        let mut part = Part::new(0, 0, Lifecycle::Production, "old".into(), "old".into(), "old".into());
+        part.ipn = 999;
+        assert_eq!(part.ipn, 999);
+
+        part.lifecycle = Lifecycle::Nrnd;
+        assert_eq!(part.lifecycle, Lifecycle::Nrnd);
+
+        part.ptype = "new_ptype".to_string();
+        assert_eq!(part.ptype, "new_ptype");
+
+        part.mfg = "new_mfg".to_string();
+        assert_eq!(part.mfg, "new_mfg");
+
+        part.mpn = "new_mpn".to_string();
+        assert_eq!(part.mpn, "new_mpn");
+    }
+
 }

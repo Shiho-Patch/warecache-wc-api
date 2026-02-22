@@ -2,14 +2,17 @@ use crate::sensors;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 
 pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<sensors::Sensor>, String> {
     let api_call = "sensors".to_string();
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
             Ok(response) => {
                 match response.status() {
                     reqwest::StatusCode::OK => {
@@ -44,8 +47,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
 
     };
@@ -54,10 +56,12 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
 pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &str) -> Result<sensors::Sensor, String> {
     let api_call = format!("sensors/{}", serial_number);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
             Ok(response) => {
                 match response.status() {
                     reqwest::StatusCode::OK => {
@@ -93,8 +97,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &st
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
 
     };
@@ -108,11 +111,13 @@ pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptyp
     };
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.post(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<sensors::SensorPartRegister>(&part)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .post(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<sensors::SensorPartRegister>(&part)
+            .send()
+    }) {
 
         Ok(response) => {
             match response.status() {
@@ -142,8 +147,7 @@ pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptyp
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -151,11 +155,13 @@ pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptyp
 pub fn unregister(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<str>(sn)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<str>(sn)
+            .send()
+    }) {
 
         Ok(response) => {
             match response.status() {
@@ -185,8 +191,7 @@ pub fn unregister(config: &config::Config, token: &auth::AuthToken, sn: &str) ->
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }
@@ -195,10 +200,12 @@ pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Resu
 
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.delete(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .delete(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
 
         Ok(response) => {
             match response.status() {
@@ -228,8 +235,7 @@ pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Resu
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     };
 }

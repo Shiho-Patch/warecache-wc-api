@@ -2,15 +2,18 @@ use crate::containers;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 use serde::{Serialize, Deserialize};
 
 pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<containers::Container>, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
             Ok(response) => {
                 match response.status() {
                     reqwest::StatusCode::OK => {
@@ -45,8 +48,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
 
     };
@@ -55,10 +57,12 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
 pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Result<containers::Container, String> {
     let api_call = format!("containers/{}", ipn);
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
             Ok(response) => {
                 match response.status() {
                     reqwest::StatusCode::OK => {
@@ -94,8 +98,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Resul
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
 
     };
@@ -131,16 +134,18 @@ struct NewContainerRequest {
 pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str, location: &str, container_type: &str ) -> Result<RegisteredContainer, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
     let new_container = NewContainerRequest {
         sn: serial_number.to_string(),
         location: location.to_string(),
         container_type: container_type.to_string(),
     };
-    match client.put(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .json::<NewContainerRequest>(&new_container)
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<NewContainerRequest>(&new_container)
+            .send()
+    }) {
             Ok(response) => {
                 match response.status() {
                     reqwest::StatusCode::CREATED => {
@@ -170,8 +175,7 @@ pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_nu
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
 
     };

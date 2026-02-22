@@ -1,11 +1,14 @@
 use reqwest;
 use crate::api::config;
+use crate::api::http_client;
 
 pub fn health_check(config: &config::Config) -> Result<bool, String > {
     let uri = config.get_base_uri("server/health_check");
-    let client = reqwest::blocking::Client::new();
-
-    match client.get(uri).send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -28,8 +31,7 @@ pub fn health_check(config: &config::Config) -> Result<bool, String > {
             }
         },
         Err(e) => {
-            let retval = format!("Error with connecting to server: {}", e.to_string());
-            return Err(retval);
+            return Err(e);
         }
     }
 }

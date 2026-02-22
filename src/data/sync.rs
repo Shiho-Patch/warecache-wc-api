@@ -96,10 +96,9 @@ impl DataCache {
             EntityType::Sensors => Self::apply_sensor(inner, entry),
             EntityType::Containers => Self::apply_container(inner, entry),
             EntityType::Distributors => Self::apply_distributor(inner, entry),
-            /* For entity types that require re-fetching parents or have no direct cache */
-            EntityType::Producedprojects | EntityType::Sensorpos | EntityType::Distributorparts => {
-                /* These don't have direct cache representation; ignored for now */
-            }
+            EntityType::Producedprojects => Self::apply_produced_project(inner, entry),
+            EntityType::Sensorpos => Self::apply_sensor_pos(inner, config, token, entry),
+            EntityType::Distributorparts => Self::apply_distributor_part(inner, config, token, entry),
         }
     }
 
@@ -311,6 +310,71 @@ impl DataCache {
                 if let Some(ipn) = entry.entity_data.get("ipn").and_then(|v| v.as_i64()) {
                     inner.container.rm(&ipn);
                 }
+            }
+        }
+    }
+
+    fn apply_produced_project(inner: &mut super::DataCacheInner, entry: &ChangeLogEntry) {
+        match entry.change_type {
+            ChangeType::Insert | ChangeType::Update => {
+                if let Ok(pp) = serde_json::from_value::<crate::production::ProducedProject>(entry.entity_data.clone()) {
+                    if inner.produced_projects.exists(&pp.id) {
+                        inner.produced_projects.edit(&pp.id, &pp);
+                    } else {
+                        inner.produced_projects.add(&pp.id, &pp);
+                    }
+                }
+            },
+            ChangeType::Delete => {
+                if let Some(id) = entry.entity_data.get("id").and_then(|v| v.as_i64()) {
+                    inner.produced_projects.rm(&(id as i32));
+                }
+            }
+        }
+    }
+
+    fn apply_sensor_pos(
+        inner: &mut super::DataCacheInner,
+        config: &api::config::Config,
+        token: &api::auth::AuthToken,
+        entry: &ChangeLogEntry,
+    ) {
+        /* Sensor position changes require re-fetching the parent container */
+        let container_ipn = match entry.entity_data.get("containerIpn").and_then(|v| v.as_i64()) {
+            Some(v) => v,
+            None => return
+        };
+
+        if let Ok(container) = api::container::get(config, token, container_ipn) {
+            if inner.container.exists(&container_ipn) {
+                inner.container.edit(&container_ipn, &container);
+            } else {
+                inner.container.add(&container_ipn, &container);
+            }
+        }
+    }
+
+    fn apply_distributor_part(
+        inner: &mut super::DataCacheInner,
+        config: &api::config::Config,
+        token: &api::auth::AuthToken,
+        entry: &ChangeLogEntry,
+    ) {
+        /* Distributor part changes require re-fetching the parent part */
+        let ptype = match entry.entity_data.get("ptype").and_then(|v| v.as_str()) {
+            Some(s) => s.to_string(),
+            None => return
+        };
+        let part_ipn = match entry.entity_data.get("partIpn").and_then(|v| v.as_i64()) {
+            Some(v) => v,
+            None => return
+        };
+
+        if let Ok(part) = api::part::get(config, token, &ptype, part_ipn) {
+            if inner.part_type.exists_inner(&ptype, &part_ipn) {
+                inner.part_type.edit_inner(&ptype, &part_ipn, &part);
+            } else {
+                inner.part_type.add_inner(&ptype, &part_ipn, &part);
             }
         }
     }

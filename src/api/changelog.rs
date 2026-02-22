@@ -2,6 +2,7 @@ use crate::changelog;
 use reqwest;
 use crate::api::config;
 use crate::api::auth;
+use crate::api::http_client;
 use chrono::{DateTime, Utc};
 
 
@@ -22,10 +23,12 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, entity_type: O
         uri = format!("{}?{}", uri, params.join("&"));
     }
 
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -38,17 +41,19 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, entity_type: O
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }
 
 pub fn get_since( config: &config::Config, token: &auth::AuthToken, timestamp: DateTime<Utc> ) -> Result<Vec<changelog::ChangeLogEntry>, String> {
     let api_call = format!("changelog/since/{}", timestamp.to_rfc3339());
     let uri = config.get_uri(&api_call);
-    let client = reqwest::blocking::Client::new();
-    match client.get(uri)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
-        .send() {
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new()
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
         Ok(response) => {
             match response.status() {
                 reqwest::StatusCode::OK => {
@@ -61,6 +66,6 @@ pub fn get_since( config: &config::Config, token: &auth::AuthToken, timestamp: D
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
-        Err(e) => Err(format!("Error with connecting to server: {}", e)),
+        Err(e) => Err(e),
     }
 }

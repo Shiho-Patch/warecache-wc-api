@@ -923,4 +923,44 @@ mod tests {
         assert_eq!( key2.as_str(), "Input Voltage Offset" );
         assert_eq!( key3.as_str(), "Package" );
     }
+
+    #[test]
+    fn ffi_part_new_getters() {
+        let part = parts::mock_part();
+        let part_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(part))));
+
+        assert!(part_get_time_created(part_ptr) > 0);
+        assert!(part_get_time_modified(part_ptr) > 0);
+        assert!(part_get_prj_version(part_ptr).is_null());
+        assert_eq!(part_get_prj_ipn(part_ptr), -1);
+        assert!(part_get_lifecycle(part_ptr) >= 0);
+
+        free_part(part_ptr);
+    }
+
+    #[test]
+    fn ffi_part_new_getters_null_safety() {
+        assert_eq!(part_get_time_created(ptr::null_mut()), 0);
+        assert_eq!(part_get_time_modified(ptr::null_mut()), 0);
+        assert!(part_get_prj_version(ptr::null_mut()).is_null());
+        assert_eq!(part_get_prj_ipn(ptr::null_mut()), -1);
+        assert_eq!(part_get_lifecycle(ptr::null_mut()), -1);
+    }
+
+    #[test]
+    fn ffi_part_setters() {
+        let mpn_cstr = std::ffi::CString::new("old").unwrap().into_raw();
+        let mfg_cstr = std::ffi::CString::new("old").unwrap().into_raw();
+        let ptype_cstr = std::ffi::CString::new("old").unwrap().into_raw();
+        let part_ptr = new_part(0, 0, mpn_cstr, mfg_cstr, ptype_cstr);
+        assert!(!part_ptr.is_null());
+
+        part_set_ipn(part_ptr, 999);
+        assert_eq!(part_get_ipn(part_ptr), 999);
+
+        part_set_status(part_ptr, Lifecycle::Nrnd);
+        assert_eq!(part_get_status(part_ptr), Lifecycle::Nrnd);
+
+        free_part(part_ptr);
+    }
 }
