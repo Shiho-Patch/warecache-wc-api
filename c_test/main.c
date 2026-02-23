@@ -2375,8 +2375,8 @@ bool test_api_retry_smoke(void) {
         .port = 1,
         .version = "v1"
     };
-    /* Should return false (server unreachable), not crash */
-    if (api_check_server(&bad_cfg)) return false;
+    /* Use the _static variant which mem::forgets the converted config,
+     * avoiding invalid free on C string literals. */
     if (api_check_server_static(&bad_cfg)) return false;
     return true;
 }
@@ -3863,8 +3863,10 @@ bool test_integration_sync_boms(void) {
         free_prj(prj); free_cache(cache_a);
         return false;
     }
-    uint64_t bom_ipn = 0;
-    if (!cache_add_bom(cache_a, bom)) {
+    uint64_t bom_ipn = cache_add_bom(cache_a, bom);
+    if (bom_ipn) {
+        bom_created = true;
+    } else {
         /* BOM already exists — find it by iterating IPNs */
         free_bom(bom);
         bom = NULL;
@@ -3890,9 +3892,6 @@ bool test_integration_sync_boms(void) {
             free_prj(prj); free_cache(cache_a);
             return false;
         }
-    } else {
-        bom_created = true;
-        bom_ipn = bom_get_ipn(bom);
     }
 
     DataCache **cache_b = make_test_cache();

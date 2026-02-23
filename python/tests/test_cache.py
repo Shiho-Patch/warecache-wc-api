@@ -105,3 +105,13 @@ class TestCacheIntegration:
         cfg = ConfigFfi(base_url="localhost", port=8118)
         # May return False if no server is running — that's fine
         DataCache.check_server(cfg)
+
+
+class TestRetrySmoke:
+    """Verify the retry wrapper is transparent through the FFI boundary."""
+
+    def test_bad_port_returns_false(self):
+        """A bad port guarantees connection failure; with_retry should surface
+        the error (not crash or hang) just like before."""
+        cfg = ConfigFfi(base_url="localhost", port=1, https=False)
+        assert DataCache.check_server_static(cfg) is False

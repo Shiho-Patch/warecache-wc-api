@@ -91,13 +91,16 @@ pub fn convert_config(config: *const ConfigFfi ) -> Option<Config> {
     if config.is_null() {
         return None;
     }
-    let cfg_ptr: ConfigFfi;
-    unsafe{
-        cfg_ptr = (*config).clone();
+    unsafe {
+        let cfg = &*config;
+        let port = if cfg.port == 0 { None } else { Some(cfg.port) };
+        Some(Config {
+            https: cfg.https,
+            port,
+            base_url: ffi_string::const_cchar_to_string(cfg.base_url),
+            version: ffi_string::const_cchar_to_string(cfg.version),
+        })
     }
-
-    Some(cfg_ptr.into())
-
 }
 
 
