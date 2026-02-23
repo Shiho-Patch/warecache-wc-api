@@ -9,11 +9,17 @@ typedef enum Lifecycle {
   MaxStatus,
 } Lifecycle;
 
+typedef struct ApiTokenInfo ApiTokenInfo;
+
 typedef struct Bom Bom;
 
 typedef struct ChangeLogEntry ChangeLogEntry;
 
 typedef struct Container Container;
+
+typedef struct CreateApiTokenRequest CreateApiTokenRequest;
+
+typedef struct CreateApiTokenResponse CreateApiTokenResponse;
 
 typedef struct DataCache DataCache;
 
@@ -219,6 +225,8 @@ struct Bom **new_bom(const char *name, int32_t prj_ipn);
 bool free_bom(struct Bom **ptr);
 
 bool free_item(struct Item **ptr);
+
+bool free_item_vec(struct Item ***ptr, uintptr_t len);
 
 uintptr_t bom_to_json(struct Bom **ptr, char **string);
 
@@ -462,7 +470,7 @@ bool cache_edit_prj(struct DataCache **ptr, struct Prj **prj);
 
 bool cache_prj_add_version(struct DataCache **ptr, struct Prj **prj, const char *version);
 
-uintptr_t cache_get_all_toplevel_prj(struct DataCache **ptr, struct Prj ***prjs);
+uintptr_t cache_get_all_toplevel_prj(struct DataCache **ptr, struct Prj ****prjs);
 
 uintptr_t cache_get_all_toplevel_prj_ipns(struct DataCache **ptr, uint64_t **prjs);
 
@@ -708,6 +716,10 @@ bool cache_create_order_source(struct DataCache **ptr, const char *name, const c
 
 bool cache_delete_order_source(struct DataCache **ptr, const char *name);
 
+bool cache_add_distributor(struct DataCache **ptr, const char *name, const char *plugin);
+
+bool cache_rm_distributor(struct DataCache **ptr, const char *name);
+
 uintptr_t cache_get_all_orders(struct DataCache **ptr, struct ProductionOrder ****orders_out);
 
 struct ProductionOrder **cache_get_order(struct DataCache **ptr, int32_t id);
@@ -730,10 +742,12 @@ uintptr_t cache_get_produced_for_project(struct DataCache **ptr,
                                          const char *project_version,
                                          struct ProducedProject ****produced_out);
 
-bool cache_create_produced(struct DataCache **ptr,
-                           const char *project_mpn,
-                           const char *project_version,
-                           int32_t order_id);
+bool cache_create_produced(struct DataCache **_ptr,
+                           const char *_project_mpn,
+                           const char *_project_version,
+                           int32_t _order_id);
+
+bool cache_produced_complete(struct DataCache **ptr, int32_t id);
 
 bool import_part_csv(struct DataCache **ptr, char *ptype, char *file);
 
@@ -747,7 +761,7 @@ uint64_t import_bom_csv(struct DataCache **ptr,
 uintptr_t get_all_parts_for_prjver(struct DataCache **ptr,
                                    struct Prj **prj,
                                    const char *version,
-                                   struct Item ***items);
+                                   struct Item ****items);
 
 double cache_prj_get_optimal_cost(struct DataCache **ptr,
                                   struct Prj **prj,
@@ -821,4 +835,30 @@ char **user_get_first_name(struct User **ptr);
 char **user_get_last_name(struct User **ptr);
 
 int32_t user_get_role(struct User **ptr);
+
+struct CreateApiTokenRequest **new_api_token_request_ffi(const char *label, int64_t expires_epoch);
+
+bool free_api_token_request(struct CreateApiTokenRequest **ptr);
+
+char **api_token_response_get_token(struct CreateApiTokenResponse **ptr);
+
+char **api_token_response_get_label(struct CreateApiTokenResponse **ptr);
+
+int64_t api_token_response_get_created_at(struct CreateApiTokenResponse **ptr);
+
+int64_t api_token_response_get_expires(struct CreateApiTokenResponse **ptr);
+
+bool free_api_token_response(struct CreateApiTokenResponse **ptr);
+
+char **api_token_info_get_label(struct ApiTokenInfo **ptr);
+
+int32_t api_token_info_get_token_type(struct ApiTokenInfo **ptr);
+
+int64_t api_token_info_get_created_at(struct ApiTokenInfo **ptr);
+
+int64_t api_token_info_get_expires(struct ApiTokenInfo **ptr);
+
+bool free_api_token_info(struct ApiTokenInfo **ptr);
+
+bool free_api_token_info_vec(struct ApiTokenInfo ***ptr, uintptr_t len);
 """

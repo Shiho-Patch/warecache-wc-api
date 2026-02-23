@@ -589,6 +589,45 @@ fn test_integration_distributor_crud() {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  API Token CRUD
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_api_token_crud() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create a token */
+    let request = wc_api::api::api_token::CreateApiTokenRequest {
+        label: Some("rust-integration-test".into()),
+        expires: None,
+    };
+    let create_result = wc_api::api::api_token::create(&config, &token, &request);
+    assert!(create_result.is_ok(), "create token failed: {:?}", create_result.err());
+    let created = create_result.unwrap();
+    assert_eq!(created.label, "rust-integration-test");
+    assert!(!created.token.is_empty());
+
+    /* List tokens — should contain the one we just created */
+    let list_result = wc_api::api::api_token::list(&config, &token);
+    assert!(list_result.is_ok(), "list tokens failed: {:?}", list_result.err());
+    let tokens = list_result.unwrap();
+    let found = tokens.iter().find(|t| t.label == "rust-integration-test");
+    assert!(found.is_some(), "created token should appear in list");
+
+    /* Revoke the token */
+    let revoke_result = wc_api::api::api_token::revoke(&config, &token, "rust-integration-test");
+    assert!(revoke_result.is_ok(), "revoke token failed: {:?}", revoke_result.err());
+
+    /* List again — should no longer contain the revoked token */
+    let list_result = wc_api::api::api_token::list(&config, &token);
+    assert!(list_result.is_ok());
+    let tokens = list_result.unwrap();
+    let found = tokens.iter().find(|t| t.label == "rust-integration-test");
+    assert!(found.is_none(), "revoked token should not appear in list");
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Update operations
  * ──────────────────────────────────────────────────────────────────────────── */
 #[test]
