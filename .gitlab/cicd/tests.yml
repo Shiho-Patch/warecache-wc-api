@@ -153,6 +153,7 @@ test:setup:
         WCD_API_EXTERNURL: "http://warecached:8118"
         WCD_API_ADMINUSER: "admin"
         WCD_API_ADMINPASS: "admin"
+        WCD_API_RATELIMIT: false
         WCD_USERDB_ADDRESS: postgres-userdb
         WCD_USERDB_PORT: "${USERDB_PORT}"
         WCD_USERDB_DB: "${USERDB_DB}"
