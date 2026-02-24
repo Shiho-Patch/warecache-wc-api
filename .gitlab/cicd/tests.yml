@@ -127,6 +127,7 @@ test:build-env:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       variables:
         WARECACHE_TAG: nightly
+    - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
@@ -140,6 +141,7 @@ test:build-env:
         - .gitlab/cicd/python.yml
         - ci/test-env/**/*
         - python/**/*
+        - c_test/**/*
   variables:
     WARECACHE_TAG: staging
   before_script:

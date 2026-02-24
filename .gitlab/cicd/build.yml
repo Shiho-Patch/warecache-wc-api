@@ -19,8 +19,11 @@ build:dev:
         - Dockerfile
         - .gitlab-ci.yml
         - .gitlab/cicd/build.yml
+        - .gitlab/cicd/tests.yml
         - .gitlab/cicd/python.yml
+        - ci/test-env/**/*
         - python/**/*
+        - c_test/**/*
   cache:
     key: build-cache
     paths:
