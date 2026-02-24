@@ -97,6 +97,7 @@ test:setup:
   cache:
     policy: pull-push
   rules:
+    - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
@@ -107,6 +108,9 @@ test:setup:
         - Cargo.toml
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
+        - .gitlab/cicd/python.yml
+        - ci/test-env/**/*
+        - python/**/*
   artifacts:
     reports:
       dotenv: test.env
