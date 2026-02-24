@@ -136,16 +136,12 @@ test:build-env:
         - ci/test-env/**/*
   variables:
     WARECACHE_TAG: staging
+  before_script:
+    - docker info
   script:
-    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
     - docker buildx create --use
-    - >-
-      docker buildx build --provenance false --pull
-      --build-arg WARECACHE_TAG=$WARECACHE_TAG
-      --cache-from ${CI_REGISTRY_IMAGE}/wc-test-env-cache:${CI_COMMIT_REF_SLUG}
-      --cache-to ${CI_REGISTRY_IMAGE}/wc-test-env-cache:${CI_COMMIT_REF_SLUG}
-      --tag ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG}
-      --push ci/test-env/
+    - docker buildx build --provenance false --pull --build-arg WARECACHE_TAG=$WARECACHE_TAG --cache-from ${CI_REGISTRY_IMAGE}/wc-test-env-cache:${WARECACHE_TAG} --cache-to ${CI_REGISTRY_IMAGE}/wc-test-env-cache:${WARECACHE_TAG} --tag ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG} --push ci/test-env/
 
 .test_common:
   extends: .test_cache
@@ -194,3 +190,35 @@ test:
     - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --test-threads=1 --format=json -Z unstable-options --report-time > tmp.json
     - ${CARGO_HOME}/bin/junitify --out $CI_PROJECT_DIR/tests/ < tmp.json
   allow_failure: true
+
+test:c:
+  extends: .test_cache
+  stage: test
+  image: $RUST_NIGHTLY_IMAGE
+  tags:
+    - docker
+  before_script:
+    - export CARGO_HOME="${CARGO_HOME}"
+    - apt-get update -yqq
+    - apt-get install -yqq --no-install-recommends build-essential
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - c_test/**/*
+        - Cargo.lock
+        - Cargo.toml
+        - Makefile
+        - .gitlab-ci.yml
+        - .gitlab/cicd/tests.yml
+  script:
+    - make all
+    - make run 2>&1 | tee /tmp/c_test_output.txt
+    - ./ci/c-test-to-junit.sh < /tmp/c_test_output.txt > $CI_PROJECT_DIR/tests/c-tests.xml
+  artifacts:
+    when: always
+    reports:
+      junit: $CI_PROJECT_DIR/tests/c-tests.xml
