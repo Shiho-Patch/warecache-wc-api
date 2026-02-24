@@ -19,6 +19,8 @@ build:dev:
         - Dockerfile
         - .gitlab-ci.yml
         - .gitlab/cicd/build.yml
+        - .gitlab/cicd/python.yml
+        - python/**/*
   cache:
     key: build-cache
     paths:
@@ -30,6 +32,7 @@ build:dev:
     name: "library-dev-so"
     paths:
       - ./target/debug/libwc_api.so
+      - ./wc-api.h
 
 build:release:
   image: $BUILD_IMAGE

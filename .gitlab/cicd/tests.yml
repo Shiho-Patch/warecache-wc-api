@@ -133,7 +133,9 @@ test:build-env:
         - Cargo.toml
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
+        - .gitlab/cicd/python.yml
         - ci/test-env/**/*
+        - python/**/*
   variables:
     WARECACHE_TAG: staging
   before_script:

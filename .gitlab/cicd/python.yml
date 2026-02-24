@@ -1,20 +1,9 @@
 # Copyright 2024 Slant Tech
 # SPDX-License-Identifier: GPL-3.0-only
 
-.python_rules:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
-      changes:
-        - python/**/*
-        - src/**/*.rs
-        - .gitlab-ci.yml
-        - .gitlab/cicd/python.yml
-    - if: $CI_COMMIT_TAG
-
 # Build one wheel per platform, each containing only that platform's native library.
 # cffi ABI mode (dlopen) means no compilation at install time.
+# Only runs on master + tags where release builds are available.
 python:build:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
   stage: build
@@ -29,7 +18,9 @@ python:build:
       artifacts: true
     #- job: "build:cross: [aarch64-apple-darwin, libwc_api.dylib, macos-arm64]"
     #  artifacts: true
-  extends: .python_rules
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
   parallel:
     matrix:
       - PLATFORM: [linux-x86_64, linux-arm64, windows-amd64]
@@ -71,6 +62,31 @@ python:build:
       - python/dist/*.whl
       - python/dist/*.tar.gz
 
+# Dev build for staging — uses debug .so from build:dev, linux-x86_64 only.
+python:build:dev:
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
+  stage: build
+  tags:
+    - docker
+  needs:
+    - job: build:dev
+      artifacts: true
+      optional: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == "staging"
+  script:
+    - pip install --no-cache-dir build cffi wheel
+    - mkdir -p "python/wc_api/lib/linux-x86_64"
+    - cp target/debug/libwc_api.so "python/wc_api/lib/linux-x86_64/"
+    - python python/scripts/generate_cdef.py
+    - cd python
+    - python -m build --wheel
+    - wheel tags dist/*.whl --platform-tag="manylinux_2_36_x86_64" --remove
+  artifacts:
+    name: "python-dev"
+    paths:
+      - python/dist/*.whl
+
 # Test across supported Python versions (linux x86_64 only — CI runner platform).
 python:test:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:${PYTHON_VERSION}-slim
@@ -80,7 +96,14 @@ python:test:
   needs:
     - job: "python:build: [linux-x86_64]"
       artifacts: true
-  extends: .python_rules
+      optional: true
+    - job: python:build:dev
+      artifacts: true
+      optional: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "staging"
+    - if: $CI_COMMIT_TAG
   parallel:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
@@ -103,9 +126,11 @@ python:test:integration:
   needs:
     - job: "python:build: [linux-x86_64]"
       artifacts: true
-    - job: test:setup
+      optional: true
+    - job: python:build:dev
+      artifacts: true
+      optional: true
     - job: test:build-env
-  extends: .python_rules
   services:
     - name: ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG}
       alias: warecached
@@ -113,6 +138,9 @@ python:test:integration:
     FF_NETWORK_PER_BUILD: 1
     WC_TEST_HOST: warecached
     WC_TEST_PORT: "8118"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "staging"
   parallel:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
