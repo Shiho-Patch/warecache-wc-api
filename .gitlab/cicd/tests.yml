@@ -192,11 +192,8 @@ test:
   allow_failure: true
 
 test:c:
-  extends: .test_cache
-  stage: test
-  image: $RUST_NIGHTLY_IMAGE
-  tags:
-    - docker
+  extends: .test_common
+  needs: ["test:setup", "test:build-env"]
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
     - apt-get update -yqq

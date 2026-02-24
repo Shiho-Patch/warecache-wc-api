@@ -3,7 +3,9 @@
 
 .python_rules:
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
       changes:
         - python/**/*
         - src/**/*.rs
@@ -87,6 +89,32 @@ python:test:
     - pip install python/dist/*.whl
     - cp -r python/tests /tmp/wc_api_tests
     - python -m pytest /tmp/wc_api_tests/ -v -m "not integration"
+
+python:test:integration:
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:${PYTHON_VERSION}-slim
+  stage: test
+  tags:
+    - docker
+  needs:
+    - job: "python:build: [linux-x86_64]"
+      artifacts: true
+    - job: test:build-env
+  extends: .python_rules
+  services:
+    - name: ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG}
+      alias: warecached
+  variables:
+    FF_NETWORK_PER_BUILD: 1
+    WC_TEST_HOST: warecached
+    WC_TEST_PORT: "8118"
+  parallel:
+    matrix:
+      - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
+  script:
+    - pip install --no-cache-dir pytest
+    - pip install python/dist/*.whl
+    - cp -r python/tests /tmp/wc_api_tests
+    - python -m pytest /tmp/wc_api_tests/ -v -m "integration"
 
 python:publish:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
