@@ -1,0 +1,45 @@
+[general]
+debug = true
+
+[api]
+address = "0.0.0.0"
+port = 8118
+externurl = "http://warecached:8118"
+adminuser = "admin"
+adminpass = "admin"
+ratelimit = false
+
+[userdb]
+address = "localhost"
+port = 5432
+db = "wc_userdb"
+user = "warecached"
+pass = "NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u"
+connections = 4
+
+[db]
+address = "localhost"
+port = 5432
+db = "wc_itemdb"
+user = "warecached"
+pass = "NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u"
+
+[log]
+output = "std"
+level = "debug"
+
+[mqtt]
+address = "localhost"
+port = 8883
+keepalive = 30
+clientid = "cicd-test-client"
+rootcapath = "/tmp/mqtt-ca.pem"
+cakeypath = "/tmp/mqtt-cakey.pem"
+certpath = "/tmp/mqtt-cert.pem"
+keypath = "/tmp/mqtt-key.pem"
+
+[sentry]
+dsn = "https://examplePublicKey@o0.ingest.sentry.io/0"
+enabled = false
+environment = "testing"
+samplerate = 0.0

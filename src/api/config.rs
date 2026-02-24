@@ -107,8 +107,11 @@ pub fn convert_config(config: *const ConfigFfi ) -> Option<Config> {
 pub fn mock_config() -> Config {
     Config {
         https: false,
-        base_url: String::from("localhost"),
-        port: Some(8118),
+        base_url: std::env::var("WC_TEST_HOST").unwrap_or_else(|_| String::from("localhost")),
+        port: Some(std::env::var("WC_TEST_PORT")
+            .ok()
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(8118)),
         version: String::from("v1")
     }
 }

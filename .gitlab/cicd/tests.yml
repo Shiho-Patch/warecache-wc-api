@@ -90,21 +90,8 @@ test:setup:
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
   script:
-    - echo "WCD_GENERAL_DEBUG=true" > test.env
-    - echo "WCD_API_ADDRESS='0.0.0.0'" >> test.env
-    - echo "WCD_API_PORT=8118" >> test.env
-    - echo "WCD_USERDB_ADDRESS='postgres-userdb'" >> test.env
-    - echo "WCD_USERDB_PORT='${USERDB_PORT}'" >> test.env
-    - echo "WCD_USERDB_DB='${USERDB_DB}'" >> test.env
-    - echo "WCD_USERDB_USER='${USERDB_USER}'" >> test.env
-    - echo "WCD_USERDB_PASS='${USERDB_PASSWORD}'" >> test.env
-    - echo "WCD_DB_ADDRESS='postgres-itemdb'" >> test.env
-    - echo "WCD_DB_PORT='${ITEMDB_PORT}'" >> test.env
-    - echo "WCD_DB_DB='${ITEMDB_DB}'" >> test.env
-    - echo "WCD_DB_USER='${ITEMDB_USER}'" >> test.env
-    - echo "WCD_DB_PASS='${ITEMDB_PASSWORD}'" >> test.env
-    - echo "WCD_LOG_OUTPUT='std'" >> test.env
-    - echo "WCD_LOG_LEVEL='debug'" >> test.env
+    - echo "WC_TEST_HOST=warecached" > test.env
+    - echo "WC_TEST_PORT=8118" >> test.env
     - RUSTFLAGS='--cfg cicd' cargo test --no-run
     - cargo install junitify
   cache:
@@ -124,62 +111,52 @@ test:setup:
     reports:
       dotenv: test.env
 
+# Build the all-in-one test environment image (postgres + mosquitto + warecached)
+test:build-env:
+  stage: test
+  image: $DOCKER_IMAGE
+  services:
+    - $DIND_IMAGE
+  tags:
+    - docker-priv
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        WARECACHE_TAG: nightly
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - Cargo.lock
+        - Cargo.toml
+        - .gitlab-ci.yml
+        - .gitlab/cicd/tests.yml
+        - ci/test-env/**/*
+  variables:
+    WARECACHE_TAG: staging
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker buildx create --use
+    - >-
+      docker buildx build --provenance false --pull
+      --build-arg WARECACHE_TAG=$WARECACHE_TAG
+      --cache-from ${CI_REGISTRY_IMAGE}/wc-test-env-cache:${CI_COMMIT_REF_SLUG}
+      --cache-to ${CI_REGISTRY_IMAGE}/wc-test-env-cache:${CI_COMMIT_REF_SLUG}
+      --tag ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG}
+      --push ci/test-env/
+
 .test_common:
   extends: .test_cache
-  needs: ["test:setup"]
+  needs: ["test:setup", "test:build-env"]
   stage: test
   image: $RUST_NIGHTLY_IMAGE
   tags:
     - docker
   services:
-    - name: postgres:18-alpine
-      alias: postgres-userdb
-      variables:
-        POSTGRES_DB: ${USERDB_DB}
-        POSTGRES_USER: ${USERDB_USER}
-        POSTGRES_PASSWORD: ${USERDB_PASSWORD}
-    - name: postgres:18-alpine
-      alias: postgres-itemdb
-      variables:
-        POSTGRES_DB: ${ITEMDB_DB}
-        POSTGRES_USER: ${ITEMDB_USER}
-        POSTGRES_PASSWORD: ${ITEMDB_PASSWORD}
-    - name: gitlab.slant.tech:5050/products/warecache/software/server-rust/warecache:${WARECACHE_IMAGE_TAG}
+    - name: ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG}
       alias: warecached
-      variables:
-        WCD_GENERAL_DEBUG: "true"
-        WCD_API_ADDRESS: "0.0.0.0"
-        WCD_API_PORT: "8118"
-        WCD_API_EXTERNURL: "http://warecached:8118"
-        WCD_API_ADMINUSER: "admin"
-        WCD_API_ADMINPASS: "admin"
-        WCD_API_RATELIMIT: false
-        WCD_USERDB_ADDRESS: postgres-userdb
-        WCD_USERDB_PORT: "${USERDB_PORT}"
-        WCD_USERDB_DB: "${USERDB_DB}"
-        WCD_USERDB_USER: "${USERDB_USER}"
-        WCD_USERDB_PASS: "${USERDB_PASSWORD}"
-        WCD_USERDB_CONNECTIONS: "4"
-        WCD_DB_ADDRESS: postgres-itemdb
-        WCD_DB_PORT: "${ITEMDB_PORT}"
-        WCD_DB_DB: "${ITEMDB_DB}"
-        WCD_DB_USER: "${ITEMDB_USER}"
-        WCD_DB_PASS: "${ITEMDB_PASSWORD}"
-        WCD_LOG_OUTPUT: "std"
-        WCD_LOG_LEVEL: "debug"
-        WCD_LOG_FILE: "wcd_debug.log"
-        WCD_MQTT_ADDRESS: "localhost"
-        WCD_MQTT_PORT: "8883"
-        WCD_MQTT_KEEPALIVE: "30"
-        WCD_MQTT_CLIENTID: "cicd-test-client"
-        WCD_MQTT_ROOTCAPATH: "/tmp/mqtt-ca.pem"
-        WCD_MQTT_CAKEYPATH: "/tmp/mqtt-cakey.pem"
-        WCD_MQTT_CERTPATH: "/tmp/mqtt-cert.pem"
-        WCD_MQTT_KEYPATH: "/tmp/mqtt-key.pem"
-        WCD_SENTRY_DSN: "https://examplePublicKey@o0.ingest.sentry.io/0"
-        WCD_SENTRY_ENABLED: "false"
-        WCD_SENTRY_ENVIRONMENT: "testing"
-        WCD_SENTRY_SAMPLERATE: "0.0"
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
     - apt-get update -yqq
@@ -194,16 +171,6 @@ test:setup:
   variables:
     FF_NETWORK_PER_BUILD: 1
     CI_DEBUG_SERVICES: "true"
-    WARECACHE_IMAGE_TAG: nightly
-    USERDB_DB: wc_userdb
-    USERDB_USER: warecached
-    USERDB_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
-    USERDB_PORT: 5432
-    ITEMDB_DB: wc_itemdb
-    ITEMDB_USER: warecached
-    ITEMDB_PASSWORD: NPyCF5bWbwv5gYMbvnU96J6xykJqLteSQ8LaWeZWY2365c3u
-    ITEMDB_PORT: 5432
-    POSTGRES_HOST_AUTH_METHOD: trust
 
 test:
   extends: .test_common
@@ -212,8 +179,6 @@ test:
     - command -v ${CARGO_HOME}/bin/junitify || cargo install junitify
   rules:
     - if: $CI_COMMIT_BRANCH == "staging"
-      variables:
-        WARECACHE_IMAGE_TAG: staging
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
@@ -224,6 +189,7 @@ test:
         - Cargo.toml
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
+        - ci/test-env/**/*
   script:
     - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --format=json -Z unstable-options --report-time > tmp.json
     - ${CARGO_HOME}/bin/junitify --out $CI_PROJECT_DIR/tests/ < tmp.json
