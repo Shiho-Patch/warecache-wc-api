@@ -7,6 +7,8 @@ integration tests.  The unit tests here verify object lifecycle and local-only
 operations.
 """
 
+import os
+
 import pytest
 
 from wc_api import Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj, WarecacheAPIError
@@ -95,15 +97,18 @@ class TestCacheIntegration:
     """These tests require a running warecache server."""
 
     def test_init_and_login(self):
-        cfg = ConfigFfi(base_url="localhost", port=8118)
+        host = os.environ.get("WC_TEST_HOST", "localhost")
+        port = int(os.environ.get("WC_TEST_PORT", "8118"))
+        cfg = ConfigFfi(base_url=host, port=port)
         with DataCache(config=cfg) as c:
             c.init()
             # login would need real credentials — skip in CI
             # c.login("admin", "password")
 
     def test_server_health(self):
-        cfg = ConfigFfi(base_url="localhost", port=8118)
-        # May return False if no server is running — that's fine
+        host = os.environ.get("WC_TEST_HOST", "localhost")
+        port = int(os.environ.get("WC_TEST_PORT", "8118"))
+        cfg = ConfigFfi(base_url=host, port=port)
         DataCache.check_server(cfg)
 
 

@@ -28,6 +28,11 @@ echo "PostgreSQL ready."
 
 # ── Mosquitto ────────────────────────────────────────────────
 mosquitto -c /mosquitto/config/mosquitto.conf -d
+sleep 1
+if ! pgrep -x mosquitto > /dev/null; then
+    echo "ERROR: Mosquitto failed to start. Check config/certs."
+    exit 1
+fi
 echo "Mosquitto started."
 
 # ── warecached ───────────────────────────────────────────────

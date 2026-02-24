@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Shared pytest fixtures for wc-api tests."""
 
+import os
+
 import pytest
 
 from wc_api import Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj
@@ -35,8 +37,10 @@ def sample_prj():
 
 @pytest.fixture
 def cache():
-    """Create a local-only DataCache (no server connection)."""
-    cfg = ConfigFfi(base_url="localhost", port=9999, https=False)
+    """Create a DataCache pointing at the test server."""
+    host = os.environ.get("WC_TEST_HOST", "localhost")
+    port = int(os.environ.get("WC_TEST_PORT", "8118"))
+    cfg = ConfigFfi(base_url=host, port=port, https=False)
     c = DataCache(config=cfg)
     yield c
     c.close()

@@ -58,6 +58,9 @@ COPY --from=cert-gen /certs/ca.crt     /mosquitto/config/ca.crt
 COPY --from=cert-gen /certs/server.key /mosquitto/config/server.key
 COPY --from=cert-gen /certs/server.crt /mosquitto/config/server.crt
 
+# Debian's mosquitto drops privileges to the mosquitto user
+RUN chown -R mosquitto:mosquitto /mosquitto/
+
 # warecached certs (paths must match wcd_config.toml [mqtt] section)
 COPY --from=cert-gen /certs/ca.crt     /tmp/mqtt-ca.pem
 COPY --from=cert-gen /certs/ca.key     /tmp/mqtt-cakey.pem
