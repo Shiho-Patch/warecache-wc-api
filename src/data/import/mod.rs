@@ -9,14 +9,16 @@ pub mod ffi;
 pub type CsvLine = HashMap<String, String>;
 // pub struct CsvLine(HashMap<String, String>);
 
-pub fn csv_to_hash(file: &str) -> Vec<CsvLine> {
+pub fn csv_to_hash(file: &str) -> Result<Vec<CsvLine>, String> {
     let mut lines: Vec<CsvLine> = vec![];
-    let mut reader = csv::Reader::from_path(file).unwrap();
+    let mut reader = csv::Reader::from_path(file)
+        .map_err(|e| format!("Failed to open CSV file '{}': {}", file, e))?;
     for result in reader.deserialize() {
-        let line: CsvLine = result.unwrap();
+        let line: CsvLine = result
+            .map_err(|e| format!("Failed to parse CSV line: {}", e))?;
         lines.push(line);
     }
-    return lines;
+    return Ok(lines);
 }
 
 // pub trait CsvImport {

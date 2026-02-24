@@ -1491,7 +1491,7 @@ pub extern "C" fn cache_get_prj_ipn_from_name( ptr: *mut *mut data::DataCache, q
 
 /// Get all Boms from project version
 #[no_mangle]
-pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ipn: u64, version: *mut c_char, boms: *mut *mut *mut boms::Bom ) -> usize {
+pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, boms: *mut *mut *mut boms::Bom ) -> usize {
     if ptr.is_null() || version.is_null() {
         return 0;
     }
@@ -1511,15 +1511,12 @@ pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ip
         *boms = ffi_boms.0;
     }
 
-    std::mem::forget(version);
-    let _ = version;
-
     return ffi_boms.1;
 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *mut c_char, boms: *mut *mut *mut c_char ) -> usize {
+pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, boms: *mut *mut *mut c_char ) -> usize {
     if ptr.is_null() || version.is_null() {
         return 0;
     }
@@ -1539,15 +1536,12 @@ pub extern "C" fn cache_get_bom_names_for_prj_version( ptr: *mut *mut data::Data
         *boms = ffi_boms.0;
     }
 
-    std::mem::forget(version);
-    let _ = version;
-
     return ffi_boms.1;
 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_bom_from_prj_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *mut c_char, name: *const c_char ) -> *mut *mut boms::Bom  {
+pub extern "C" fn cache_get_bom_from_prj_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, name: *const c_char ) -> *mut *mut boms::Bom  {
     if ptr.is_null() || version.is_null() || name.is_null() {
         return std::ptr::null_mut();
     }
@@ -2042,7 +2036,7 @@ pub extern "C" fn cache_is_selected_container( ptr: *mut *mut data::DataCache, i
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_char ) -> *mut *mut sensors::Sensor {
+pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *const c_char ) -> *mut *mut sensors::Sensor {
     if ptr.is_null() {
         return ptr::null_mut();
     }
@@ -2062,7 +2056,7 @@ pub extern "C" fn cache_get_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_c
 }
 
 #[no_mangle]
-pub extern "C" fn cache_select_sensor( ptr: *mut *mut data::DataCache, sn: *mut c_char ) -> bool {
+pub extern "C" fn cache_select_sensor( ptr: *mut *mut data::DataCache, sn: *const c_char ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -2137,21 +2131,18 @@ pub extern "C" fn cache_is_selected_sensor( ptr: *mut *mut data::DataCache, ipn:
 }
 
 #[no_mangle]
-pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn: *mut c_char, ptype: *const c_char, part_ipn: u64, quantity: u64) -> bool {
+pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn: *const c_char, ptype: *const c_char, part_ipn: u64, quantity: u64) -> bool {
     if ptr.is_null() {
         return false;
     }
 
-    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let serial_num_str = ffi_string::const_cchar_to_string(sn);
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
-
-
 
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
     }
-    std::mem::forget(sn);
 
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
@@ -2160,20 +2151,18 @@ pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn
     };
 
     let retval = cache_ref.write().unwrap().sensor.register(&config, &token, &serial_num_str, &ptype_str, part_ipn as i64, Some(quantity as i64));
-    std::mem::forget(serial_num_str);
-    std::mem::forget(ptype_str);
 
     return retval;
 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> bool {
+pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, sn: *const c_char) -> bool {
     if ptr.is_null() {
         return false;
     }
 
-    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let serial_num_str = ffi_string::const_cchar_to_string(sn);
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
@@ -2184,20 +2173,18 @@ pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, 
         None => return false
     };
 
-    std::mem::forget(sn);
     let retval = cache_ref.write().unwrap().sensor.unregister(&config, &token, &serial_num_str);
-    std::mem::forget(serial_num_str);
 
     return retval;
 }
 
 #[no_mangle]
-pub extern "C" fn cache_sensor_reset( ptr: *mut *mut data::DataCache, sn: *mut c_char) -> bool {
+pub extern "C" fn cache_sensor_reset( ptr: *mut *mut data::DataCache, sn: *const c_char) -> bool {
     if ptr.is_null() {
         return false;
     }
 
-    let serial_num_str = ffi_string::cchar_to_string(sn);
+    let serial_num_str = ffi_string::const_cchar_to_string(sn);
     let cache_ref: &mut data::DataCache;
     unsafe{
         cache_ref = &mut **ptr;
@@ -2208,9 +2195,7 @@ pub extern "C" fn cache_sensor_reset( ptr: *mut *mut data::DataCache, sn: *mut c
         None => return false
     };
 
-    std::mem::forget(sn);
     let retval = cache_ref.write().unwrap().sensor.reset(&config, &token, &serial_num_str);
-    std::mem::forget(serial_num_str);
 
     return retval;
 }
@@ -2272,7 +2257,7 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
 
 /// Get all sensors for a given part. Returns the number of sensors found, and stores the array in "sensors"
 #[no_mangle]
-pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, ptype: *mut c_char, ipn: u64, sensors: *mut *mut *mut *mut sensors::Sensor) -> usize {
+pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64, sensors: *mut *mut *mut *mut sensors::Sensor) -> usize {
     if ptr.is_null() || ptype.is_null() || sensors.is_null() {
         return 0;
     }
@@ -2282,7 +2267,7 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
         cache_ref = &mut **ptr;
     }
 
-    let ptype = ffi_string::cchar_to_string(ptype);
+    let ptype = ffi_string::const_cchar_to_string(ptype);
 
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
@@ -2313,7 +2298,7 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataCache, ptype: *mut c_char, ipn: u64, quantity: *mut u64) -> bool {
+pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataCache, ptype: *const c_char, ipn: u64, quantity: *mut u64) -> bool {
     if ptr.is_null() || ptype.is_null() || quantity.is_null() {
         return false;
     }
@@ -2323,7 +2308,7 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
         cache_ref = &mut **ptr;
     }
 
-    let ptype = ffi_string::cchar_to_string(ptype);
+    let ptype = ffi_string::const_cchar_to_string(ptype);
 
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
@@ -3996,6 +3981,63 @@ mod tests{
 
         std::mem::drop(read_lock);
         let _ = std::fs::remove_file(path);
+    }
+
+    /// Mimics the C test_integration_cache_file_ops exactly, going through FFI functions
+    #[test]
+    fn ffi_cache_file_ops_roundtrip() {
+        // Simulate accumulated state: create+use+free many caches first (like prior C tests)
+        for i in 0..20 {
+            let cfg = config::ConfigFfi {
+                https: false,
+                base_url: std::ffi::CString::new("localhost").unwrap().into_raw(),
+                port: 8080,
+                version: std::ffi::CString::new("v1").unwrap().into_raw(),
+            };
+            let c = new_cache(&cfg as *const _, 10, 10, 10);
+            assert!(!c.is_null());
+            let ptype = std::ffi::CString::new(format!("type_{}", i)).unwrap();
+            cache_add_part_type(c, ptype.as_ptr(), 10);
+            cache_select_part_type(c, ptype.as_ptr());
+            cache_unselect_part_type(c);
+            assert!(free_cache(c));
+        }
+
+        let cfg = config::ConfigFfi {
+            https: false,
+            base_url: std::ffi::CString::new("localhost").unwrap().into_raw(),
+            port: 8080,
+            version: std::ffi::CString::new("v1").unwrap().into_raw(),
+        };
+
+        let cache = new_cache(&cfg as *const _, 10, 10, 10);
+        assert!(!cache.is_null());
+
+        let opamp = std::ffi::CString::new("test_opamp").unwrap();
+        let resistor = std::ffi::CString::new("test_resistor").unwrap();
+        cache_add_part_type(cache, opamp.as_ptr(), 10);
+        cache_add_part_type(cache, resistor.as_ptr(), 20);
+
+        let filepath = std::ffi::CString::new("/tmp/wc_ffi_test_cache_dump.json").unwrap();
+        assert!(cache_dump_to_file(cache, filepath.as_ptr()));
+
+        let cfg2 = config::ConfigFfi {
+            https: false,
+            base_url: std::ffi::CString::new("localhost").unwrap().into_raw(),
+            port: 8080,
+            version: std::ffi::CString::new("v1").unwrap().into_raw(),
+        };
+        let cache2 = new_cache(&cfg2 as *const _, 10, 10, 10);
+        assert!(!cache2.is_null());
+
+        assert!(cache_load_from_file(cache2, filepath.as_ptr()));
+
+        let len = cache_part_type_len(cache2);
+        assert!(len >= 2, "Expected >= 2 part types, got {}", len);
+
+        assert!(free_cache(cache2));
+        assert!(free_cache(cache));
+        let _ = std::fs::remove_file("/tmp/wc_ffi_test_cache_dump.json");
     }
 
 }

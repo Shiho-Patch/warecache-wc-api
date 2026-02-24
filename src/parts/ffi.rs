@@ -606,78 +606,86 @@ pub extern "C" fn part_get_moq(ptr: *mut *mut parts::Part, dist_name: *mut *mut 
 
 #[no_mangle]
 pub extern "C" fn part_vec_sort_ipn(ptr: *mut *mut *mut parts::Part, len: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || len == 0 {
         return;
     }
-
-    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
-        Some(v) => v,
-        None => return
-    };
-
-    let sorted = parts::sort_ipn(&mut part_vec);
-
-    let retval = ffi_string::vec_to_dptr(sorted.clone());
     unsafe {
-        *ptr = retval.0;
+        let slice = std::slice::from_raw_parts_mut(ptr, len);
+        slice.sort_by(|a, b| {
+            let pa = &***a;
+            let pb = &***b;
+            if pa.ptype == pb.ptype {
+                pa.ipn.cmp(&pb.ipn)
+            }
+            else {
+                pa.ptype.cmp(&pb.ptype)
+            }
+        });
     }
-
 }
 
 #[no_mangle]
 pub extern "C" fn part_vec_sort_mfg(ptr: *mut *mut *mut parts::Part, len: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || len == 0 {
         return;
     }
-
-    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
-        Some(v) => v,
-        None => return
-    };
-
-    let sorted = parts::sort_mfg(&mut part_vec);
-
-    let retval = ffi_string::vec_to_dptr(sorted.clone());
     unsafe {
-        *ptr = retval.0;
+        let slice = std::slice::from_raw_parts_mut(ptr, len);
+        slice.sort_by(|a, b| {
+            let pa = &***a;
+            let pb = &***b;
+            if pa.ptype == pb.ptype {
+                pa.mfg.cmp(&pb.mfg)
+            }
+            else {
+                pa.ptype.cmp(&pb.ptype)
+            }
+        });
     }
 }
 
 #[no_mangle]
 pub extern "C" fn part_vec_sort_mpn(ptr: *mut *mut *mut parts::Part, len: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || len == 0 {
         return;
     }
-
-    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
-        Some(v) => v,
-        None => return
-    };
-
-    let sorted = parts::sort_mpn(&mut part_vec);
-
-    let retval = ffi_string::vec_to_dptr(sorted.clone());
     unsafe {
-        *ptr = retval.0;
+        let slice = std::slice::from_raw_parts_mut(ptr, len);
+        slice.sort_by(|a, b| {
+            let pa = &***a;
+            let pb = &***b;
+            if pa.ptype == pb.ptype {
+                pa.mpn.cmp(&pb.mpn)
+            }
+            else {
+                pa.ptype.cmp(&pb.ptype)
+            }
+        });
     }
 }
 
 #[no_mangle]
 pub extern "C" fn part_vec_sort_status(ptr: *mut *mut *mut parts::Part, len: usize) {
-    if ptr.is_null() {
+    if ptr.is_null() || len == 0 {
         return;
     }
-
-    let mut part_vec: Vec<parts::Part> = match ffi_string::dptr_to_vec(ptr, len) {
-        Some(v) => v,
-        None => return
-    };
-
-    let sorted = parts::sort_status(&mut part_vec);
-
-    let retval = ffi_string::vec_to_dptr(sorted.clone());
     unsafe {
-        *ptr = retval.0;
+        let slice = std::slice::from_raw_parts_mut(ptr, len);
+        slice.sort_by(|a, b| {
+            let pa = &***a;
+            let pb = &***b;
+            if pa.ptype == pb.ptype {
+                if pa.lifecycle == pb.lifecycle {
+                    pa.ipn.cmp(&pb.ipn)
+                }
+                else {
+                    pa.lifecycle.cmp(&pb.lifecycle)
+                }
+            }
+            else {
+                pa.ptype.cmp(&pb.ptype)
+            }
+        });
     }
 }
 

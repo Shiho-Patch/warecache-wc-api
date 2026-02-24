@@ -102,7 +102,7 @@ fn parse_fields(cache: &DataCache, line_src: CsvLine) -> Result<boms::Item, Stri
 /// Rquires name and version to be specified
 pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &str, project_ipn: i64) -> Result<i64, String> {
 
-    let lines = super::csv_to_hash(file);
+    let lines = super::csv_to_hash(file)?;
     let mut bom_version = boms::BomVersion::new(version);
     let mut seen = std::collections::BTreeSet::new();
 
@@ -181,7 +181,7 @@ pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, 
 
     let ipn = bom_search[0].ipn;
 
-    let lines = super::csv_to_hash(file);
+    let lines = super::csv_to_hash(file)?;
     let mut bom_version = boms::BomVersion::new(version);
     let mut seen = std::collections::BTreeSet::new();
 

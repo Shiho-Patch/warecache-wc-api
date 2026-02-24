@@ -74,7 +74,7 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
         let _ = cache.write().unwrap().part_type.new_ptype(ptype, None);
     }
 
-    let lines = super::csv_to_hash(file);
+    let lines = super::csv_to_hash(file)?;
 
     let config = cache.read().unwrap().config.clone();
     let token = match cache.read().unwrap().token.clone() {
