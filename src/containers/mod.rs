@@ -26,8 +26,7 @@ pub struct Container {
     pub ymax: u16,
     #[serde(deserialize_with = "any_key_map::deserialize")]
     #[serde(serialize_with = "any_key_map::serialize")]
-    pub sensors: HashMap<ContainerPos, Option<i64>>
-    // pub sensors: HashMap<ContainerPos, Option<Sensor>>
+    pub sensors: HashMap<ContainerPos, Option<String>>
 }
 
 /// Flat server representation of a registered container
@@ -56,7 +55,7 @@ impl Ord for Container {
 
 impl Container {
     pub fn new( container_type: &str, sn: &str, location: &str, xmax: u16, ymax: u16 ) -> Self {
-        let mut map: HashMap<ContainerPos, Option<i64>> = HashMap::with_capacity((xmax * ymax) as usize);
+        let mut map: HashMap<ContainerPos, Option<String>> = HashMap::with_capacity((xmax * ymax) as usize);
         for x in 0..xmax {
             for y in 0..ymax {
                 map.insert(ContainerPos { x: x, y: y }, None);
@@ -73,7 +72,7 @@ impl Container {
         }
     }
 
-    pub fn add_sensor( self: &mut Self, sensor: i64, xpos: u16, ypos: u16 ) -> Option<&mut Self> {
+    pub fn add_sensor( self: &mut Self, sensor_sn: &str, xpos: u16, ypos: u16 ) -> Option<&mut Self> {
         let cpos = ContainerPos {
             x: xpos,
             y: ypos
@@ -84,7 +83,7 @@ impl Container {
             return Some(self);
         }
         else if current.is_none() {
-            self.sensors.entry(cpos).and_modify(|e | {*e = Some(sensor)} );
+            self.sensors.entry(cpos).and_modify(|e | {*e = Some(sensor_sn.to_string())} );
         }
         else {
             return None
@@ -92,18 +91,13 @@ impl Container {
         return Some(self)
     }
 
-    // pub fn search_sensor( self: &Self, sensor_serial: &str) -> Option<&ContainerPos> {
-    //     self.sensors.iter()
-    //         .find_map(|(k, v)| if v.as_ref().is_some() && v.as_ref().unwrap().serial == sensor_serial { Some(k)} else {None})
-    // }
-
-    pub fn search_sensor( self: &Self, sensor_ipn: i64) -> Option<&ContainerPos> {
+    pub fn search_sensor( self: &Self, sensor_sn: &str) -> Option<&ContainerPos> {
         self.sensors.iter()
-            .find_map(|(k, v)| if v.is_some() && v.unwrap() == sensor_ipn { Some(k)} else {None})
+            .find_map(|(k, v)| if v.as_ref().is_some_and(|s| s == sensor_sn) { Some(k)} else {None})
     }
 
-    pub fn remove_sensor(self: &mut Self, sensor_ipn: i64 ) -> bool {
-        let sensor_pos = self.search_sensor(sensor_ipn);
+    pub fn remove_sensor(self: &mut Self, sensor_sn: &str ) -> bool {
+        let sensor_pos = self.search_sensor(sensor_sn);
         if sensor_pos.is_none() {
             return false;
         }
@@ -114,11 +108,9 @@ impl Container {
     }
 
     pub fn num_sensors(self: &Self ) -> usize {
-        let sensors = self.sensors.iter()
+        self.sensors.iter()
             .filter(|x| x.1.is_some())
-            .map(|x| x.1.unwrap())
-            .collect::<Vec<i64>>();
-        return sensors.len();
+            .count()
     }
 }
 
@@ -143,7 +135,7 @@ mod tests {
     #[test]
     fn test_container_add_sensor_valid() {
         let mut c = Container::new("Rack", "SN", "", 2, 2);
-        let result = c.add_sensor(42, 0, 0);
+        let result = c.add_sensor("SENS-42", 0, 0);
 
         assert!(result.is_some());
         assert_eq!(c.num_sensors(), 1);
@@ -152,8 +144,8 @@ mod tests {
     #[test]
     fn test_container_add_sensor_occupied() {
         let mut c = Container::new("Rack", "SN", "", 2, 2);
-        c.add_sensor(42, 0, 0);
-        let result = c.add_sensor(99, 0, 0);
+        c.add_sensor("SENS-42", 0, 0);
+        let result = c.add_sensor("SENS-99", 0, 0);
 
         // Occupied position returns None
         assert!(result.is_none());
@@ -163,9 +155,9 @@ mod tests {
     #[test]
     fn test_container_search_sensor_present() {
         let mut c = Container::new("Rack", "SN", "", 2, 2);
-        c.add_sensor(42, 1, 0);
+        c.add_sensor("SENS-42", 1, 0);
 
-        let pos = c.search_sensor(42);
+        let pos = c.search_sensor("SENS-42");
         assert!(pos.is_some());
         let p = pos.unwrap();
         assert_eq!(p.x, 1);
@@ -175,17 +167,17 @@ mod tests {
     #[test]
     fn test_container_search_sensor_absent() {
         let c = Container::new("Rack", "SN", "", 2, 2);
-        assert!(c.search_sensor(999).is_none());
+        assert!(c.search_sensor("NONEXISTENT").is_none());
     }
 
     #[test]
     fn test_container_remove_sensor() {
         let mut c = Container::new("Rack", "SN", "", 2, 2);
-        c.add_sensor(42, 0, 0);
+        c.add_sensor("SENS-42", 0, 0);
 
-        assert!(c.remove_sensor(42));
+        assert!(c.remove_sensor("SENS-42"));
         assert_eq!(c.num_sensors(), 0);
-        assert!(!c.remove_sensor(42)); // already removed
+        assert!(!c.remove_sensor("SENS-42")); // already removed
     }
 
     #[test]

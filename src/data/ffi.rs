@@ -1918,19 +1918,19 @@ pub extern "C" fn cache_container_get_sensor( ptr: *mut *mut data::DataCache, co
         None => return ptr::null_mut()
     };
 
-    let sensor_ipn = match container.sensors.get(&pos) {
+    let sensor_sn = match container.sensors.get(&pos) {
         Some(v) => {
             match v {
-                Some(ipn) => *ipn,
+                Some(sn) => sn.clone(),
                 None => return ptr::null_mut()
             }
         },
         None => return ptr::null_mut()
     };
 
-    // Sensor cache is keyed by serial, find sensor with matching part_ipn
-    match read_lock.sensor.iter().find(|s| s.value.part_ipn == Some(sensor_ipn)) {
-        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.value.clone())))),
+    // Sensor cache is keyed by serial number
+    match read_lock.sensor.get_value(&sensor_sn) {
+        Some(v) => return Box::into_raw(Box::new(Box::into_raw(Box::new(v.clone())))),
         None => return ptr::null_mut()
     }
 
@@ -1956,12 +1956,10 @@ pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCach
 
     let mut sensor_vec: Vec<sensors::Sensor> = vec![];
     for sensor in container.sensors.iter() {
-        if sensor.1.is_some() {
-            let ipn = sensor.1.unwrap();
-
-            // Sensor cache keyed by serial; find by part_ipn
-            match read_lock.sensor.iter().find(|s| s.value.part_ipn == Some(ipn)) {
-                Some(v) => sensor_vec.push(v.value.clone()),
+        if let Some(sn) = sensor.1 {
+            // Sensor cache is keyed by serial number
+            match read_lock.sensor.get_value(sn) {
+                Some(v) => sensor_vec.push(v.clone()),
                 None => return 0
             }
         }
