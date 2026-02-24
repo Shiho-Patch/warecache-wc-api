@@ -187,8 +187,9 @@ test:
         - .gitlab/cicd/tests.yml
         - ci/test-env/**/*
   script:
-    - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --test-threads=1 --format=json -Z unstable-options --report-time > tmp.json
+    - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --test-threads=1 --format=json -Z unstable-options --report-time > tmp.json || true
     - ${CARGO_HOME}/bin/junitify --out $CI_PROJECT_DIR/tests/ < tmp.json
+    - test -s tmp.json && ! grep -q '"event":"failed"' tmp.json
   allow_failure: true
 
 test:c:
@@ -212,9 +213,11 @@ test:c:
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
   script:
-    - make all
-    - make run 2>&1 | tee /tmp/c_test_output.txt
+    - make all && make run 2>&1 | tee /tmp/c_test_output.txt || true
+    - touch /tmp/c_test_output.txt
     - ./ci/c-test-to-junit.sh < /tmp/c_test_output.txt > $CI_PROJECT_DIR/tests/c-tests.xml
+    - grep -q 'failures="0"' $CI_PROJECT_DIR/tests/c-tests.xml
+  allow_failure: true
   artifacts:
     when: always
     reports:

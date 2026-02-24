@@ -88,7 +88,12 @@ python:test:
     - pip install --no-cache-dir pytest
     - pip install python/dist/*.whl
     - cp -r python/tests /tmp/wc_api_tests
-    - python -m pytest /tmp/wc_api_tests/ -v -m "not integration"
+    - python -m pytest /tmp/wc_api_tests/ -v -m "not integration" --junitxml=$CI_PROJECT_DIR/tests/python-tests.xml || true
+    - test -s $CI_PROJECT_DIR/tests/python-tests.xml && grep -q 'failures="0" errors="0"' $CI_PROJECT_DIR/tests/python-tests.xml
+  artifacts:
+    when: always
+    reports:
+      junit: $CI_PROJECT_DIR/tests/python-tests.xml
 
 python:test:integration:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:${PYTHON_VERSION}-slim
@@ -98,6 +103,7 @@ python:test:integration:
   needs:
     - job: "python:build: [linux-x86_64]"
       artifacts: true
+    - job: test:setup
     - job: test:build-env
   extends: .python_rules
   services:
@@ -114,7 +120,12 @@ python:test:integration:
     - pip install --no-cache-dir pytest
     - pip install python/dist/*.whl
     - cp -r python/tests /tmp/wc_api_tests
-    - python -m pytest /tmp/wc_api_tests/ -v -m "integration"
+    - python -m pytest /tmp/wc_api_tests/ -v -m "integration" --junitxml=$CI_PROJECT_DIR/tests/python-integration-tests.xml || true
+    - test -s $CI_PROJECT_DIR/tests/python-integration-tests.xml && grep -q 'failures="0" errors="0"' $CI_PROJECT_DIR/tests/python-integration-tests.xml
+  artifacts:
+    when: always
+    reports:
+      junit: $CI_PROJECT_DIR/tests/python-integration-tests.xml
 
 python:publish:
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.14-slim
