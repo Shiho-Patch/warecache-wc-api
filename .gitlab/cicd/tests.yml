@@ -191,6 +191,6 @@ test:
         - .gitlab/cicd/tests.yml
         - ci/test-env/**/*
   script:
-    - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --format=json -Z unstable-options --report-time > tmp.json
+    - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --test-threads=1 --format=json -Z unstable-options --report-time > tmp.json
     - ${CARGO_HOME}/bin/junitify --out $CI_PROJECT_DIR/tests/ < tmp.json
   allow_failure: true
