@@ -51,30 +51,30 @@ class TestCachePartTypes:
 class TestCachePartCrud:
     """Part CRUD requires authentication (server token)."""
 
-    def test_add_get_part(self, cache):
-        cache.add_part_type("cap", 256)
+    def test_add_get_part(self, auth_cache):
+        auth_cache.add_part_type("cap", 256)
         p = Part(q=10, ptype="cap", mpn="CAP-001", mfg="TDK")
-        ipn = cache.add_part("cap", p)
+        ipn = auth_cache.add_part("cap", p)
         assert ipn > 0
 
-        got = cache.get_part("cap", ipn)
+        got = auth_cache.get_part("cap", ipn)
         assert got.mpn == "CAP-001"
         p.close()
 
-    def test_get_part_from_mpn(self, cache):
-        cache.add_part_type("res", 256)
+    def test_get_part_from_mpn(self, auth_cache):
+        auth_cache.add_part_type("res", 256)
         p = Part(q=5, ptype="res", mpn="RES-UNIQUE", mfg="Vishay")
-        cache.add_part("res", p)
+        auth_cache.add_part("res", p)
 
-        got = cache.get_part_from_mpn("res", "RES-UNIQUE")
+        got = auth_cache.get_part_from_mpn("res", "RES-UNIQUE")
         assert got.mfg == "Vishay"
         p.close()
 
-    def test_remove_part(self, cache):
-        cache.add_part_type("ind", 256)
+    def test_remove_part(self, auth_cache):
+        auth_cache.add_part_type("ind", 256)
         p = Part(q=1, ptype="ind", mpn="IND-RM", mfg="Wurth")
-        ipn = cache.add_part("ind", p)
-        cache.remove_part("ind", ipn)
+        ipn = auth_cache.add_part("ind", p)
+        auth_cache.remove_part("ind", ipn)
         p.close()
 
 
@@ -99,17 +99,16 @@ class TestCacheIntegration:
     def test_init_and_login(self):
         host = os.environ.get("WC_TEST_HOST", "localhost")
         port = int(os.environ.get("WC_TEST_PORT", "8118"))
-        cfg = ConfigFfi(base_url=host, port=port)
+        cfg = ConfigFfi(base_url=host, port=port, https=False)
         with DataCache(config=cfg) as c:
             c.init()
-            # login would need real credentials — skip in CI
-            # c.login("admin", "password")
+            c.login("admin", "admin")
 
     def test_server_health(self):
         host = os.environ.get("WC_TEST_HOST", "localhost")
         port = int(os.environ.get("WC_TEST_PORT", "8118"))
-        cfg = ConfigFfi(base_url=host, port=port)
-        DataCache.check_server(cfg)
+        cfg = ConfigFfi(base_url=host, port=port, https=False)
+        assert DataCache.check_server_static(cfg) is True
 
 
 class TestRetrySmoke:

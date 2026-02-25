@@ -37,10 +37,23 @@ def sample_prj():
 
 @pytest.fixture
 def cache():
-    """Create a DataCache pointing at the test server."""
+    """Create a DataCache pointing at the test server (no auth)."""
     host = os.environ.get("WC_TEST_HOST", "localhost")
     port = int(os.environ.get("WC_TEST_PORT", "8118"))
     cfg = ConfigFfi(base_url=host, port=port, https=False)
     c = DataCache(config=cfg)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def auth_cache():
+    """Create an authenticated DataCache for integration tests."""
+    host = os.environ.get("WC_TEST_HOST", "localhost")
+    port = int(os.environ.get("WC_TEST_PORT", "8118"))
+    cfg = ConfigFfi(base_url=host, port=port, https=False)
+    c = DataCache(config=cfg)
+    c.init()
+    c.login("admin", "admin")
     yield c
     c.close()

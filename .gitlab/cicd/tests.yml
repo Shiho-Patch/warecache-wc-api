@@ -208,6 +208,7 @@ test:c:
     - apt-get update -yqq
     - apt-get install -yqq --no-install-recommends build-essential
   rules:
+    - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
     - if: $CI_PIPELINE_SOURCE != "merge_request_event"
@@ -220,6 +221,7 @@ test:c:
         - Makefile
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
+        - ci/test-env/**/*
   script:
     - make all && make run 2>&1 | tee /tmp/c_test_output.txt || true
     - touch /tmp/c_test_output.txt
