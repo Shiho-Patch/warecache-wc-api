@@ -76,6 +76,11 @@ class DataCache(OpaquePointer):
         if not lib.cache_login_with_ttl(self._ptr, string_to_ffi(user), string_to_ffi(password), ttl_seconds):
             raise WarecacheAuthError("Login with TTL failed")
 
+    def login_token(self, token: str) -> None:
+        self._check_alive()
+        if not lib.cache_login_token(self._ptr, string_to_ffi(token)):
+            raise WarecacheAuthError("API token login failed")
+
     @property
     def is_token_expired(self) -> bool:
         self._check_alive()

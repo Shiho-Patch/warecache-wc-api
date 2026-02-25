@@ -2395,6 +2395,72 @@ bool test_cache_login_null_safety(void) {
     return true;
 }
 
+bool test_cache_login_token_null_safety(void) {
+    /* NULL cache */
+    if (cache_login_token(NULL, "wc_test123")) return false;
+    /* NULL token */
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+    if (cache_login_token(cache, NULL)) {
+        free_cache(cache);
+        return false;
+    }
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_login_token_with_value(void) {
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+
+    bool result = cache_login_token(cache, "wc_test_fake_token_12345");
+
+    if (result) {
+        /* Server accepted the token: logged_in true, token stored with ttl=0 */
+        if (!cache_check_login(cache)) {
+            printf("Expected check_login true after successful token login\n");
+            free_cache(cache);
+            return false;
+        }
+        /* ttl=0 means token never expires client-side */
+        if (cache_is_token_expired(cache)) {
+            printf("Expected token not expired (ttl=0) after successful login\n");
+            free_cache(cache);
+            return false;
+        }
+        /* ttl=0 means remaining_seconds is -1 (no expiry) */
+        int64_t remaining = cache_get_token_remaining_seconds(cache);
+        if (remaining != -1) {
+            printf("Expected remaining_seconds -1 (no expiry), got %ld\n", (long)remaining);
+            free_cache(cache);
+            return false;
+        }
+    } else {
+        /* Server unreachable or rejected token: no token stored */
+        if (cache_check_login(cache)) {
+            printf("Expected check_login false after failed token login\n");
+            free_cache(cache);
+            return false;
+        }
+        /* No token → reports as expired */
+        if (!cache_is_token_expired(cache)) {
+            printf("Expected token expired after failed token login\n");
+            free_cache(cache);
+            return false;
+        }
+        /* No token → remaining is -1 */
+        int64_t remaining = cache_get_token_remaining_seconds(cache);
+        if (remaining != -1) {
+            printf("Expected remaining_seconds -1, got %ld\n", (long)remaining);
+            free_cache(cache);
+            return false;
+        }
+    }
+
+    free_cache(cache);
+    return true;
+}
+
 bool test_cache_invalidate_login(void) {
     DataCache **cache = make_local_cache();
     if (cache == NULL) return false;
@@ -6255,6 +6321,8 @@ int main(void) {
 
     printf("\n=== Cache Auth Tests ===\n");
     RUN_TEST(test_cache_login_null_safety);
+    RUN_TEST(test_cache_login_token_null_safety);
+    RUN_TEST(test_cache_login_token_with_value);
     RUN_TEST(test_cache_invalidate_login);
     RUN_TEST(test_cache_update_cfg);
     RUN_TEST(test_cache_update_cfg_null_safety);

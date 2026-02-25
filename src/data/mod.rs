@@ -262,6 +262,24 @@ impl DataCache {
         }
     }
 
+    /// Login with a pre-existing API token (validates against server).
+    /// The token is stored with ttl_seconds=0 (no client-side expiry).
+    pub fn login_token( self: &mut Self, token: &str ) -> bool {
+        let config = self.read().unwrap().config.clone();
+        let auth_token = api::auth::AuthToken::new(token.to_string(), 0);
+        match api::api_token::list(&config, &auth_token) {
+            Ok(_) => {
+                self.write().unwrap().token = Some(auth_token);
+                self.logged_in.store(true, Ordering::Relaxed);
+                return true;
+            },
+            Err(_) => {
+                self.logged_in.store(false, Ordering::Relaxed);
+                return false;
+            }
+        }
+    }
+
     /// Initialize cache if the remote server is available
     pub fn init( self: &mut Self ) -> bool {
         if !self.check_login() { return false; }

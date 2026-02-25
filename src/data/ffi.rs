@@ -82,6 +82,22 @@ pub extern "C" fn cache_login_with_ttl( ptr: *mut *mut data::DataCache, user: *c
 }
 
 #[no_mangle]
+pub extern "C" fn cache_login_token( ptr: *mut *mut data::DataCache, token: *const c_char ) -> bool {
+    if ptr.is_null() || token.is_null() {
+        return false;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let token_str = ffi_string::const_cchar_to_string(token);
+
+    return cache_ref.login_token(&token_str);
+}
+
+#[no_mangle]
 pub extern "C" fn cache_is_token_expired( ptr: *mut *mut data::DataCache ) -> bool {
     if ptr.is_null() {
         return true;
@@ -4038,6 +4054,55 @@ mod tests{
         assert!(free_cache(cache2));
         assert!(free_cache(cache));
         let _ = std::fs::remove_file("/tmp/wc_ffi_test_cache_dump.json");
+    }
+
+    /* ── cache_login_token null safety ─────────────────────────── */
+
+    #[test]
+    fn cache_login_token_null_cache(){
+        let token = ffi_string::string_to_cchar("wc_test123".to_string());
+        assert!(!cache_login_token(std::ptr::null_mut(), token));
+    }
+
+    #[test]
+    fn cache_login_token_null_token(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        assert!(!cache_login_token(dc_ptr, std::ptr::null()));
+    }
+
+    #[test]
+    fn cache_login_token_both_null(){
+        assert!(!cache_login_token(std::ptr::null_mut(), std::ptr::null()));
+    }
+
+    /* ── cache_login_token behavioral ─────────────────────────── */
+
+    #[test]
+    fn cache_login_token_with_value(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+
+        /* Call login_token with a token string — result depends on server availability */
+        let token = ffi_string::string_to_cchar("wc_test_fake_token_12345".to_string());
+        let result = cache_login_token(dc_ptr, token);
+
+        /* Verify post-login state matches the result */
+        let after_login = cache_check_login(dc_ptr);
+        let after_remaining = cache_get_token_remaining_seconds(dc_ptr);
+
+        if result {
+            /* Server accepted the token:
+             * logged_in must be true, token stored with ttl=0 (never expires) */
+            assert!(after_login, "check_login should be true after successful token login");
+            assert!(!cache_is_token_expired(dc_ptr), "token with ttl=0 should not be expired");
+            assert_eq!(after_remaining, -1, "ttl=0 means no expiry (-1)");
+        } else {
+            /* Server rejected or unreachable:
+             * logged_in must be false, no token stored */
+            assert!(!after_login, "check_login should be false after failed token login");
+            assert_eq!(after_remaining, -1, "remaining should be -1 with no token");
+        }
     }
 
 }
