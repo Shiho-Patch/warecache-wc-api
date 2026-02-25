@@ -132,13 +132,16 @@ python:test:integration:
       artifacts: true
       optional: true
     - job: test:build-env
+    - job: test
+      optional: true
   services:
     - name: ${CI_REGISTRY_IMAGE}/wc-test-env:${CI_COMMIT_REF_SLUG}
       alias: warecached
   variables:
-    FF_NETWORK_PER_BUILD: 1
+    FF_NETWORK_PER_BUILD: "true"
     WC_TEST_HOST: warecached
     WC_TEST_PORT: "8118"
+  resource_group: integration-tests
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_BRANCH == "staging"

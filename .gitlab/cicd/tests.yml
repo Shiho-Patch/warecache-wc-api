@@ -173,8 +173,9 @@ test:build-env:
       junit: $CI_PROJECT_DIR/tests/*.xml
 
   variables:
-    FF_NETWORK_PER_BUILD: 1
+    FF_NETWORK_PER_BUILD: "true"
     CI_DEBUG_SERVICES: "true"
+  resource_group: integration-tests
 
 test:
   extends: .test_common
@@ -202,7 +203,11 @@ test:
 
 test:c:
   extends: .test_common
-  needs: ["test:setup", "test:build-env"]
+  needs:
+    - job: test:setup
+    - job: test:build-env
+    - job: test
+      optional: true
   before_script:
     - export CARGO_HOME="${CARGO_HOME}"
     - apt-get update -yqq

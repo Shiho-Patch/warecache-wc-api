@@ -53,7 +53,7 @@ def auth_cache():
     port = int(os.environ.get("WC_TEST_PORT", "8118"))
     cfg = ConfigFfi(base_url=host, port=port, https=False)
     c = DataCache(config=cfg)
-    c.init()
     c.login("admin", "admin")
+    c.init()
     yield c
     c.close()

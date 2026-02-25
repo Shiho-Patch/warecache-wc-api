@@ -101,8 +101,8 @@ class TestCacheIntegration:
         port = int(os.environ.get("WC_TEST_PORT", "8118"))
         cfg = ConfigFfi(base_url=host, port=port, https=False)
         with DataCache(config=cfg) as c:
-            c.init()
             c.login("admin", "admin")
+            c.init()
 
     def test_server_health(self):
         host = os.environ.get("WC_TEST_HOST", "localhost")
