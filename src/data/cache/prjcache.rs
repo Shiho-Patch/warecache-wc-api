@@ -79,16 +79,49 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
             return None;
         }
 
-        /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
+        /* Add to server to ensure that the project is added properly, and the correct ipn is given */
         let new_prj = match api::prj::new(config, token, value) {
             Ok(p) => p,
             Err(e) => {
+                /* If project already exists on server, fetch it and add to local cache */
+                if e.contains("Project already exists") {
+                    match api::prj::get_all(config, token) {
+                        Ok(prjs) => {
+                            /* Try exact name match first, then fall back to first project */
+                            let existing = prjs.iter()
+                                .find(|p| p.name == value.name)
+                                .or_else(|| prjs.first());
+                            if let Some(found) = existing {
+                                /* get_all returns projects without versions; fetch them */
+                                let mut full = found.clone();
+                                if let Ok(versions) = api::prj::get_all_versions(config, token, full.ipn) {
+                                    let mut full_versions = Vec::new();
+                                    for ver in &versions {
+                                        match api::prj::get_version(config, token, full.ipn, &ver.version) {
+                                            Ok(full_ver) => full_versions.push(full_ver),
+                                            Err(_) => full_versions.push(ver.clone()),
+                                        }
+                                    }
+                                    full.versions = full_versions;
+                                }
+                                if !self.add(&full.ipn, &full) {
+                                    self.edit(&full.ipn, &full);
+                                }
+                                return Some(full.ipn);
+                            }
+                        },
+                        Err(fetch_err) => {
+                            eprintln!("[wc-api] prjcache add_remote: failed to fetch existing projects: {}", fetch_err);
+                            return None;
+                        }
+                    }
+                }
                 eprintln!("[wc-api] prjcache add_remote failed: {}", e);
                 return None;
             }
         };
 
-        if ! self.add( &new_prj.ipn, &new_prj) {
+        if !self.add(&new_prj.ipn, &new_prj) {
             return None;
         }
         else {

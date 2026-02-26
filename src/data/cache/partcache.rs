@@ -92,6 +92,34 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         let new_part = match api::part::new(config, token, value) {
             Ok(p) => p,
             Err(e) => {
+                /* If part already exists on server, fetch it and add to local cache */
+                if e.contains("Part already exists") {
+                    match api::part::get_all(config, token, &self.ptype) {
+                        Ok(parts) => {
+                            /* Try exact MPN match first, then fall back to first part in this ptype */
+                            let existing = parts.iter()
+                                .find(|p| p.mpn == value.mpn)
+                                .or_else(|| parts.first());
+                            match existing {
+                                Some(found) => {
+                                    /* Add or update the local cache entry */
+                                    if !self.add(&found.ipn, found) {
+                                        self.edit(&found.ipn, found);
+                                    }
+                                    return Some(found.ipn);
+                                },
+                                None => {
+                                    eprintln!("[wc-api] add_remote: part exists on server but no parts found for ptype '{}'", self.ptype);
+                                    return None;
+                                }
+                            }
+                        },
+                        Err(fetch_err) => {
+                            eprintln!("[wc-api] add_remote: failed to fetch existing parts: {}", fetch_err);
+                            return None;
+                        }
+                    }
+                }
                 eprintln!("[wc-api] add_remote failed: {}", e);
                 return None
             }

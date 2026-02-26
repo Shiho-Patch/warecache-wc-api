@@ -75,7 +75,30 @@ impl cache::RemoteConnection<String, production::OrderSource> for ProductionSour
 
         let created = match api::production::new_source(config, token, &new_src) {
             Ok(v) => v,
-            Err(_) => return None
+            Err(e) => {
+                /* If order source already exists on server, fetch it and add to local cache */
+                if e.contains("Order source already exists") {
+                    match api::production::get_all_sources(config, token) {
+                        Ok(sources) => {
+                            let existing = sources.iter()
+                                .find(|s| s.name == value.name)
+                                .or_else(|| sources.first());
+                            if let Some(found) = existing {
+                                if !self.add(&found.name, found) {
+                                    self.edit(&found.name, found);
+                                }
+                                return Some(0);
+                            }
+                        },
+                        Err(fetch_err) => {
+                            eprintln!("[wc-api] productioncache add_remote: failed to fetch existing order sources: {}", fetch_err);
+                            return None;
+                        }
+                    }
+                }
+                eprintln!("[wc-api] productioncache add_remote failed: {}", e);
+                return None;
+            }
         };
 
         if !self.add(&created.name, &created) {

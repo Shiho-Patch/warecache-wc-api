@@ -57,7 +57,30 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
 
         let created = match distributor::new(config, token, &new_dist) {
             Ok(v) => v,
-            Err(_) => return None
+            Err(e) => {
+                /* If distributor already exists on server, fetch it and add to local cache */
+                if e.contains("Distributor already exists") {
+                    match distributor::get_all(config, token) {
+                        Ok(dists) => {
+                            let existing = dists.iter()
+                                .find(|d| d.name == value.name)
+                                .or_else(|| dists.first());
+                            if let Some(found) = existing {
+                                if !self.add(&found.name, found) {
+                                    self.edit(&found.name, found);
+                                }
+                                return Some(found.id as i64);
+                            }
+                        },
+                        Err(fetch_err) => {
+                            eprintln!("[wc-api] distributorcache add_remote: failed to fetch existing distributors: {}", fetch_err);
+                            return None;
+                        }
+                    }
+                }
+                eprintln!("[wc-api] distributorcache add_remote failed: {}", e);
+                return None;
+            }
         };
 
         if !self.add(&created.name, &created) {

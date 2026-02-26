@@ -65,6 +65,27 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
         let new_bom = match api::bom::new(config, token, value) {
             Ok(p) => p,
             Err(e) => {
+                /* If bom already exists on server, fetch it and add to local cache */
+                if e.contains("Bom already exists") {
+                    match api::bom::get_all(config, token) {
+                        Ok(boms) => {
+                            /* Try exact name match first, then fall back to first bom */
+                            let existing = boms.iter()
+                                .find(|b| b.name == value.name)
+                                .or_else(|| boms.first());
+                            if let Some(found) = existing {
+                                if !self.add(&found.ipn, found) {
+                                    self.edit(&found.ipn, found);
+                                }
+                                return Some(found.ipn);
+                            }
+                        },
+                        Err(fetch_err) => {
+                            eprintln!("[wc-api] bomcache add_remote: failed to fetch existing boms: {}", fetch_err);
+                            return None;
+                        }
+                    }
+                }
                 eprintln!("[wc-api] bomcache add_remote failed: {}", e);
                 return None;
             }

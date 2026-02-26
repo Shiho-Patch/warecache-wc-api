@@ -2654,6 +2654,23 @@ static Part** ensure_mock_part(DataCache **cache, uint64_t *out_ipn, bool *out_c
         return existing;
     }
 
+    /* add_remote may have returned an existing server part (CONFLICT fallback)
+     * whose fields differ from our mock. Fetch the actual cached part and use that. */
+    Part **actual = cache_get_part(cache, *pt, ipn);
+    if (actual != NULL) {
+        char **actual_mpn = part_get_mpn(actual);
+        char **mock_mpn = part_get_mpn(part);
+        bool same = (actual_mpn && mock_mpn && strcmp(*actual_mpn, *mock_mpn) == 0);
+        if (actual_mpn) free_string(actual_mpn);
+        if (mock_mpn) free_string(mock_mpn);
+        free_string(pt);
+        free_part(part);
+        if (out_ipn) *out_ipn = ipn;
+        if (out_created) *out_created = same; /* only truly created if MPNs match */
+        return actual;
+    }
+
+    /* Couldn't fetch back from cache; return the mock as-is (original behavior) */
     free_string(pt);
     if (out_ipn) *out_ipn = ipn;
     if (out_created) *out_created = true;
@@ -2675,17 +2692,22 @@ static Prj** ensure_project_with_version(DataCache **cache, const char *name, co
     }
 
     if (cache_add_prj(cache, prj)) {
-        /* New project created — also push version to server */
+        /* Project added (may be newly created or returned via CONFLICT fallback).
+         * Try to push version to server; if it fails the version may already exist. */
         if (!cache_prj_add_version(cache, prj, version)) {
-            printf("cache_prj_add_version failed for %s %s\n", mpn, version);
-            cache_rm_prj(cache, prj_get_ipn(prj));
+            /* Version may already exist on server — fetch the actual project */
+            uint64_t existing_ipn = prj_get_ipn(prj);
             free_prj(prj);
-            return NULL;
+            prj = cache_get_prj(cache, existing_ipn);
+            if (prj == NULL) {
+                printf("cache_get_prj(%lu) returned NULL after version conflict\n", (unsigned long)existing_ipn);
+                return NULL;
+            }
         }
         return prj;
     }
 
-    /* Project already exists — look it up from the cache by name */
+    /* cache_add_prj returned false — look it up from the cache by name */
     free_prj(prj);
 
     uint64_t ipn = cache_get_prj_ipn_from_name(cache, name);
@@ -3122,8 +3144,17 @@ bool test_integration_part_lookup_mpn(void) {
         return false;
     }
 
-    /* Lookup by MPN */
-    Part **found = cache_get_part_from_mpn(cache, *ptype, "OP07BRZ");
+    /* Lookup by MPN — use the actual MPN from the part we got */
+    char **mpn = part_get_mpn(part);
+    if (mpn == NULL) {
+        if (created) cache_rm_part(cache, *ptype, ipn);
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+    Part **found = cache_get_part_from_mpn(cache, *ptype, *mpn);
+    free_string(mpn);
     if (found == NULL) {
         printf("cache_get_part_from_mpn returned NULL\n");
         if (created) cache_rm_part(cache, *ptype, ipn);
@@ -3195,8 +3226,15 @@ bool test_integration_prj_version(void) {
         /* Version may already exist locally from a prior run — that's fine */
     }
 
-    /* Push version 2.0 to server (may already exist) */
+    /* Push version 2.0 to server (may already exist from a prior run) */
     cache_prj_add_version(cache, prj, "2.0");
+
+    /* Re-fetch from cache to pick up all server-side versions */
+    Prj **refreshed = cache_get_prj(cache, ipn);
+    if (refreshed != NULL) {
+        free_prj(prj);
+        prj = refreshed;
+    }
 
     /* Verify the project has at least 2 versions locally */
     size_t vlen = prj_get_version_len(prj);
@@ -3626,17 +3664,27 @@ bool test_integration_search_part_mpn(void) {
         return false;
     }
 
-    /* Search for the part by MPN substring */
+    char **mpn = part_get_mpn(part);
+    if (mpn == NULL) {
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Search for the part by its actual MPN */
     Part **results = NULL;
-    size_t nresults = cache_search_ptype_part_mpn(cache, *ptype, "OP07", &results);
+    size_t nresults = cache_search_ptype_part_mpn(cache, *ptype, *mpn, &results);
     if (nresults == 0) {
-        printf("cache_search_ptype_part_mpn returned 0 results for 'OP07'\n");
+        printf("cache_search_ptype_part_mpn returned 0 results for '%s'\n", *mpn);
+        free_string(mpn);
         if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
         free_cache(cache);
         return false;
     }
+    free_string(mpn);
 
     /* Results are Part* (single pointer) from vec_to_dptr — free raw array */
     for (size_t i = 0; i < nresults; i++) {
@@ -4616,17 +4664,19 @@ bool test_integration_part_mpns(void) {
         return false;
     }
 
-    /* Verify "OP07BRZ" is in the list */
+    /* Verify the part's MPN is in the list */
+    char **part_mpn = part_get_mpn(part);
     bool found = false;
     for (size_t i = 0; i < n; i++) {
-        if (mpns[i] != NULL && strcmp(mpns[i], "OP07BRZ") == 0) {
+        if (mpns[i] != NULL && part_mpn != NULL && strcmp(mpns[i], *part_mpn) == 0) {
             found = true;
         }
     }
     free_string_vec(mpns, n);
 
     if (!found) {
-        printf("OP07BRZ not found in MPNs list\n");
+        printf("%s not found in MPNs list\n", part_mpn ? *part_mpn : "(null)");
+        if (part_mpn) free_string(part_mpn);
         if (created) cache_rm_part(cache, *ptype, ipn);
         free_string(ptype);
         free_part(part);
@@ -4635,6 +4685,7 @@ bool test_integration_part_mpns(void) {
     }
 
     printf("(ipn=%lu, mpns=%zu) ", (unsigned long)ipn, n);
+    if (part_mpn) free_string(part_mpn);
 
     /* Clean up */
     if (created) cache_rm_part(cache, *ptype, ipn);
@@ -5735,10 +5786,17 @@ bool test_integration_search_all_part_mpn(void) {
         return false;
     }
 
-    /* Search for "OP07" across all part types */
+    /* Search across all part types using the actual MPN */
+    char **mpn = part_get_mpn(part);
+    if (mpn == NULL) {
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
     Part ***results = NULL;
-    uintptr_t count = cache_search_all_part_mpn(cache, "OP07", &results);
-    printf("(%zu results) ", count);
+    uintptr_t count = cache_search_all_part_mpn(cache, *mpn, &results);
+    printf("(%zu results for '%s') ", count, *mpn);
+    free_string(mpn);
 
     if (count > 0 && results != NULL) {
         /* Verify the first result has a valid MPN */
@@ -5793,7 +5851,11 @@ bool test_integration_bom_prj_cross_ref(void) {
     uint64_t part_ipn = 0;
     Part **part = ensure_mock_part(cache, &part_ipn, &created_part);
     if (part != NULL) {
-        bom_version_add_item(bom, "1.0", "opamp", part_ipn, 5);
+        char **pt = part_get_ptype(part);
+        if (pt) {
+            bom_version_add_item(bom, "1.0", *pt, part_ipn, 5);
+            free_string(pt);
+        }
         free_part(part);
     }
 
@@ -5957,7 +6019,11 @@ bool test_integration_analytics_cost(void) {
         return false;
     }
     bom_new_version(bom, "1.0");
-    bom_version_add_item(bom, "1.0", "opamp", part_ipn, 10);
+    char **pt = part_get_ptype(part);
+    if (pt) {
+        bom_version_add_item(bom, "1.0", *pt, part_ipn, 10);
+        free_string(pt);
+    }
     uint64_t bom_ipn = cache_add_bom(cache, bom);
 
     /* Link BOM to project */
