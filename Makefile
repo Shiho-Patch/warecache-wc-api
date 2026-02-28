@@ -128,8 +128,8 @@ CXXFLAGS.RELEASE= -O2
 #OPTIONS += -fshrink-wrap -fhoist-adjacent-loads
 OPTIONS  += -fstack-protector -fstack-clash-protection -D_FORTIFY_SOURCES=2 -D_GNU_SOURCE 
 ifneq ($(OS), Windows)
-OPTIONS  += -fsanitize=undefined
-#OPTIONS  += -fsanitize=address 
+#OPTIONS  += -fsanitize=undefined
+#OPTIONS  += -fsanitize=address
 #OPTIONS  += -fsanitize=thread 
 endif
 
