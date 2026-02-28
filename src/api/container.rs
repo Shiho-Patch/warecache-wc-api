@@ -131,7 +131,15 @@ struct NewContainerRequest {
     container_type: String,
 }
 
+/// Validate that a serial number is exactly 32 lowercase hex characters.
+fn is_valid_serial_number(sn: &str) -> bool {
+    sn.len() == 32 && sn.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str, location: &str, container_type: &str ) -> Result<RegisteredContainer, String> {
+    if !is_valid_serial_number(serial_number) {
+        return Err(format!("Invalid serial number: must be exactly 32 hex characters"));
+    }
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
     let new_container = NewContainerRequest {
@@ -194,6 +202,10 @@ pub fn setup_container(
     container_type: &str,
     save_dir: &str,
 ) -> Result<(), String> {
+    if !is_valid_serial_number(sn) {
+        return Err(format!("Invalid serial number: must be exactly 32 hex characters"));
+    }
+
     let registered = get_new_cert(config, token, sn, location, container_type)?;
 
     let dir = std::path::Path::new(save_dir);
@@ -239,6 +251,25 @@ mod tests {
     }
 
     #[test]
+    fn test_serial_number_validation() {
+        /* Valid: exactly 32 hex characters */
+        assert!(is_valid_serial_number("0123456789abcdef0123456789abcdef"));
+        assert!(is_valid_serial_number("AABBCCDD00112233AABBCCDD00112233"));
+
+        /* Invalid: wrong length */
+        assert!(!is_valid_serial_number(""));
+        assert!(!is_valid_serial_number("0123456789abcdef"));
+        assert!(!is_valid_serial_number("0123456789abcdef0123456789abcdef0"));
+
+        /* Invalid: non-hex characters */
+        assert!(!is_valid_serial_number("0123456789abcdef0123456789abcdeg"));
+
+        /* Invalid: path traversal attempts */
+        assert!(!is_valid_serial_number("../../etc/cron.d/evil_payload__"));
+        assert!(!is_valid_serial_number("../../../tmp/attack____________"));
+    }
+
+    #[test]
     fn test_setup_container_bad_dir() {
         let config = config::Config {
             https: false,
@@ -247,10 +278,23 @@ mod tests {
             version: "v1".to_string(),
         };
         let token = auth::AuthToken::new("dummy".to_string(), 3600);
-        // Should fail because the directory doesn't exist (request will fail first,
-        // but if somehow the request succeeded, the dir check would catch it)
-        let result = setup_container(&config, &token, "SN", "loc", "type", "/nonexistent/path/abc123");
+        let valid_sn = "0123456789abcdef0123456789abcdef";
+        let result = setup_container(&config, &token, valid_sn, "loc", "type", "/nonexistent/path/abc123");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_setup_container_rejects_bad_serial() {
+        let config = config::Config {
+            https: false,
+            base_url: "localhost".to_string(),
+            port: Some(9999),
+            version: "v1".to_string(),
+        };
+        let token = auth::AuthToken::new("dummy".to_string(), 3600);
+        let result = setup_container(&config, &token, "../../etc/evil", "loc", "type", "/tmp");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("Invalid serial number"));
     }
 
     #[test]
