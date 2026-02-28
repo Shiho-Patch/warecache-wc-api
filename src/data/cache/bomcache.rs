@@ -65,11 +65,17 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
         let new_bom = match api::bom::new(config, token, value) {
             Ok(p) => p,
             Err(e) => {
-                /* If bom already exists on server, fetch it and add to local cache */
+                /* If bom already exists on server, look up in local cache first */
                 if e.contains("Bom already exists") {
+                    /* Search local cache by name — avoids re-fetching from server */
+                    let local_match = self.values().into_iter()
+                        .find(|b| b.name == value.name);
+                    if let Some(found) = local_match {
+                        return Some(found.ipn);
+                    }
+                    /* Not found locally; fetch from server as fallback */
                     match api::bom::get_all(config, token) {
                         Ok(boms) => {
-                            /* Try exact name match first, then fall back to first bom */
                             let existing = boms.iter()
                                 .find(|b| b.name == value.name)
                                 .or_else(|| boms.first());
@@ -93,11 +99,10 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
 
 
         if !self.add(&new_bom.ipn, &new_bom) {
-            return None;
+            /* Bom already in local cache (e.g. from init_remote); update and return IPN */
+            self.edit(&new_bom.ipn, &new_bom);
         }
-        else {
-            return Some(new_bom.ipn);
-        }
+        return Some(new_bom.ipn);
     }
 
     fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<boms::Bom> ) -> bool {

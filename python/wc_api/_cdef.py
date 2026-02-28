@@ -861,4 +861,10 @@ int64_t api_token_info_get_expires(struct ApiTokenInfo **ptr);
 bool free_api_token_info(struct ApiTokenInfo **ptr);
 
 bool free_api_token_info_vec(struct ApiTokenInfo ***ptr, uintptr_t len);
+
+struct CreateApiTokenResponse **cache_create_api_token(struct DataCache **ptr, struct CreateApiTokenRequest **request);
+
+uintptr_t cache_list_api_tokens(struct DataCache **ptr, struct ApiTokenInfo ****tokens_out);
+
+bool cache_revoke_api_token(struct DataCache **ptr, const char *label);
 """

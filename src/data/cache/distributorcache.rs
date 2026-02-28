@@ -58,8 +58,14 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
         let created = match distributor::new(config, token, &new_dist) {
             Ok(v) => v,
             Err(e) => {
-                /* If distributor already exists on server, fetch it and add to local cache */
+                /* If distributor already exists on server, look up in local cache first */
                 if e.contains("Distributor already exists") {
+                    let local_match = self.values().into_iter()
+                        .find(|d| d.name == value.name);
+                    if let Some(found) = local_match {
+                        return Some(found.id as i64);
+                    }
+                    /* Not found locally; fetch from server as fallback */
                     match distributor::get_all(config, token) {
                         Ok(dists) => {
                             let existing = dists.iter()

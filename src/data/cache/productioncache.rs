@@ -76,8 +76,14 @@ impl cache::RemoteConnection<String, production::OrderSource> for ProductionSour
         let created = match api::production::new_source(config, token, &new_src) {
             Ok(v) => v,
             Err(e) => {
-                /* If order source already exists on server, fetch it and add to local cache */
+                /* If order source already exists on server, look up in local cache first */
                 if e.contains("Order source already exists") {
+                    let local_match = self.values().into_iter()
+                        .find(|s| s.name == value.name);
+                    if local_match.is_some() {
+                        return Some(0);
+                    }
+                    /* Not found locally; fetch from server as fallback */
                     match api::production::get_all_sources(config, token) {
                         Ok(sources) => {
                             let existing = sources.iter()

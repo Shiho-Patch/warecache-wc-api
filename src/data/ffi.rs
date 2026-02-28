@@ -154,6 +154,109 @@ pub extern "C" fn cache_invalidate_login( ptr: *mut *mut data::DataCache ) {
 }
 
 #[no_mangle]
+pub extern "C" fn cache_create_api_token(
+    ptr: *mut *mut data::DataCache,
+    request: *mut *mut api::api_token::CreateApiTokenRequest,
+) -> *mut *mut api::api_token::CreateApiTokenResponse {
+    if ptr.is_null() || request.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return ptr::null_mut();
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return ptr::null_mut()
+    };
+
+    let req_ref: &api::api_token::CreateApiTokenRequest;
+    unsafe {
+        req_ref = & **request;
+    }
+
+    match api::api_token::create(&config, &token, req_ref) {
+        Ok(resp) => Box::into_raw(Box::new(Box::into_raw(Box::new(resp)))),
+        Err(_) => ptr::null_mut()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_list_api_tokens(
+    ptr: *mut *mut data::DataCache,
+    tokens_out: *mut *mut *mut *mut api::api_token::ApiTokenInfo,
+) -> usize {
+    if ptr.is_null() || tokens_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    match api::api_token::list(&config, &token) {
+        Ok(tokens) => {
+            let retval = ffi_string::vec_to_tptr::<api::api_token::ApiTokenInfo>(tokens);
+            unsafe {
+                *tokens_out = retval.0;
+            }
+            retval.1
+        },
+        Err(_) => 0
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn cache_revoke_api_token(
+    ptr: *mut *mut data::DataCache,
+    label: *const c_char,
+) -> bool {
+    if ptr.is_null() || label.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    let label_str = ffi_string::const_cchar_to_string(label);
+
+    match api::api_token::revoke(&config, &token, &label_str) {
+        Ok(_) => true,
+        Err(_) => false
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn cache_get_last_updated( ptr: *mut *mut data::DataCache ) -> i64 {
     if ptr.is_null() {
         return 0;

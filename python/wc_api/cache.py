@@ -18,6 +18,7 @@ from .part import Part
 from .prj import Prj
 from .production import OrderSource, ProducedProject, ProductionOrder
 from .sensor import Sensor
+from .api_token import ApiTokenRequest, ApiTokenResponse, ApiTokenInfo
 from .stock_history import PartStockHistory
 
 
@@ -122,6 +123,33 @@ class DataCache(OpaquePointer):
         self._check_alive()
         if not lib.cache_mark_clear(self._ptr):
             raise WarecacheAPIError("Failed to mark cache for clearing")
+
+    # ========================================================================
+    # API Tokens
+    # ========================================================================
+
+    def create_api_token(self, request: ApiTokenRequest) -> ApiTokenResponse:
+        self._check_alive()
+        ptr = lib.cache_create_api_token(self._ptr, request.raw)
+        if ptr == ffi.NULL:
+            raise WarecacheAPIError("Failed to create API token")
+        return ApiTokenResponse(ptr, owned=True)
+
+    def list_api_tokens(self) -> list[ApiTokenInfo]:
+        self._check_alive()
+        out = ffi.new("struct ApiTokenInfo ****")
+        length = lib.cache_list_api_tokens(self._ptr, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(ApiTokenInfo(out[0][i], owned=True))
+        return result
+
+    def revoke_api_token(self, label: str) -> None:
+        self._check_alive()
+        if not lib.cache_revoke_api_token(self._ptr, string_to_ffi(label)):
+            raise WarecacheAPIError(f"Failed to revoke API token '{label}'")
 
     # ========================================================================
     # Part types

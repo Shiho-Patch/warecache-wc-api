@@ -11,7 +11,10 @@ import os
 
 import pytest
 
-from wc_api import Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj, WarecacheAPIError
+from wc_api import (
+    ApiTokenRequest, ApiTokenResponse, ApiTokenInfo,
+    Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj, WarecacheAPIError,
+)
 
 
 class TestCacheCreation:
@@ -109,6 +112,45 @@ class TestCacheIntegration:
         port = int(os.environ.get("WC_TEST_PORT", "8118"))
         cfg = ConfigFfi(base_url=host, port=port, https=False)
         assert DataCache.check_server_static(cfg) is True
+
+
+@pytest.mark.integration
+class TestCacheApiTokenCrud:
+    """API token CRUD via the DataCache FFI layer."""
+
+    def test_create_list_revoke(self, auth_cache):
+        # Defensively clean up from previous runs
+        try:
+            auth_cache.revoke_api_token("py-test-token")
+        except WarecacheAPIError:
+            pass
+
+        # Create
+        req = ApiTokenRequest(label="py-test-token")
+        resp = auth_cache.create_api_token(req)
+        assert resp.label == "py-test-token"
+        assert resp.token is not None and len(resp.token) > 0
+        assert resp.created_at > 0
+        req.close()
+
+        # List — verify present
+        tokens = auth_cache.list_api_tokens()
+        labels = [t.label for t in tokens]
+        assert "py-test-token" in labels
+
+        # Revoke
+        auth_cache.revoke_api_token("py-test-token")
+
+        # List — verify absent
+        tokens2 = auth_cache.list_api_tokens()
+        labels2 = [t.label for t in tokens2]
+        assert "py-test-token" not in labels2
+
+        resp.close()
+
+    def test_revoke_nonexistent_raises(self, auth_cache):
+        with pytest.raises(WarecacheAPIError):
+            auth_cache.revoke_api_token("nonexistent-token-xyz-12345")
 
 
 class TestRetrySmoke:

@@ -83,50 +83,16 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         let new_prj = match api::prj::new(config, token, value) {
             Ok(p) => p,
             Err(e) => {
-                /* If project already exists on server, fetch it and add to local cache */
-                if e.contains("Project already exists") {
-                    match api::prj::get_all(config, token) {
-                        Ok(prjs) => {
-                            /* Try exact name match first, then fall back to first project */
-                            let existing = prjs.iter()
-                                .find(|p| p.name == value.name)
-                                .or_else(|| prjs.first());
-                            if let Some(found) = existing {
-                                /* get_all returns projects without versions; fetch them */
-                                let mut full = found.clone();
-                                if let Ok(versions) = api::prj::get_all_versions(config, token, full.ipn) {
-                                    let mut full_versions = Vec::new();
-                                    for ver in &versions {
-                                        match api::prj::get_version(config, token, full.ipn, &ver.version) {
-                                            Ok(full_ver) => full_versions.push(full_ver),
-                                            Err(_) => full_versions.push(ver.clone()),
-                                        }
-                                    }
-                                    full.versions = full_versions;
-                                }
-                                if !self.add(&full.ipn, &full) {
-                                    self.edit(&full.ipn, &full);
-                                }
-                                return Some(full.ipn);
-                            }
-                        },
-                        Err(fetch_err) => {
-                            eprintln!("[wc-api] prjcache add_remote: failed to fetch existing projects: {}", fetch_err);
-                            return None;
-                        }
-                    }
-                }
                 eprintln!("[wc-api] prjcache add_remote failed: {}", e);
                 return None;
             }
         };
 
         if !self.add(&new_prj.ipn, &new_prj) {
-            return None;
+            /* Project already in local cache (e.g. from init_remote); update and return IPN */
+            self.edit(&new_prj.ipn, &new_prj);
         }
-        else {
-            return Some(new_prj.ipn);
-        }
+        return Some(new_prj.ipn);
     }
 
     fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<prjs::Prj> ) -> bool {

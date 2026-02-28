@@ -662,7 +662,7 @@ pub fn mock_part() -> Part {
     let lifecycle = Lifecycle::Production;
     let ptype = String::from("opamp");
     let mfg = String::from("Texas Instruments");
-    let mpn = String::from("OP07");
+    let mpn = String::from("OP07CDR");
 
     let digikey = DistPart {
         dist_name: String::from("DigiKey"),
@@ -702,7 +702,7 @@ mod tests{
         let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
-        let mpn = String::from("OP07");
+        let mpn = String::from("OP07CDR");
 
         let digikey = DistPart {
             dist_name: String::from("DigiKey"),
@@ -736,7 +736,7 @@ mod tests{
 
     #[test]
     fn json_deserialize(){
-        let json = "[{\"ipn\":0,\"q\":123,\"lifecycle\":\"production\",\"ptype\":\"opamp\",\"mpn\":\"OP07BRZ\",\"mfg\":\"Analog Devices\",\"prjVersion\":null,\"prjIpn\":null,\"timeCreated\":\"2026-01-01T00:00:00Z\",\"timeModified\":\"2026-01-01T00:00:00Z\",\"dist\":{\"DigiKey\":{\"distName\":\"DigiKey\",\"distPn\":\"296-14626-6-ND\",\"ptype\":\"opamp\",\"partIpn\":0,\"prices\":[{\"price\":0.38,\"quantity\":1},{\"price\":0.263,\"quantity\":10},{\"price\":0.2344,\"quantity\":25},{\"price\":0.2024,\"quantity\":100},{\"price\":0.18724,\"quantity\":250},{\"price\":0.17806,\"quantity\":500},{\"price\":0.17051,\"quantity\":1000}]}},\"info\":{\"GBP\":\"600 kHz\",\"Input Voltage Offset\":\"60 µV\",\"Input Bias Current\":\"1.8 nA\",\"Package\":\"8-SOIC\"}}]".to_string();
+        let json = "[{\"ipn\":0,\"q\":123,\"lifecycle\":\"production\",\"ptype\":\"opamp\",\"mpn\":\"OP07CDR\",\"mfg\":\"Texas Instruments\",\"prjVersion\":null,\"prjIpn\":null,\"timeCreated\":\"2026-01-01T00:00:00Z\",\"timeModified\":\"2026-01-01T00:00:00Z\",\"dist\":{\"DigiKey\":{\"distName\":\"DigiKey\",\"distPn\":\"296-14626-6-ND\",\"ptype\":\"opamp\",\"partIpn\":0,\"prices\":[{\"price\":0.38,\"quantity\":1},{\"price\":0.263,\"quantity\":10},{\"price\":0.2344,\"quantity\":25},{\"price\":0.2024,\"quantity\":100},{\"price\":0.18724,\"quantity\":250},{\"price\":0.17806,\"quantity\":500},{\"price\":0.17051,\"quantity\":1000}]}},\"info\":{\"GBP\":\"600 kHz\",\"Input Voltage Offset\":\"60 µV\",\"Input Bias Current\":\"1.8 nA\",\"Package\":\"8-SOIC\"}}]".to_string();
         let dut = Part::from_json(&json).unwrap();
         assert_eq!(dut.q, 123);
     }

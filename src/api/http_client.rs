@@ -1,9 +1,22 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
 use reqwest;
 use chrono::{DateTime, Utc};
 
 const MAX_RETRIES: u32 = 3;
 const DEFAULT_RETRY_DELAY: Duration = Duration::from_secs(1);
+
+static TRACE_CHECKED: AtomicBool = AtomicBool::new(false);
+static TRACE_ENABLED: AtomicBool = AtomicBool::new(false);
+
+fn is_trace_enabled() -> bool {
+    if !TRACE_CHECKED.load(Ordering::Relaxed) {
+        let enabled = std::env::var("WC_API_TRACE").map(|v| v == "1").unwrap_or(false);
+        TRACE_ENABLED.store(enabled, Ordering::Relaxed);
+        TRACE_CHECKED.store(true, Ordering::Relaxed);
+    }
+    TRACE_ENABLED.load(Ordering::Relaxed)
+}
 
 pub fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
     headers.get(reqwest::header::RETRY_AFTER)
@@ -35,9 +48,17 @@ pub fn with_retry<F>(f: F) -> Result<reqwest::blocking::Response, String>
 where
     F: Fn() -> Result<reqwest::blocking::Response, reqwest::Error>,
 {
+    let trace = is_trace_enabled();
     for _attempt in 0..MAX_RETRIES {
+        let start = if trace { Some(Instant::now()) } else { None };
         match f() {
             Ok(response) => {
+                if trace {
+                    let elapsed = start.unwrap().elapsed();
+                    let method = response.url().path().to_string();
+                    let status = response.status().as_u16();
+                    eprintln!("[wc-api trace] {} {:>3} {:>6}ms", method, status, elapsed.as_millis());
+                }
                 if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
                     let delay = parse_retry_after(response.headers());
                     std::thread::sleep(delay);
@@ -46,6 +67,10 @@ where
                 return Ok(response);
             }
             Err(e) => {
+                if trace {
+                    let elapsed = start.unwrap().elapsed();
+                    eprintln!("[wc-api trace] CONNECT_ERR {:>6}ms {}", elapsed.as_millis(), e);
+                }
                 return Err(format!("Error with connecting to server: {}", e));
             }
         }

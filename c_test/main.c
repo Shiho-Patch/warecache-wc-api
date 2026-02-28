@@ -24,8 +24,8 @@
 Part** mock_part( void ){
     uint64_t q = 123;
     uint64_t status = 1;
-    char* mpn = "OP07BRZ";
-    char* mfg = "Analog Devices";
+    char* mpn = "OP07CDR";
+    char* mfg = "Texas Instruments";
     char* ptype = "opamp";
 
     Part** part = new_part(q, status, mpn, mfg, ptype);
@@ -155,7 +155,7 @@ bool test_part_getters(void) {
 
     /* mfg */
     char **mfg = part_get_mfg(part);
-    if (mfg == NULL || strcmp(*mfg, "Analog Devices") != 0) {
+    if (mfg == NULL || strcmp(*mfg, "Texas Instruments") != 0) {
         printf("mfg mismatch\n");
         free_part(part);
         return false;
@@ -164,7 +164,7 @@ bool test_part_getters(void) {
 
     /* mpn */
     char **mpn = part_get_mpn(part);
-    if (mpn == NULL || strcmp(*mpn, "OP07BRZ") != 0) {
+    if (mpn == NULL || strcmp(*mpn, "OP07CDR") != 0) {
         printf("mpn mismatch\n");
         free_part(part);
         return false;
@@ -5408,6 +5408,158 @@ bool test_api_token_null_safety(void) {
     return true;
 }
 
+bool test_integration_api_token_crud(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Defensively revoke in case a previous run left it behind */
+    cache_revoke_api_token(cache, "c-test-token");
+
+    /* ── Create ── */
+    struct CreateApiTokenRequest **req = new_api_token_request_ffi("c-test-token", 0);
+    if (req == NULL) {
+        printf("new_api_token_request_ffi returned NULL\n");
+        free_cache(cache);
+        return false;
+    }
+
+    struct CreateApiTokenResponse **resp = cache_create_api_token(cache, req);
+    free_api_token_request(req);
+    if (resp == NULL) {
+        printf("cache_create_api_token returned NULL\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify response fields */
+    char **resp_label = api_token_response_get_label(resp);
+    if (resp_label == NULL || strcmp(*resp_label, "c-test-token") != 0) {
+        printf("response label mismatch\n");
+        if (resp_label) free_string(resp_label);
+        free_api_token_response(resp);
+        free_cache(cache);
+        return false;
+    }
+    free_string(resp_label);
+
+    char **resp_token = api_token_response_get_token(resp);
+    if (resp_token == NULL || *resp_token == NULL || strlen(*resp_token) == 0) {
+        printf("response token is null or empty\n");
+        if (resp_token) free_string(resp_token);
+        free_api_token_response(resp);
+        free_cache(cache);
+        return false;
+    }
+    free_string(resp_token);
+
+    int64_t created_at = api_token_response_get_created_at(resp);
+    if (created_at <= 0) {
+        printf("response created_at <= 0\n");
+        free_api_token_response(resp);
+        free_cache(cache);
+        return false;
+    }
+    free_api_token_response(resp);
+
+    /* ── List — verify "c-test-token" appears ── */
+    struct ApiTokenInfo ***list_out = NULL;
+    uintptr_t count = cache_list_api_tokens(cache, &list_out);
+    if (count == 0) {
+        printf("cache_list_api_tokens returned 0\n");
+        free_cache(cache);
+        return false;
+    }
+
+    bool found = false;
+    for (uintptr_t i = 0; i < count; i++) {
+        char **lbl = api_token_info_get_label(list_out[i]);
+        if (lbl != NULL && strcmp(*lbl, "c-test-token") == 0) {
+            found = true;
+            free_string(lbl);
+            break;
+        }
+        if (lbl) free_string(lbl);
+    }
+    free_api_token_info_vec(list_out, count);
+
+    if (!found) {
+        printf("c-test-token not found in list\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* ── Revoke ── */
+    if (!cache_revoke_api_token(cache, "c-test-token")) {
+        printf("cache_revoke_api_token returned false\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* ── List again — verify "c-test-token" is absent ── */
+    struct ApiTokenInfo ***list_out2 = NULL;
+    uintptr_t count2 = cache_list_api_tokens(cache, &list_out2);
+    bool still_present = false;
+    for (uintptr_t i = 0; i < count2; i++) {
+        char **lbl = api_token_info_get_label(list_out2[i]);
+        if (lbl != NULL && strcmp(*lbl, "c-test-token") == 0) {
+            still_present = true;
+            free_string(lbl);
+            break;
+        }
+        if (lbl) free_string(lbl);
+    }
+    if (count2 > 0) free_api_token_info_vec(list_out2, count2);
+
+    if (still_present) {
+        printf("c-test-token still present after revoke\n");
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_api_token_null_safety(void) {
+    /* Create with NULL cache */
+    struct CreateApiTokenRequest **req = new_api_token_request_ffi("test", 0);
+    if (cache_create_api_token(NULL, req) != NULL) {
+        free_api_token_request(req);
+        return false;
+    }
+
+    /* Create with NULL request */
+    DataCache **cache = make_local_cache();
+    if (cache_create_api_token(cache, NULL) != NULL) {
+        free_api_token_request(req);
+        free_cache(cache);
+        return false;
+    }
+    free_api_token_request(req);
+
+    /* List with NULL cache */
+    struct ApiTokenInfo ***out = NULL;
+    if (cache_list_api_tokens(NULL, &out) != 0) {
+        free_cache(cache);
+        return false;
+    }
+
+    /* Revoke with NULL cache */
+    if (cache_revoke_api_token(NULL, "x")) {
+        free_cache(cache);
+        return false;
+    }
+
+    /* Revoke with NULL label */
+    if (cache_revoke_api_token(cache, NULL)) {
+        free_cache(cache);
+        return false;
+    }
+
+    free_cache(cache);
+    return true;
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  *  Part vec operations — real functional tests
  * ──────────────────────────────────────────────────────────────────────────── */
@@ -6405,6 +6557,7 @@ int main(void) {
     RUN_TEST(test_api_token_response_getters);
     RUN_TEST(test_api_token_info_getters);
     RUN_TEST(test_api_token_null_safety);
+    RUN_TEST(test_cache_api_token_null_safety);
 
     printf("\n=== Part Vec & Free Tests ===\n");
     RUN_TEST(test_part_dist_pb_len);
@@ -6485,6 +6638,8 @@ int main(void) {
     printf("\n=== Integration: Part Vec Sort ===\n");
     RUN_TEST(test_integration_part_vec_sort);
 
+    printf("\n=== Integration: API Token Cache CRUD ===\n");
+    RUN_TEST(test_integration_api_token_crud);
 
     printf("\n========================================\n");
     printf("Results: %d/%d passed", total - failures, total);

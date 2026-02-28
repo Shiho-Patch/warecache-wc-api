@@ -802,7 +802,7 @@ mod tests {
         let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
-        let mpn = String::from("OP07");
+        let mpn = String::from("OP07CDR");
 
         let digikey = parts::DistPart::new("DigiKey", "296-14626-6-ND");
 
@@ -838,7 +838,7 @@ mod tests {
         let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
-        let mpn = String::from("OP07");
+        let mpn = String::from("OP07CDR");
 
         let part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
         let expected_json = part.clone().to_json();
@@ -861,7 +861,7 @@ mod tests {
         let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
-        let mpn = String::from("OP07");
+        let mpn = String::from("OP07CDR");
 
         let mut part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 
@@ -886,7 +886,7 @@ mod tests {
         let lifecycle = Lifecycle::Production;
         let ptype = String::from("opamp");
         let mfg = String::from("Texas Instruments");
-        let mpn = String::from("OP07");
+        let mpn = String::from("OP07CDR");
 
         let mut part = parts::Part::new(ipn, q, lifecycle, ptype, mfg, mpn);
 

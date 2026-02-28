@@ -49,7 +49,19 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
                     return Err(String::from("Client user is not allowed to create new parts"));
                 },
                 reqwest::StatusCode::CONFLICT => {
-                    return Err(String::from("Part already exists"));
+                    /* Server returns the existing part on conflict */
+                    match response.json::<parts::Part>() {
+                        Ok(existing) => {
+                            return Ok(existing);
+                        }
+                        Err(e) => {
+                            return Err(format!("Part already exists but server failed to return existing part: {}", e));
+                        }
+                    }
+                },
+                reqwest::StatusCode::UNPROCESSABLE_ENTITY => {
+                    let body = response.text().unwrap_or_default();
+                    return Err(format!("Part exists under a different type: {}", body));
                 },
                 _ => {
                     return Err(String::from("Unexpected error response from server"));
@@ -400,7 +412,7 @@ mod integration_tests {
         let token = server_token(&cfg);
         let p1 = parts::mock_part();
         let mut p2 = parts::mock_part();
-        p2.mpn = String::from("OP07BRZ-ALT");
+        p2.mpn = String::from("OP07CDR-ALT");
 
         let created1 = new(&cfg, &token, &p1).unwrap();
         let created2 = new(&cfg, &token, &p2).unwrap();
@@ -434,12 +446,12 @@ mod integration_tests {
         let p = parts::mock_part();
         let mut created = new(&cfg, &token, &p).unwrap();
 
-        created.mpn = String::from("OP07BRZ-EDITED");
+        created.mpn = String::from("OP07CDR-EDITED");
         let edit_result = edit(&cfg, &token, &created);
         assert!(edit_result.is_ok());
 
         let fetched = get(&cfg, &token, &created.ptype, created.ipn).unwrap();
-        assert_eq!(fetched.mpn, "OP07BRZ-EDITED");
+        assert_eq!(fetched.mpn, "OP07CDR-EDITED");
 
         rm(&cfg, &token, &created.ptype, created.ipn).unwrap();
     }

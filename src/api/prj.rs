@@ -38,7 +38,15 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) 
                     return Err(String::from("Client user is not allowed to create new projects"));
                 },
                 reqwest::StatusCode::CONFLICT => {
-                    return Err(String::from("Project already exists"));
+                    /* Server returns the existing project on conflict */
+                    match response.json::<prjs::Prj>() {
+                        Ok(existing) => {
+                            return Ok(existing);
+                        }
+                        Err(e) => {
+                            return Err(format!("Project already exists but server failed to return existing project: {}", e));
+                        }
+                    }
                 },
                 _ => {
                     return Err(String::from("Unexpected error response from server"));
@@ -311,7 +319,15 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
                     return Err(String::from("Client user is not allowed to create new project versions"));
                 },
                 reqwest::StatusCode::CONFLICT => {
-                    return Err(String::from("Project version already exists"));
+                    /* Server returns the existing project version on conflict */
+                    match response.json::<prjs::PrjVersion>() {
+                        Ok(existing) => {
+                            return Ok(existing);
+                        }
+                        Err(e) => {
+                            return Err(format!("Project version already exists but server failed to return existing version: {}", e));
+                        }
+                    }
                 },
                 _ => {
                     return Err(String::from("Unexpected error response from server"));

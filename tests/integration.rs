@@ -131,8 +131,8 @@ fn test_integration_part_lookup_mpn() {
     /* Lookup by MPN */
     let read = cache.read().unwrap();
     let inner = read.part_type.get_value(&ptype).unwrap();
-    let found = inner.iter().find(|item| item.value.mpn == "OP07");
-    assert!(found.is_some(), "should find part by MPN OP07");
+    let found = inner.iter().find(|item| item.value.mpn == "OP07CDR");
+    assert!(found.is_some(), "should find part by MPN OP07CDR");
     assert_eq!(found.unwrap().key, ipn);
     std::mem::drop(read);
 
