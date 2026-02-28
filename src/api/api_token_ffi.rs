@@ -31,11 +31,7 @@ pub extern "C" fn new_api_token_request_ffi(
 
 #[no_mangle]
 pub extern "C" fn free_api_token_request( ptr: *mut *mut CreateApiTokenRequest ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    let _ = ffi_string::from_dptr(&ptr);
-    return true;
+    ffi_string::free_dptr(ptr)
 }
 
 #[no_mangle]
@@ -91,11 +87,7 @@ pub extern "C" fn api_token_response_get_expires( ptr: *mut *mut CreateApiTokenR
 
 #[no_mangle]
 pub extern "C" fn free_api_token_response( ptr: *mut *mut CreateApiTokenResponse ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    let _ = ffi_string::from_dptr(&ptr);
-    return true;
+    ffi_string::free_dptr(ptr)
 }
 
 #[no_mangle]
@@ -151,11 +143,7 @@ pub extern "C" fn api_token_info_get_expires( ptr: *mut *mut ApiTokenInfo ) -> i
 
 #[no_mangle]
 pub extern "C" fn free_api_token_info( ptr: *mut *mut ApiTokenInfo ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    let _ = ffi_string::from_dptr(&ptr);
-    return true;
+    ffi_string::free_dptr(ptr)
 }
 
 #[no_mangle]
@@ -163,7 +151,7 @@ pub extern "C" fn free_api_token_info_vec( ptr: *mut *mut *mut ApiTokenInfo, len
     if ptr.is_null() {
         return false;
     }
-    return ffi_string::free_boxed_vec(ptr, len);
+    return ffi_string::free_vec(ptr, len);
 }
 
 

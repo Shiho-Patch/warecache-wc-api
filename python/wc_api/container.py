@@ -37,7 +37,7 @@ class Container(OpaquePointer):
         self._check_alive()
         out = ffi.new("char**")
         lib.container_get_serial(self._ptr, out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     @property
     def ipn(self) -> int:

@@ -75,12 +75,21 @@ pub extern "C" fn free_item( ptr: *mut *mut boms::Item  ) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn free_bom_vec( ptr: *mut *mut *mut boms::Bom, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    return ffi_string::free_vec(ptr, len);
+}
+
+#[no_mangle]
 pub extern "C" fn free_item_vec( ptr: *mut *mut *mut boms::Item, len: usize ) -> bool {
     if ptr.is_null() {
         return false;
     }
 
-    return ffi_string::free_boxed_vec(ptr, len);
+    return ffi_string::free_vec(ptr, len);
 }
 
 #[no_mangle]

@@ -14,6 +14,10 @@ pub extern "C" fn new_part(
         ptype: *const c_char,
     ) -> *mut *mut parts::Part {
 
+    if mpn.is_null() || mfg.is_null() || ptype.is_null() {
+        return std::ptr::null_mut();
+    }
+
     let part: *mut *mut parts::Part;
 
     let mfg_string = ffi_string::const_cchar_to_string(mfg);
@@ -38,16 +42,15 @@ pub extern "C" fn free_part( ptr: *mut *mut parts::Part  ) -> bool {
     if ptr.is_null() {
         return false;
     }
-    // unsafe {
-    //     let reference = Box::from_raw(ptr);
-    //     if (*reference).is_null() {
-    //         return false;
-    //     }
-    //     else {
-    //         let _ = Box::from_raw(*reference);
-    //     }
-    // }
-    let _ = ffi_string::from_dptr(&ptr);
+    unsafe {
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
+        }
+        else {
+            let _ = Box::from_raw(*reference);
+        }
+    }
     return true;
 }
 
@@ -57,7 +60,7 @@ pub extern "C" fn free_part_vec( ptr: *mut *mut *mut parts::Part, len: usize ) -
         return false;
     }
 
-    return ffi_string::free_boxed_vec(ptr, len);
+    return ffi_string::free_vec(ptr, len);
 }
 
 /* Serialize the part */

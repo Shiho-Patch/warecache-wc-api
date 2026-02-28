@@ -35,11 +35,7 @@ pub extern "C" fn new_user_ffi(
 
 #[no_mangle]
 pub extern "C" fn free_user( ptr: *mut *mut User ) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    let _ = ffi_string::from_dptr(&ptr);
-    return true;
+    ffi_string::free_dptr(ptr)
 }
 
 #[no_mangle]
@@ -47,7 +43,7 @@ pub extern "C" fn free_user_vec( ptr: *mut *mut *mut User, len: usize ) -> bool 
     if ptr.is_null() {
         return false;
     }
-    return ffi_string::free_boxed_vec(ptr, len);
+    return ffi_string::free_vec(ptr, len);
 }
 
 #[no_mangle]

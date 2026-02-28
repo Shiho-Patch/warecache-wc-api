@@ -204,59 +204,17 @@ pub extern "C" fn order_source_get_contact_info(ptr: *mut *mut production::Order
 
 #[no_mangle]
 pub extern "C" fn free_production_order_vec(ptr: *mut *mut *mut production::ProductionOrder, len: usize) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    unsafe {
-        let outer = Vec::from_raw_parts(ptr, len, len);
-        for dptr in outer {
-            if !dptr.is_null() {
-                let inner = Box::from_raw(dptr);
-                if !(*inner).is_null() {
-                    let _ = Box::from_raw(*inner);
-                }
-            }
-        }
-    }
-    true
+    ffi_string::free_vec(ptr, len)
 }
 
 #[no_mangle]
 pub extern "C" fn free_order_source_vec(ptr: *mut *mut *mut production::OrderSource, len: usize) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    unsafe {
-        let outer = Vec::from_raw_parts(ptr, len, len);
-        for dptr in outer {
-            if !dptr.is_null() {
-                let inner = Box::from_raw(dptr);
-                if !(*inner).is_null() {
-                    let _ = Box::from_raw(*inner);
-                }
-            }
-        }
-    }
-    true
+    ffi_string::free_vec(ptr, len)
 }
 
 #[no_mangle]
 pub extern "C" fn free_produced_project_vec(ptr: *mut *mut *mut production::ProducedProject, len: usize) -> bool {
-    if ptr.is_null() {
-        return false;
-    }
-    unsafe {
-        let outer = Vec::from_raw_parts(ptr, len, len);
-        for dptr in outer {
-            if !dptr.is_null() {
-                let inner = Box::from_raw(dptr);
-                if !(*inner).is_null() {
-                    let _ = Box::from_raw(*inner);
-                }
-            }
-        }
-    }
-    true
+    ffi_string::free_vec(ptr, len)
 }
 
 // ─── ProducedProject ─────────────────────────────────────────

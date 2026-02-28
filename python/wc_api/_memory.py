@@ -13,22 +13,28 @@ from ._ffi import ffi, lib, _libc_ffi, libc
 # Strings
 # ---------------------------------------------------------------------------
 
-def string_from_ffi(char_pp: object, *, free: bool = True) -> Optional[str]:
+def string_from_ffi(char_pp: object, *, free: bool = True, outparam: bool = False) -> Optional[str]:
     """Convert a ``char**`` returned by Rust into a Python ``str``.
 
-    If *free* is True the Rust-allocated string is freed via ``free_string``.
+    If *free* is True the Rust-allocated string is freed.
+    When *outparam* is True, only the inner ``char*`` is Rust-allocated
+    (the outer ``char**`` is caller-owned), so ``free_cstring`` is used.
+    When False (default), both levels are Rust-allocated, so ``free_string`` is used.
     Returns ``None`` when the pointer is NULL.
     """
     if char_pp == ffi.NULL or char_pp is None:
         return None
     cstr = char_pp[0]
     if cstr == ffi.NULL:
-        if free:
+        if free and not outparam:
             lib.free_string(char_pp)
         return None
     val = ffi.string(cstr).decode("utf-8")
     if free:
-        lib.free_string(char_pp)
+        if outparam:
+            lib.free_cstring(cstr)
+        else:
+            lib.free_string(char_pp)
     return val
 
 

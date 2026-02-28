@@ -31,7 +31,7 @@ class Bom(OpaquePointer):
         self._check_alive()
         out = ffi.new("char**")
         lib.bom_get_name(self._ptr, out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     @property
     def ipn(self) -> int:
@@ -65,7 +65,7 @@ class Bom(OpaquePointer):
         self._check_alive()
         out = ffi.new("char**")
         lib.bom_get_latest_version_name(self._ptr, out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     @property
     def version_count(self) -> int:
@@ -117,7 +117,7 @@ class Bom(OpaquePointer):
         if length == 0:
             raise WarecacheAPIError("Failed to serialize Bom to JSON")
         val = ffi.string(s[0]).decode("utf-8")
-        lib.free_string(s)
+        lib.free_cstring(s[0])
         return val
 
     @classmethod

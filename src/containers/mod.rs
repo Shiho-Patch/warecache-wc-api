@@ -73,16 +73,17 @@ impl Container {
     }
 
     pub fn add_sensor( self: &mut Self, sensor_sn: &str, xpos: u16, ypos: u16 ) -> Option<&mut Self> {
+        if xpos > self.xmax || ypos > self.ymax {
+            return Some(self);
+        }
+
         let cpos = ContainerPos {
             x: xpos,
             y: ypos
         };
 
-        let current = self.sensors.get(&cpos).unwrap();
-        if xpos > self.xmax || ypos > self.ymax {
-            return Some(self);
-        }
-        else if current.is_none() {
+        let current = self.sensors.get(&cpos)?;
+        if current.is_none() {
             self.sensors.entry(cpos).and_modify(|e | {*e = Some(sensor_sn.to_string())} );
         }
         else {

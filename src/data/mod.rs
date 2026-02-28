@@ -440,22 +440,6 @@ impl DataCache {
         write_lock.last_updated = Some(Utc::now());
     }
 
-    /// Login with a configurable TTL (in seconds). Pass 0 for no expiry.
-    pub fn login_with_ttl( self: &mut Self, user: &str, pass: &str, _ttl_seconds: i64 ) -> bool {
-        let config = self.read().unwrap().config.clone();
-        match api::auth::login(&config, user, pass) {
-            Ok(token) => {
-                self.write().unwrap().token = Some(token);
-                self.logged_in.store(true, Ordering::Relaxed);
-                return true;
-            },
-            Err(_) => {
-                self.logged_in.store(false, Ordering::Relaxed);
-                return false;
-            }
-        }
-    }
-
     /// Get a clone of the current config.
     pub fn get_config( self: &Self ) -> api::config::Config {
         self.read().unwrap().config.clone()

@@ -261,7 +261,7 @@ pub extern "C" fn get_prj_insufficient_stock( ptr: *mut *mut data::DataCache, pr
 }
 
 #[no_mangle]
-pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, ptype: *const c_char, parts: *mut *mut *mut parts::Part, status: crate::lifecycle::Lifecycle ) -> usize {
+pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, ptype: *const c_char, parts: *mut *mut *mut *mut parts::Part, status: crate::lifecycle::Lifecycle ) -> usize {
     if ptr.is_null() || ptype.is_null() {
         return 0;
     }
@@ -278,7 +278,7 @@ pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, pty
         Err(_e) => return 0
     };
 
-    let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
+    let retval = ffi_string::vec_to_tptr::<parts::Part>(part_vec);
     if !parts.is_null() {
         unsafe {
             *parts = retval.0;
@@ -289,7 +289,7 @@ pub extern "C" fn get_ptype_parts_lifecycle( ptr: *mut *mut data::DataCache, pty
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, parts: *mut *mut *mut parts::Part, status: crate::lifecycle::Lifecycle ) -> i64 {
+pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, parts: *mut *mut *mut *mut parts::Part, status: crate::lifecycle::Lifecycle ) -> i64 {
     if ptr.is_null() || prj.is_null() || version.is_null() {
         return -1;
     }
@@ -321,7 +321,7 @@ pub extern "C" fn cache_get_prj_part_for_lifecycle(ptr: *mut *mut data::DataCach
         return part_vec.len().try_into().unwrap();
     }
 
-    let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
+    let retval = ffi_string::vec_to_tptr::<parts::Part>(part_vec);
     unsafe {
         *parts = retval.0;
     }

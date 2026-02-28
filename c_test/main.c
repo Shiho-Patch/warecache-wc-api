@@ -99,6 +99,7 @@ bool test_json_parsing(void) {
     }
 
     Part** json_part = part_from_json(json);
+    free(json);
     free_part( part );
 
     if( json_part != NULL && *json_part != NULL){
@@ -368,6 +369,7 @@ bool test_bom_json_parsing(void) {
     }
 
     Bom** parsed = bom_from_json(json);
+    free(json);
     if (parsed == NULL || *parsed == NULL) {
         printf("bom_from_json failed\n");
         free_bom(bom);
@@ -396,7 +398,7 @@ bool test_bom_getters(void) {
         free_bom(bom);
         return false;
     }
-    free_string(&name);
+    free_cstring(name);
 
     /* IPN — 0 since not from server */
     uint64_t ipn = bom_get_ipn(bom);
@@ -456,7 +458,7 @@ bool test_bom_version_management(void) {
         free_bom(bom);
         return false;
     }
-    free_string(&latest);
+    free_cstring(latest);
 
     /* Remove a version */
     if (!bom_rm_version(bom, "v1")) {
@@ -577,6 +579,7 @@ bool test_prj_json_parsing(void) {
     }
 
     Prj **parsed = prj_from_json(json);
+    free(json);
     if (parsed == NULL || *parsed == NULL) {
         printf("prj_from_json failed\n");
         free_prj(prj);
@@ -600,7 +603,7 @@ bool test_prj_getters(void) {
         free_prj(prj);
         return false;
     }
-    free_string(&name);
+    free_cstring(name);
 
     /* Part Number */
     char *pn = NULL;
@@ -610,7 +613,7 @@ bool test_prj_getters(void) {
         free_prj(prj);
         return false;
     }
-    free_string(&pn);
+    free_cstring(pn);
 
     /* IPN */
     uint64_t ipn = prj_get_ipn(prj);
@@ -662,7 +665,7 @@ bool test_prj_version_management(void) {
         free_prj(prj);
         return false;
     }
-    free_string(&latest);
+    free_cstring(latest);
 
     /* Get version author */
     char *author = NULL;
@@ -672,7 +675,7 @@ bool test_prj_version_management(void) {
         free_prj(prj);
         return false;
     }
-    free_string(&author);
+    free_cstring(author);
 
     /* Remove version */
     if (!prj_rm_version(prj, "v1")) {
@@ -902,7 +905,7 @@ bool test_container_getters(void) {
         free_container(container);
         return false;
     }
-    free_string(&serial);
+    free_cstring(serial);
 
     /* IPN — default 0 */
     uint64_t ipn = container_get_ipn(container);
@@ -1033,13 +1036,14 @@ bool test_part_moq(void) {
     /* Should be 1 (only one distributor, MOQ = 1) */
     if (overall_moq != 1) {
         printf("Expected overall MOQ 1, got %lu\n", (unsigned long)overall_moq);
+        if (*dist_name != NULL) free_cstring(*dist_name);
         free(dist_name);
         free_part(part);
         return false;
     }
     /* dist_name should now point to "DigiKey" */
     if (*dist_name != NULL) {
-        free(*dist_name);
+        free_cstring(*dist_name);
     }
     free(dist_name);
 
@@ -1056,13 +1060,16 @@ bool test_part_string_setters(void) {
     Part **source = new_part(0, 0, "new_mpn", "new_mfg", "new_ptype");
     if (source == NULL) { free_part(part); return false; }
 
-    /* Set ptype: get from source, set on target */
+    /* Set ptype: get from source, set on target.
+     * The setter consumes the inner *char via CString::from_raw,
+     * but the outer char** Box wrapper must be freed separately. */
     char **src_ptype = part_get_ptype(source);
     if (!part_set_ptype(part, src_ptype)) {
         printf("part_set_ptype failed\n");
         free_part(part); free_part(source);
         return false;
     }
+    free(src_ptype);
     char **got_ptype = part_get_ptype(part);
     if (got_ptype == NULL || strcmp(*got_ptype, "new_ptype") != 0) {
         printf("ptype not set correctly\n");
@@ -1078,6 +1085,7 @@ bool test_part_string_setters(void) {
         free_part(part); free_part(source);
         return false;
     }
+    free(src_mfg);
     char **got_mfg = part_get_mfg(part);
     if (got_mfg == NULL || strcmp(*got_mfg, "new_mfg") != 0) {
         printf("mfg not set correctly\n");
@@ -1093,6 +1101,7 @@ bool test_part_string_setters(void) {
         free_part(part); free_part(source);
         return false;
     }
+    free(src_mpn);
     char **got_mpn = part_get_mpn(part);
     if (got_mpn == NULL || strcmp(*got_mpn, "new_mpn") != 0) {
         printf("mpn not set correctly\n");
@@ -1475,8 +1484,7 @@ bool test_cache_config_retrieval(void) {
         return false;
     }
 
-    /* Note: no free_config FFI exists; small leak acceptable in test */
-
+    free_config(config);
     free_cache(cache);
     return true;
 }
@@ -2388,8 +2396,7 @@ bool test_api_retry_smoke(void) {
 bool test_cache_login_null_safety(void) {
     /* NULL cache */
     if (cache_login(NULL, "user", "pass")) return false;
-    if (cache_login_with_ttl(NULL, "user", "pass", 3600)) return false;
-    if (cache_check_login(NULL)) return false;
+if (cache_check_login(NULL)) return false;
     if (!cache_is_token_expired(NULL)) return false; /* NULL = expired */
     if (cache_get_token_remaining_seconds(NULL) != -1) return false; /* NULL = -1 */
     return true;
@@ -2506,15 +2513,18 @@ bool test_cache_update_cfg(void) {
     }
     if (config->https != true) {
         printf("Expected https=true after update\n");
+        free_config(config);
         free_cache(cache);
         return false;
     }
     if (config->port != 9999) {
         printf("Expected port=9999 after update, got %u\n", config->port);
+        free_config(config);
         free_cache(cache);
         return false;
     }
 
+    free_config(config);
     free_cache(cache);
     return true;
 }
@@ -2967,7 +2977,7 @@ bool test_integration_bom_crud(void) {
     size_t name_len = bom_get_name(fetched, &name);
     if (name_len == 0 || strcmp(name, "Test BOM") != 0) {
         printf("BOM name mismatch: %s\n", name ? name : "(null)");
-        if (name) free_string(&name);
+        if (name) free_cstring(name);
         free_bom(fetched);
         free_bom(bom);
         cache_rm_prj(cache, (uint64_t)prj_ipn);
@@ -2975,7 +2985,7 @@ bool test_integration_bom_crud(void) {
         free_cache(cache);
         return false;
     }
-    free_string(&name);
+    free_cstring(name);
 
     /* Clean up: remove BOM and test project */
     cache_rm_bom(cache, ipn);
@@ -3029,13 +3039,13 @@ bool test_integration_prj_crud(void) {
     size_t name_len = prj_get_name(fetched, &name);
     if (name_len == 0 || strcmp(name, "Test Project") != 0) {
         printf("Prj name mismatch: %s\n", name ? name : "(null)");
-        if (name) free_string(&name);
+        if (name) free_cstring(name);
         free_prj(fetched);
         free_prj(prj);
         free_cache(cache);
         return false;
     }
-    free_string(&name);
+    free_cstring(name);
 
     /* Remove */
     cache_rm_prj(cache, ipn);
@@ -3256,12 +3266,12 @@ bool test_integration_prj_version(void) {
     }
     if (strcmp(latest, "2.0") != 0) {
         printf("Expected latest version '2.0', got '%s'\n", latest);
-        free_string(&latest);
+        free_cstring(latest);
         free_prj(prj);
         free_cache(cache);
         return false;
     }
-    free_string(&latest);
+    free_cstring(latest);
 
     printf("(ipn=%lu, %zu versions) ", (unsigned long)ipn, vlen);
 
@@ -3520,7 +3530,7 @@ bool test_integration_listing_ops(void) {
             break;
         }
     }
-    free(ipns);
+    free_u64_vec(ipns, ipn_count);
     if (!found) {
         printf("our IPN %lu not found in part IPN list\n", (unsigned long)ipn);
         if (created) cache_rm_part(cache, *ptype, ipn);
@@ -3542,10 +3552,7 @@ bool test_integration_listing_ops(void) {
         return false;
     }
     /* Free the parts array */
-    for (size_t i = 0; i < parts_count; i++) {
-        free_part(all_parts[i]);
-    }
-    free(all_parts);
+    free_part_vec(all_parts, parts_count);
 
     /* Create a project to test project listings */
     Prj **prj = new_prj("ListingTestPrj", "LIST-PN-001");
@@ -3581,7 +3588,7 @@ bool test_integration_listing_ops(void) {
         free_cache(cache);
         return false;
     }
-    free(prj_ipns);
+    free_u64_vec(prj_ipns, prj_count);
 
     /* Get project names */
     char **prj_names = NULL;
@@ -3673,7 +3680,7 @@ bool test_integration_search_part_mpn(void) {
     }
 
     /* Search for the part by its actual MPN */
-    Part **results = NULL;
+    Part ***results = NULL;
     size_t nresults = cache_search_ptype_part_mpn(cache, *ptype, *mpn, &results);
     if (nresults == 0) {
         printf("cache_search_ptype_part_mpn returned 0 results for '%s'\n", *mpn);
@@ -3686,19 +3693,15 @@ bool test_integration_search_part_mpn(void) {
     }
     free_string(mpn);
 
-    /* Results are Part* (single pointer) from vec_to_dptr — free raw array */
-    for (size_t i = 0; i < nresults; i++) {
-        free(results[i]);
-    }
-    free(results);
+    /* Results are Part** (double-boxed) from vec_to_tptr — free with free_part_vec */
+    free_part_vec(results, nresults);
 
     /* Search with non-matching query */
-    Part **empty_results = NULL;
+    Part ***empty_results = NULL;
     size_t empty_n = cache_search_ptype_part_mpn(cache, *ptype, "ZZZNONEXISTENT", &empty_results);
     if (empty_n != 0) {
         printf("Expected 0 results for non-existent MPN, got %zu\n", empty_n);
-        for (size_t i = 0; i < empty_n; i++) free(empty_results[i]);
-        free(empty_results);
+        free_part_vec(empty_results, empty_n);
     }
 
     printf("(found in %zu results) ", nresults);
@@ -3779,7 +3782,7 @@ bool test_integration_bom_version_items(void) {
     size_t name_len = bom_get_name(fetched, &name);
     if (name_len == 0 || strcmp(name, "Test BOM") != 0) {
         printf("BOM name mismatch: %s\n", name ? name : "(null)");
-        if (name) free_string(&name);
+        if (name) free_cstring(name);
         free_bom(fetched);
         cache_rm_bom(cache, bom_ipn);
         free_bom(bom);
@@ -3788,7 +3791,7 @@ bool test_integration_bom_version_items(void) {
         free_cache(cache);
         return false;
     }
-    free_string(&name);
+    free_cstring(name);
 
     /* Check version count — server creates BOM without versions,
      * so test the local BOM which has the version added by mock_bom_c */
@@ -3835,7 +3838,7 @@ bool test_integration_bom_version_items(void) {
         free_cache(cache);
         return false;
     }
-    free(bom_ipns);
+    free_u64_vec(bom_ipns, bom_ipn_count);
 
     printf("(bom=%lu local_vers=%zu bom_count=%zu bom_ipns=%zu) ",
            (unsigned long)bom_ipn, local_ver_len, bom_count, bom_ipn_count);
@@ -3994,10 +3997,10 @@ bool test_integration_sync_boms(void) {
             if (name && strcmp(name, "SyncBom") == 0) {
                 bom_ipn = ipns[i];
                 bom = candidate;
-                free_string(&name);
+                free_cstring(name);
                 break;
             }
-            if (name) free_string(&name);
+            if (name) free_cstring(name);
             free_bom(candidate);
         }
         if (nipns > 0) free_u64_vec(ipns, nipns);
@@ -4462,14 +4465,14 @@ bool test_integration_prj_edit(void) {
     prj_get_name(fetched, &name);
     if (name == NULL || strcmp(name, "EditTestPrj") != 0) {
         printf("Prj name mismatch after edit: %s\n", name ? name : "(null)");
-        if (name) free_string(&name);
+        if (name) free_cstring(name);
         free_prj(fetched);
         cache_rm_prj(cache, ipn);
         free_prj(prj);
         free_cache(cache);
         return false;
     }
-    free_string(&name);
+    free_cstring(name);
 
     printf("(ipn=%lu) ", (unsigned long)ipn);
 
@@ -4603,7 +4606,7 @@ bool test_integration_toplevel_prjs(void) {
             break;
         }
     }
-    free(ipns);
+    free_u64_vec(ipns, ipn_count);
 
     if (!found) {
         printf("our IPN %lu not in toplevel list\n", (unsigned long)ipn);
@@ -5607,10 +5610,11 @@ bool test_part_vec_sort_null_safety(void) {
 bool test_vec_free_null_safety(void) {
     /* All vec free functions with NULL should return false and not crash */
     if (free_part_vec(NULL, 0)) return false;
+    if (free_bom_vec(NULL, 0)) return false;
+    if (free_prj_vec(NULL, 0)) return false;
     if (free_item_vec(NULL, 0)) return false;
     if (free_container_vec(NULL, 0)) return false;
     if (free_sensor_vec(NULL, 0)) return false;
-    if (free_toplevel_ipn_vec(NULL, 0)) return false;
     if (free_partquantity(NULL)) return false;
     if (free_vec_partquantity(NULL, 0)) return false;
     return true;
@@ -5633,7 +5637,7 @@ bool test_cache_container_ops_local(void) {
     }
 
     /* Get all containers — should be empty */
-    Container **containers = NULL;
+    Container ***containers = NULL;
     uintptr_t cnt = cache_get_all_containers(cache, &containers);
     if (cnt != 0) {
         printf("Expected 0 from get_all_containers, got %zu\n", cnt);
@@ -5674,7 +5678,7 @@ bool test_cache_container_ops_local(void) {
     }
 
     /* Get all sensors for non-existent container */
-    Sensor **sensors = NULL;
+    Sensor ***sensors = NULL;
     uintptr_t scnt = cache_container_get_all_sensors(cache, 99999, &sensors);
     if (scnt != 0) {
         printf("Expected 0 sensors for non-existent container, got %zu\n", scnt);
@@ -5742,7 +5746,7 @@ bool test_cache_sensor_ops_local(void) {
     }
 
     /* Get all sensors — should be empty */
-    Sensor **sensors = NULL;
+    Sensor ***sensors = NULL;
     uintptr_t cnt = cache_get_all_sensors(cache, &sensors);
     if (cnt != 0) {
         printf("Expected 0 from get_all_sensors, got %zu\n", cnt);
@@ -6026,7 +6030,7 @@ bool test_integration_bom_prj_cross_ref(void) {
 
     /* Test cache_get_boms_from_prjver */
     char *ver = "1.0";
-    Bom **bom_out = NULL;
+    Bom ***bom_out = NULL;
     uintptr_t bom_count = cache_get_boms_from_prjver(cache, prj_ipn, ver, &bom_out);
     printf("(boms=%zu ", bom_count);
 
@@ -6044,7 +6048,7 @@ bool test_integration_bom_prj_cross_ref(void) {
     if (specific != NULL) free_bom(specific);
 
     /* Test cache_get_parts_from_bom_version */
-    Part **bom_parts = NULL;
+    Part ***bom_parts = NULL;
     uintptr_t parts_count = cache_get_parts_from_bom_version(cache, bom_ipn, "1.0", &bom_parts);
     printf("parts=%zu ", parts_count);
 
@@ -6058,6 +6062,10 @@ bool test_integration_bom_prj_cross_ref(void) {
             if (resolved) free_part(resolved);
             free_item(item);
         }
+        free_bom_vec(bom_out, bom_count);
+    }
+    if (parts_count > 0 && bom_parts != NULL) {
+        free_part_vec(bom_parts, parts_count);
     }
     printf(") ");
 
@@ -6127,9 +6135,11 @@ bool test_import_null_safety(void) {
     uint64_t bom_ipn = import_bom_csv(cache, "test", "1.0", "/nonexistent/bom.csv", 1, &err_out);
     if (bom_ipn != 0) {
         printf("import_bom_csv should fail with non-existent file\n");
+        if (err_out != NULL) free(err_out);
         free_cache(cache);
         return false;
     }
+    if (err_out != NULL) free(err_out);
 
     free_cache(cache);
     return true;
@@ -6205,21 +6215,33 @@ bool test_integration_analytics_cost(void) {
     PartQuantity *pq_out = NULL;
     int64_t insuff = get_prj_insufficient_stock(cache, prj, "1.0", 10, &pq_out);
     printf("(insuff=%ld) ", (long)insuff);
+    if (insuff > 0 && pq_out != NULL) {
+        free_vec_partquantity(&pq_out, (uintptr_t)insuff);
+    }
 
     /* Test get_ptype_parts_lifecycle */
-    Part **lifecycle_parts = NULL;
+    Part ***lifecycle_parts = NULL;
     uintptr_t lc_count = get_ptype_parts_lifecycle(cache, "opamp", &lifecycle_parts, Production);
     printf("(lifecycle=%zu) ", lc_count);
+    if (lc_count > 0 && lifecycle_parts != NULL) {
+        free_part_vec(lifecycle_parts, lc_count);
+    }
 
     /* Test cache_get_prj_part_for_lifecycle */
-    Part **prj_lc_parts = NULL;
+    Part ***prj_lc_parts = NULL;
     int64_t prj_lc = cache_get_prj_part_for_lifecycle(cache, prj, "1.0", &prj_lc_parts, Production);
     printf("(prj_lifecycle=%ld) ", (long)prj_lc);
+    if (prj_lc > 0 && prj_lc_parts != NULL) {
+        free_part_vec(prj_lc_parts, (uintptr_t)prj_lc);
+    }
 
     /* Test get_all_prj_for_part */
     Prj ***prjs_for_part = NULL;
     uintptr_t prj_count = get_all_prj_for_part(cache, part, &prjs_for_part);
     printf("(prjs_for_part=%zu) ", prj_count);
+    if (prj_count > 0 && prjs_for_part != NULL) {
+        free_prj_vec(prjs_for_part, prj_count);
+    }
 
     /* NULL safety for all analytics functions */
     if (cache_prj_get_optimal_cost(NULL, NULL, NULL, 0) != 0.0) {

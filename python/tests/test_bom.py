@@ -73,3 +73,38 @@ class TestBomTimestamps:
     def test_timestamps(self, sample_bom):
         assert isinstance(sample_bom.time_created, int)
         assert isinstance(sample_bom.time_modified, int)
+
+    def test_timestamps_nonzero(self, sample_bom):
+        assert sample_bom.time_created > 0
+        assert sample_bom.time_modified > 0
+
+    def test_version_time_created(self, sample_bom):
+        vtc = sample_bom.version_time_created("1.0")
+        assert vtc > 0
+
+    def test_version_time_created_nonexistent(self, sample_bom):
+        vtc = sample_bom.version_time_created("9.9.9")
+        assert vtc == 0
+
+
+class TestBomLifecycle:
+    def test_context_manager(self):
+        with Bom(name="ctx-bom") as b:
+            _ = b.ipn
+        with pytest.raises(WarecacheAPIError):
+            _ = b.ipn
+
+    def test_double_close(self):
+        b = Bom(name="dbl-bom")
+        b.close()
+        b.close()  # should not raise
+
+    def test_repr(self, sample_bom):
+        r = repr(sample_bom)
+        assert "Bom(" in r
+        assert "main-board-bom" in r
+
+    def test_repr_after_close(self):
+        b = Bom(name="freed-bom")
+        b.close()
+        assert "freed" in repr(b)

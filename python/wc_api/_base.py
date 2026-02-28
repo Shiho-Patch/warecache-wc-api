@@ -38,7 +38,7 @@ class OpaquePointer(ABC):
     # -- cleanup ---------------------------------------------------------------
     def close(self) -> None:
         """Explicitly release the underlying Rust allocation (if owned)."""
-        if self._owned and self._ptr is not None and self._ptr != ffi.NULL:
+        if getattr(self, "_owned", False) and self._ptr is not None and self._ptr != ffi.NULL:
             self._free()
         self._ptr = None
 

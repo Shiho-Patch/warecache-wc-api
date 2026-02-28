@@ -191,14 +191,25 @@ class Part(OpaquePointer):
     def distributor_names(self) -> list[str]:
         """Return all distributor names as a list.
 
-        NOTE: ``part_dist_get_names`` returns a single ``char**`` containing
-        newline-separated names (not a ``char***``).  We split manually.
+        ``part_dist_get_names`` returns ``char**`` (a ``Vec<*mut c_char>``
+        data pointer from ``string_vec_to_cchar_ptr``).  This is an array
+        of ``char*`` with length ``distributor_count``, freed via
+        ``free_string_vec``.
         """
         self._check_alive()
-        raw = string_from_ffi(lib.part_dist_get_names(self._ptr))
-        if raw is None:
+        count = int(lib.part_dist_get_len(self._ptr))
+        if count == 0:
             return []
-        return [n for n in raw.split("\n") if n]
+        arr = lib.part_dist_get_names(self._ptr)
+        if arr == ffi.NULL:
+            return []
+        result: list[str] = []
+        for i in range(count):
+            cstr = arr[i]
+            if cstr != ffi.NULL:
+                result.append(ffi.string(cstr).decode("utf-8"))
+        lib.free_string_vec(arr, count)
+        return result
 
     def get_distributor_pn(self, dist_name: str) -> str | None:
         self._check_alive()
@@ -227,7 +238,7 @@ class Part(OpaquePointer):
         self._check_alive()
         dist = ffi.new("char**")
         q = int(lib.part_get_moq(self._ptr, dist))
-        name = string_from_ffi(dist)
+        name = string_from_ffi(dist, outparam=True)
         return q, name
 
     # -- JSON ------------------------------------------------------------------
@@ -239,7 +250,7 @@ class Part(OpaquePointer):
         if length == 0:
             raise WarecacheAPIError("Failed to serialize Part to JSON")
         val = ffi.string(s[0]).decode("utf-8")
-        lib.free_string(s)
+        lib.free_cstring(s[0])
         return val
 
     @classmethod
@@ -259,12 +270,21 @@ class Part(OpaquePointer):
 # Static sort helpers (operate on Part*** + len arrays)
 # ---------------------------------------------------------------------------
 
+def _apply_sorted_order(parts: list[Part], arr: object) -> None:
+    """Reorder *parts* in-place to match the sorted cffi array *arr*."""
+    by_addr = {int(ffi.cast("uintptr_t", p.raw)): p for p in parts}
+    for i in range(len(parts)):
+        addr = int(ffi.cast("uintptr_t", arr[i]))
+        parts[i] = by_addr[addr]
+
+
 def sort_parts_by_ipn(parts: list[Part]) -> None:
     """In-place sort a list of Part wrappers by IPN using the Rust sorter."""
     if not parts:
         return
     arr = ffi.new("struct Part**[]", [p.raw for p in parts])
     lib.part_vec_sort_ipn(arr, len(parts))
+    _apply_sorted_order(parts, arr)
 
 
 def sort_parts_by_mfg(parts: list[Part]) -> None:
@@ -272,6 +292,7 @@ def sort_parts_by_mfg(parts: list[Part]) -> None:
         return
     arr = ffi.new("struct Part**[]", [p.raw for p in parts])
     lib.part_vec_sort_mfg(arr, len(parts))
+    _apply_sorted_order(parts, arr)
 
 
 def sort_parts_by_mpn(parts: list[Part]) -> None:
@@ -279,6 +300,7 @@ def sort_parts_by_mpn(parts: list[Part]) -> None:
         return
     arr = ffi.new("struct Part**[]", [p.raw for p in parts])
     lib.part_vec_sort_mpn(arr, len(parts))
+    _apply_sorted_order(parts, arr)
 
 
 def sort_parts_by_status(parts: list[Part]) -> None:
@@ -286,3 +308,4 @@ def sort_parts_by_status(parts: list[Part]) -> None:
         return
     arr = ffi.new("struct Part**[]", [p.raw for p in parts])
     lib.part_vec_sort_status(arr, len(parts))
+    _apply_sorted_order(parts, arr)

@@ -30,14 +30,14 @@ class Prj(OpaquePointer):
         self._check_alive()
         out = ffi.new("char**")
         lib.prj_get_name(self._ptr, out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     @property
     def pn(self) -> str | None:
         self._check_alive()
         out = ffi.new("char**")
         lib.prj_get_pn(self._ptr, out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     @property
     def ipn(self) -> int:
@@ -71,7 +71,7 @@ class Prj(OpaquePointer):
         self._check_alive()
         out = ffi.new("char**")
         lib.prj_get_latest_version_name(self._ptr, out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     @property
     def version_count(self) -> int:
@@ -88,7 +88,7 @@ class Prj(OpaquePointer):
         self._check_alive()
         out = ffi.new("char**")
         lib.prj_get_version_author(self._ptr, string_to_ffi(version), out)
-        return string_from_ffi(out)
+        return string_from_ffi(out, outparam=True)
 
     # -- subprojects -----------------------------------------------------------
 
@@ -172,7 +172,7 @@ class Prj(OpaquePointer):
         if length == 0:
             raise WarecacheAPIError("Failed to serialize Prj to JSON")
         val = ffi.string(s[0]).decode("utf-8")
-        lib.free_string(s)
+        lib.free_cstring(s[0])
         return val
 
     @classmethod

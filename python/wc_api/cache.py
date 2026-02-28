@@ -72,11 +72,6 @@ class DataCache(OpaquePointer):
         if not lib.cache_login(self._ptr, string_to_ffi(user), string_to_ffi(password)):
             raise WarecacheAuthError("Login failed")
 
-    def login_with_ttl(self, user: str, password: str, ttl_seconds: int) -> None:
-        self._check_alive()
-        if not lib.cache_login_with_ttl(self._ptr, string_to_ffi(user), string_to_ffi(password), ttl_seconds):
-            raise WarecacheAuthError("Login with TTL failed")
-
     def login_token(self, token: str) -> None:
         self._check_alive()
         if not lib.cache_login_token(self._ptr, string_to_ffi(token)):
@@ -306,7 +301,7 @@ class DataCache(OpaquePointer):
 
     def get_all_toplevel_prj(self) -> list[Prj]:
         self._check_alive()
-        prjs = ffi.new("struct Prj***")
+        prjs = ffi.new("struct Prj****")
         length = lib.cache_get_all_toplevel_prj(self._ptr, prjs)
         if length == 0:
             return []
@@ -322,8 +317,9 @@ class DataCache(OpaquePointer):
         length = lib.cache_get_all_toplevel_prj_ipns(self._ptr, ipns)
         if length == 0:
             return []
-        result = [int(ipns[0][i]) for i in range(length)]
-        lib.free_toplevel_ipn_vec(ipns, length)
+        arr = ipns[0]
+        result = [int(arr[i]) for i in range(length)]
+        lib.free_u64_vec(arr, length)
         return result
 
     def remove_prj(self, ipn: int) -> None:
@@ -430,7 +426,7 @@ class DataCache(OpaquePointer):
 
     def search_part_mpn(self, ptype: str, query: str) -> list[Part]:
         self._check_alive()
-        parts = ffi.new("struct Part***")
+        parts = ffi.new("struct Part****")
         length = lib.cache_search_ptype_part_mpn(self._ptr, string_to_ffi(ptype), string_to_ffi(query), parts)
         if length == 0:
             return []
@@ -479,7 +475,7 @@ class DataCache(OpaquePointer):
 
     def get_boms_from_prj_version(self, ipn: int, version: str) -> list[Bom]:
         self._check_alive()
-        boms = ffi.new("struct Bom***")
+        boms = ffi.new("struct Bom****")
         ver = ffi.new("char[]", version.encode("utf-8"))
         length = lib.cache_get_boms_from_prjver(self._ptr, ipn, ver, boms)
         if length == 0:
@@ -503,7 +499,7 @@ class DataCache(OpaquePointer):
 
     def get_parts_from_bom_version(self, ipn: int, version: str) -> list[Part]:
         self._check_alive()
-        parts = ffi.new("struct Part***")
+        parts = ffi.new("struct Part****")
         length = lib.cache_get_parts_from_bom_version(self._ptr, ipn, string_to_ffi(version), parts)
         if length == 0:
             return []
@@ -586,7 +582,7 @@ class DataCache(OpaquePointer):
 
     def get_all_containers(self) -> list[Container]:
         self._check_alive()
-        out = ffi.new("struct Container***")
+        out = ffi.new("struct Container****")
         length = lib.cache_get_all_containers(self._ptr, out)
         if length == 0:
             return []
@@ -622,7 +618,7 @@ class DataCache(OpaquePointer):
 
     def get_all_sensors(self) -> list[Sensor]:
         self._check_alive()
-        out = ffi.new("struct Sensor***")
+        out = ffi.new("struct Sensor****")
         length = lib.cache_get_all_sensors(self._ptr, out)
         if length == 0:
             return []
@@ -642,7 +638,7 @@ class DataCache(OpaquePointer):
 
     def container_get_all_sensors(self, container_ipn: int) -> list[Sensor]:
         self._check_alive()
-        out = ffi.new("struct Sensor***")
+        out = ffi.new("struct Sensor****")
         length = lib.cache_container_get_all_sensors(self._ptr, container_ipn, out)
         if length == 0:
             return []
@@ -726,7 +722,7 @@ class DataCache(OpaquePointer):
         privkey = ffi.new("char**")
         if not lib.container_new_cert(self._ptr, container.raw, cert, privkey):
             raise WarecacheAPIError("Failed to create container certificate")
-        return string_from_ffi(cert), string_from_ffi(privkey)
+        return string_from_ffi(cert, outparam=True), string_from_ffi(privkey, outparam=True)
 
     # ========================================================================
     # Persistence
@@ -766,7 +762,7 @@ class DataCache(OpaquePointer):
         result = int(lib.import_bom_csv(self._ptr, n, v, f, project_ipn, err_out))
         if err_out[0] != ffi.NULL:
             from ._memory import string_from_ffi
-            msg = string_from_ffi(err_out)
+            msg = string_from_ffi(err_out, outparam=True)
             raise WarecacheAPIError(f"Failed to import BOM CSV: {msg}")
         return result
 
@@ -815,7 +811,7 @@ class DataCache(OpaquePointer):
 
     def get_ptype_parts_by_lifecycle(self, ptype: str, status: Lifecycle) -> list[Part]:
         self._check_alive()
-        parts = ffi.new("struct Part***")
+        parts = ffi.new("struct Part****")
         length = lib.get_ptype_parts_lifecycle(self._ptr, string_to_ffi(ptype), parts, int(status))
         if length == 0:
             return []
@@ -823,7 +819,7 @@ class DataCache(OpaquePointer):
 
     def get_prj_parts_by_lifecycle(self, prj: Prj, version: str, status: Lifecycle) -> list[Part]:
         self._check_alive()
-        parts = ffi.new("struct Part***")
+        parts = ffi.new("struct Part****")
         count = lib.cache_get_prj_part_for_lifecycle(
             self._ptr, prj.raw, string_to_ffi(version), parts, int(status)
         )

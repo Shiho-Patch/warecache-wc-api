@@ -54,6 +54,17 @@ class TestPrjSubprojects:
         sample_prj.remove_subproject("1.0", "1.0", 99)
         assert sample_prj.subproject_count("1.0") == 0
 
+    def test_edit_subproject(self, sample_prj):
+        sample_prj.add_subproject("1.0", "sub_v1", 400, 3)
+        sample_prj.edit_subproject("1.0", "sub_v1", 400, 5)
+        # Should still have 1 subproject after edit
+        assert sample_prj.subproject_count("1.0") == 1
+
+    def test_subproject_versions(self, sample_prj):
+        sample_prj.add_subproject("1.0", "sub_v1", 500, 2)
+        versions = sample_prj.subproject_versions("1.0")
+        assert "sub_v1" in versions
+
 
 class TestPrjBoms:
     def test_add_bom(self, sample_prj):
@@ -68,6 +79,20 @@ class TestPrjBoms:
     def test_remove_bom(self, sample_prj):
         sample_prj.add_bom("1.0", "1.0", 77)
         sample_prj.remove_bom("1.0", "1.0", 77)
+        assert sample_prj.bom_count("1.0") == 0
+
+    def test_edit_bom(self, sample_prj):
+        sample_prj.add_bom("1.0", "bom_v1", 100)
+        sample_prj.edit_bom("1.0", "bom_v1", 100)
+        # Should still have 1 bom after edit
+        assert sample_prj.bom_count("1.0") == 1
+
+    def test_bom_add_edit_remove(self, sample_prj):
+        sample_prj.add_bom("1.0", "bom_v1", 200)
+        assert sample_prj.bom_count("1.0") == 1
+        sample_prj.edit_bom("1.0", "bom_v1", 200)
+        assert sample_prj.bom_count("1.0") == 1
+        sample_prj.remove_bom("1.0", "bom_v1", 200)
         assert sample_prj.bom_count("1.0") == 0
 
 
@@ -86,3 +111,30 @@ class TestPrjTimestamps:
     def test_timestamps(self, sample_prj):
         assert isinstance(sample_prj.time_created, int)
         assert isinstance(sample_prj.time_modified, int)
+
+    def test_timestamps_nonzero(self, sample_prj):
+        assert sample_prj.time_created > 0
+        assert sample_prj.time_modified > 0
+
+
+class TestPrjLifecycle:
+    def test_context_manager(self):
+        with Prj(name="CtxPrj", pn="CTX-001") as p:
+            _ = p.ipn
+        with pytest.raises(WarecacheAPIError):
+            _ = p.ipn
+
+    def test_double_close(self):
+        p = Prj(name="DblPrj", pn="DBL-001")
+        p.close()
+        p.close()  # should not raise
+
+    def test_repr(self, sample_prj):
+        r = repr(sample_prj)
+        assert "Prj(" in r
+        assert "Widget" in r
+
+    def test_repr_after_close(self):
+        p = Prj(name="FreedPrj", pn="FRE-001")
+        p.close()
+        assert "freed" in repr(p)

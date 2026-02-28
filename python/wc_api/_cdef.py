@@ -150,6 +150,8 @@ struct Prj **new_prj(const char *name, const char *pn);
 
 bool free_prj(struct Prj **ptr);
 
+bool free_prj_vec(struct Prj ***ptr, uintptr_t len);
+
 uintptr_t prj_to_json(struct Prj **ptr, char **string);
 
 struct Prj **prj_from_json(char **json);
@@ -225,6 +227,8 @@ struct Bom **new_bom(const char *name, int32_t prj_ipn);
 bool free_bom(struct Bom **ptr);
 
 bool free_item(struct Item **ptr);
+
+bool free_bom_vec(struct Bom ***ptr, uintptr_t len);
 
 bool free_item_vec(struct Item ***ptr, uintptr_t len);
 
@@ -380,6 +384,8 @@ char **changelog_entry_get_entity_data(struct ChangeLogEntry **ptr);
 
 bool free_string(char **ptr);
 
+bool free_cstring(char *ptr);
+
 bool free_string_vec(char **ptr, uintptr_t len);
 
 bool free_u64_vec(uint64_t *ptr, uintptr_t len);
@@ -393,10 +399,7 @@ bool init_cache(struct DataCache **ptr);
 
 bool cache_login(struct DataCache **ptr, const char *user, const char *pass);
 
-bool cache_login_with_ttl(struct DataCache **ptr,
-                          const char *user,
-                          const char *pass,
-                          int64_t ttl_seconds);
+bool cache_login_token(struct DataCache **ptr, const char *token);
 
 bool cache_is_token_expired(struct DataCache **ptr);
 
@@ -405,6 +408,13 @@ int64_t cache_get_token_remaining_seconds(struct DataCache **ptr);
 bool cache_check_login(struct DataCache **ptr);
 
 void cache_invalidate_login(struct DataCache **ptr);
+
+struct CreateApiTokenResponse **cache_create_api_token(struct DataCache **ptr,
+                                                       struct CreateApiTokenRequest **request);
+
+uintptr_t cache_list_api_tokens(struct DataCache **ptr, struct ApiTokenInfo ****tokens_out);
+
+bool cache_revoke_api_token(struct DataCache **ptr, const char *label);
 
 int64_t cache_get_last_updated(struct DataCache **ptr);
 
@@ -419,6 +429,8 @@ bool cache_mark_clear(struct DataCache **ptr);
 bool free_cache(struct DataCache **ptr);
 
 struct ConfigFfi *cache_get_config(struct DataCache **ptr);
+
+bool free_config(struct ConfigFfi *ptr);
 
 uintptr_t cache_get_part_type_names(struct DataCache **ptr, char ***ptypes);
 
@@ -474,8 +486,6 @@ uintptr_t cache_get_all_toplevel_prj(struct DataCache **ptr, struct Prj ****prjs
 
 uintptr_t cache_get_all_toplevel_prj_ipns(struct DataCache **ptr, uint64_t **prjs);
 
-bool free_toplevel_ipn_vec(uint64_t **ptr, uintptr_t len);
-
 bool cache_free_toplevel_prj_vec(struct Prj ***ptr, uintptr_t len);
 
 bool cache_rm_prj(struct DataCache **ptr, uint64_t ipn);
@@ -521,7 +531,7 @@ struct Prj **cache_get_selected_prj(struct DataCache **ptr);
 uintptr_t cache_search_ptype_part_mpn(struct DataCache **ptr,
                                       const char *ptype,
                                       const char *query,
-                                      struct Part ***parts);
+                                      struct Part ****parts);
 
 uintptr_t cache_search_all_part_mpn(struct DataCache **ptr,
                                     const char *query,
@@ -537,17 +547,17 @@ uint64_t cache_get_prj_ipn_from_name(struct DataCache **ptr, const char *query);
 
 uintptr_t cache_get_boms_from_prjver(struct DataCache **ptr,
                                      uint64_t ipn,
-                                     char *version,
-                                     struct Bom ***boms);
+                                     const char *version,
+                                     struct Bom ****boms);
 
 uintptr_t cache_get_bom_names_for_prj_version(struct DataCache **ptr,
                                               uint64_t ipn,
-                                              char *version,
+                                              const char *version,
                                               char ***boms);
 
 struct Bom **cache_get_bom_from_prj_version(struct DataCache **ptr,
                                             uint64_t ipn,
-                                            char *version,
+                                            const char *version,
                                             const char *name);
 
 uintptr_t cache_search_bom_name(struct DataCache **ptr, const char *query, char ***boms);
@@ -555,7 +565,7 @@ uintptr_t cache_search_bom_name(struct DataCache **ptr, const char *query, char 
 uintptr_t cache_get_parts_from_bom_version(struct DataCache **ptr,
                                            uint64_t ipn,
                                            const char *version,
-                                           struct Part ***parts);
+                                           struct Part ****parts);
 
 struct Part **cache_bom_line_to_part(struct DataCache **ptr, struct Item **item);
 
@@ -573,15 +583,15 @@ uintptr_t cache_get_container_ipns(struct DataCache **ptr, uint64_t **container_
 
 uintptr_t cache_get_container_serials(struct DataCache **ptr, char ***container_sns);
 
-uintptr_t cache_get_all_containers(struct DataCache **ptr, struct Container ***container_sns);
+uintptr_t cache_get_all_containers(struct DataCache **ptr, struct Container ****container_sns);
 
-bool free_container_vec(struct Container **ptr, uintptr_t len);
+bool free_container_vec(struct Container ***ptr, uintptr_t len);
 
-bool free_sensor_vec(struct Sensor **ptr, uintptr_t len);
+bool free_sensor_vec(struct Sensor ***ptr, uintptr_t len);
 
 uintptr_t cache_get_num_container(struct DataCache **ptr);
 
-uintptr_t cache_get_all_sensors(struct DataCache **ptr, struct Sensor ***sensors);
+uintptr_t cache_get_all_sensors(struct DataCache **ptr, struct Sensor ****sensors);
 
 uintptr_t cache_get_num_sensor(struct DataCache **ptr);
 
@@ -592,7 +602,7 @@ struct Sensor **cache_container_get_sensor(struct DataCache **ptr,
 
 uintptr_t cache_container_get_all_sensors(struct DataCache **ptr,
                                           uint64_t container_ipn,
-                                          struct Sensor ***sensors);
+                                          struct Sensor ****sensors);
 
 bool cache_select_container(struct DataCache **ptr, uint64_t ipn);
 
@@ -602,9 +612,9 @@ struct Container **cache_get_selected_container(struct DataCache **ptr);
 
 bool cache_is_selected_container(struct DataCache **ptr, uint64_t ipn);
 
-struct Sensor **cache_get_sensor(struct DataCache **ptr, char *sn);
+struct Sensor **cache_get_sensor(struct DataCache **ptr, const char *sn);
 
-bool cache_select_sensor(struct DataCache **ptr, char *sn);
+bool cache_select_sensor(struct DataCache **ptr, const char *sn);
 
 bool cache_unselect_sensor(struct DataCache **ptr);
 
@@ -613,24 +623,24 @@ struct Sensor **cache_get_selected_sensor(struct DataCache **ptr);
 bool cache_is_selected_sensor(struct DataCache **ptr, uint64_t ipn);
 
 bool cache_sensor_register_part(struct DataCache **ptr,
-                                char *sn,
+                                const char *sn,
                                 const char *ptype,
                                 uint64_t part_ipn,
                                 uint64_t quantity);
 
-bool cache_sensor_unregister_part(struct DataCache **ptr, char *sn);
+bool cache_sensor_unregister_part(struct DataCache **ptr, const char *sn);
 
-bool cache_sensor_reset(struct DataCache **ptr, char *sn);
+bool cache_sensor_reset(struct DataCache **ptr, const char *sn);
 
 struct Part **cache_sensor_get_part(struct DataCache **ptr, char **sn);
 
 uintptr_t cache_part_get_all_sensor(struct DataCache **ptr,
-                                    char *ptype,
+                                    const char *ptype,
                                     uint64_t ipn,
                                     struct Sensor ****sensors);
 
 bool cache_get_part_all_sensor_quantity(struct DataCache **ptr,
-                                        char *ptype,
+                                        const char *ptype,
                                         uint64_t ipn,
                                         uint64_t *quantity);
 
@@ -795,13 +805,13 @@ int64_t get_prj_insufficient_stock(struct DataCache **ptr,
 
 uintptr_t get_ptype_parts_lifecycle(struct DataCache **ptr,
                                     const char *ptype,
-                                    struct Part ***parts,
+                                    struct Part ****parts,
                                     enum Lifecycle status);
 
 int64_t cache_get_prj_part_for_lifecycle(struct DataCache **ptr,
                                          struct Prj **prj,
                                          const char *version,
-                                         struct Part ***parts,
+                                         struct Part ****parts,
                                          enum Lifecycle status);
 
 uintptr_t get_all_prj_for_part(struct DataCache **ptr, struct Part **part, struct Prj ****prjs);
@@ -861,10 +871,4 @@ int64_t api_token_info_get_expires(struct ApiTokenInfo **ptr);
 bool free_api_token_info(struct ApiTokenInfo **ptr);
 
 bool free_api_token_info_vec(struct ApiTokenInfo ***ptr, uintptr_t len);
-
-struct CreateApiTokenResponse **cache_create_api_token(struct DataCache **ptr, struct CreateApiTokenRequest **request);
-
-uintptr_t cache_list_api_tokens(struct DataCache **ptr, struct ApiTokenInfo ****tokens_out);
-
-bool cache_revoke_api_token(struct DataCache **ptr, const char *label);
 """

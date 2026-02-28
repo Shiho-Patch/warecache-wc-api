@@ -28,14 +28,8 @@ pub extern "C" fn api_check_server_static( config_ptr: *const config::ConfigFfi)
     };
 
     match server::health_check(&config) {
-        Ok(v) => {
-            std::mem::forget(config);
-            v
-        },
-        Err(_) => {
-            std::mem::forget(config);
-            return false
-        }
+        Ok(v) => v,
+        Err(_) => return false
     }
 
 }

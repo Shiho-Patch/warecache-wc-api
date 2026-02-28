@@ -6,11 +6,25 @@ pub extern "C" fn free_string( ptr: *mut *mut c_char ) -> bool {
         return false;
     }
     unsafe {
-        if !(*ptr).is_null(){
-            let _ = std::ffi::CString::from_raw(*ptr);
+        let outer = Box::from_raw(ptr);
+        if !(*outer).is_null(){
+            let _ = std::ffi::CString::from_raw(*outer);
         }
     }
 
+    return true;
+}
+
+/// Free a single Rust-allocated CString (char*).
+/// Use for strings received via out-param (C owns the outer pointer).
+#[no_mangle]
+pub extern "C" fn free_cstring( ptr: *mut c_char ) -> bool {
+    if ptr.is_null(){
+        return false;
+    }
+    unsafe {
+        let _ = std::ffi::CString::from_raw(ptr);
+    }
     return true;
 }
 
@@ -42,9 +56,10 @@ pub extern "C" fn free_u64_vec( ptr: *mut u64, len: usize ) -> bool {
     return true;
 }
 
-/// Free a Vec of Box-allocated items produced by vec_to_dptr.
-/// Each element was allocated with Box::into_raw, outer array with Vec::as_mut_ptr + mem::forget.
-pub fn free_boxed_vec<T>( ptr: *mut *mut T, len: usize ) -> bool {
+/// Free a Vec of double-boxed items produced by vec_to_tptr.
+/// Each element is a T** (double-boxed), freed with free_dptr.
+/// Outer array was allocated with Vec::as_mut_ptr + mem::forget.
+pub fn free_vec<T>( ptr: *mut *mut *mut T, len: usize ) -> bool {
     if ptr.is_null() {
         return false;
     }
@@ -52,7 +67,7 @@ pub fn free_boxed_vec<T>( ptr: *mut *mut T, len: usize ) -> bool {
         let vec = Vec::from_raw_parts(ptr, len, len);
         for item in vec {
             if !item.is_null() {
-                let _ = Box::from_raw(item);
+                free_dptr(item);
             }
         }
     }
@@ -231,38 +246,36 @@ pub fn vec_to_tptr<T>( vector: Vec<T> ) -> (*mut *mut *mut T, usize) where T: Cl
 
 
 pub fn from_dptr<T>(value: &*mut *mut T) -> Result<&mut T, &'static str> {
-    if value.is_null() {
-        return Err("First pointer is null");
+    let outer_ptr: *mut *mut T = *value;
+    if outer_ptr.is_null() {
+        return Err("Outer pointer is null");
     }
-    let reference: &mut T;
-
     unsafe {
-        if (*value).is_null() {
-            return Err("Second pointer is null");
+        let inner_ptr: *mut T = *outer_ptr;
+        if inner_ptr.is_null() {
+            return Err("Inner pointer is null");
         }
-        let ptr = Box::from_raw(*value);
-        reference = &mut **ptr;
+        Ok(&mut *inner_ptr)
     }
-    return Ok(reference);
-
 }
 
-// fn try_from(value: *mut *mut parts::Part) -> Result<Self, Self::Error> {
-//     if value.is_null() {
-//         return Err("First pointer is null");
-//     }
-//     let part_ref: &mut parts::Part;
-
-//     unsafe {
-//         if (*value).is_null() {
-//             return Err("Second pointer is null");
-//         }
-//         let part_ptr = Box::from_raw(value);
-//         part_ref = &mut **part_ptr;
-//     }
-
-//     return Ok(part_ref);
-// }
+/// Free a double-boxed T allocated by Box::into_raw(Box::new(Box::into_raw(Box::new(value)))).
+/// Reclaims both the outer Box<*mut T> and the inner Box<T>.
+pub fn free_dptr<T>(ptr: *mut *mut T) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let reference = Box::from_raw(ptr);
+        if (*reference).is_null() {
+            return false;
+        }
+        else {
+            let _ = Box::from_raw(*reference);
+        }
+    }
+    return true;
+}
 
 
 #[cfg(test)]

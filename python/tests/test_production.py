@@ -12,9 +12,18 @@ class TestOrderSource:
         with OrderSource(name="Acme Corp") as src:
             assert src.name == "Acme Corp"
 
+    def test_name_matches_input(self):
+        with OrderSource(name="TestSource") as src:
+            assert src.name == "TestSource"
+
     def test_contact_info_none(self):
         with OrderSource(name="NoContact") as src:
             assert src.contact_info is None
+
+    def test_double_close(self):
+        src = OrderSource(name="DblClose")
+        src.close()
+        src.close()  # should not raise
 
     def test_repr(self):
         with OrderSource(name="Test") as src:
@@ -48,6 +57,21 @@ class TestStatusUpdate:
         for status in range(6):
             with StatusUpdate(status=status) as su:
                 assert su is not None
+
+    def test_create_invalid_negative(self):
+        from wc_api import WarecacheAPIError
+        with pytest.raises(WarecacheAPIError):
+            StatusUpdate(status=-1)
+
+    def test_create_invalid_too_high(self):
+        from wc_api import WarecacheAPIError
+        with pytest.raises(WarecacheAPIError):
+            StatusUpdate(status=6)
+
+    def test_double_close(self):
+        su = StatusUpdate(status=0)
+        su.close()
+        su.close()  # should not raise
 
     def test_repr(self):
         with StatusUpdate(status=0) as su:

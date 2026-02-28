@@ -28,7 +28,6 @@ pub extern "C" fn new_cache( config: *const api::config::ConfigFfi, maxprjs: usi
         None => return ptr::null_mut()
     };
     let retval = Box::into_raw(Box::new(Box::into_raw(Box::new(data::DataCache::new(&unwrapped_config, maxprjs, maxboms, maxptypes)))));
-    std::mem::forget(unwrapped_config);
     return retval ;
 
 }
@@ -62,23 +61,6 @@ pub extern "C" fn cache_login( ptr: *mut *mut data::DataCache, user: *const c_ch
     let pass_str = ffi_string::const_cchar_to_string(pass);
 
     return cache_ref.login(&user_str, &pass_str);
-}
-
-#[no_mangle]
-pub extern "C" fn cache_login_with_ttl( ptr: *mut *mut data::DataCache, user: *const c_char, pass: *const c_char, ttl_seconds: i64 ) -> bool {
-    if ptr.is_null() || user.is_null() || pass.is_null() {
-        return false;
-    }
-
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let user_str = ffi_string::const_cchar_to_string(user);
-    let pass_str = ffi_string::const_cchar_to_string(pass);
-
-    return cache_ref.login_with_ttl(&user_str, &pass_str, ttl_seconds);
 }
 
 #[no_mangle]
@@ -306,7 +288,6 @@ pub extern "C" fn cache_update_cfg( ptr: *mut *mut data::DataCache, cfg: *mut co
     write_lock.config.https = config.https;
     write_lock.config.port = config.port;
     write_lock.config.version = config.version.clone();
-    std::mem::forget(config);
     return true;
 }
 
@@ -344,17 +325,7 @@ pub extern "C" fn cache_mark_clear( ptr: *mut *mut data::DataCache) -> bool{
 
 #[no_mangle]
 pub extern "C" fn free_cache( ptr: *mut *mut data::DataCache) -> bool{
-    if ptr.is_null(){
-        return false;
-    }
-    let cache_ref: &mut data::DataCache;
-    unsafe{
-        cache_ref = &mut **ptr;
-    }
-
-    let _ = cache_ref;
-
-    return true;
+    ffi_string::free_dptr(ptr)
 }
 
 #[no_mangle]
@@ -373,6 +344,23 @@ pub extern "C" fn cache_get_config( ptr: *mut *mut data::DataCache) -> *mut conf
     let config: config::ConfigFfi = read_lock.config.clone().into();
     let config_ptr = Box::into_raw(Box::new(config));
     return config_ptr;
+}
+
+#[no_mangle]
+pub extern "C" fn free_config( ptr: *mut config::ConfigFfi ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let config = Box::from_raw(ptr);
+        if !config.base_url.is_null() {
+            let _ = std::ffi::CString::from_raw(config.base_url);
+        }
+        if !config.version.is_null() {
+            let _ = std::ffi::CString::from_raw(config.version);
+        }
+    }
+    return true;
 }
 
 fn get_cache_metadata( ptr: *mut *mut data::DataCache ) -> Option<data::MetaData> {
@@ -1056,25 +1044,13 @@ pub extern "C" fn cache_get_all_toplevel_prj_ipns( ptr: *mut *mut data::DataCach
     return retval.1;
 }
 
-#[no_mangle]
-pub extern "C" fn free_toplevel_ipn_vec( ptr: *mut *mut u64, len: usize) -> bool{
-    if ptr.is_null(){
-        return false;
-    }
-    unsafe {
-        let data = Box::from_raw(ptr);
-        let _ = Vec::from_raw_parts(*data, len, len);
-    }
-    return true;
-}
-
 /// Free the toplevel project vector
 #[no_mangle]
 pub extern "C" fn cache_free_toplevel_prj_vec( ptr: *mut *mut *mut prjs::Prj, len: usize ) -> bool {
     if ptr.is_null() {
         return false;
     }
-    return ffi_string::free_boxed_vec(ptr, len);
+    return ffi_string::free_vec(ptr, len);
 }
 
 
@@ -1453,7 +1429,7 @@ pub extern "C" fn cache_get_selected_prj( ptr: *mut *mut data::DataCache) -> *mu
 
 /// Use Query string to search for part based off of MPN
 #[no_mangle]
-pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, ptype: *const c_char, query: *const c_char, parts: *mut *mut *mut parts::Part ) -> usize {
+pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, ptype: *const c_char, query: *const c_char, parts: *mut *mut *mut *mut parts::Part ) -> usize {
     if ptr.is_null() || ptype.is_null() || query.is_null() || parts.is_null() {
         return 0;
     }
@@ -1473,7 +1449,7 @@ pub extern "C" fn cache_search_ptype_part_mpn( ptr: *mut *mut data::DataCache, p
         None => return 0
     };
 
-    let retval = ffi_string::vec_to_dptr(part_vec);
+    let retval = ffi_string::vec_to_tptr(part_vec);
     unsafe {
         *parts = retval.0;
     }
@@ -1610,7 +1586,7 @@ pub extern "C" fn cache_get_prj_ipn_from_name( ptr: *mut *mut data::DataCache, q
 
 /// Get all Boms from project version
 #[no_mangle]
-pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, boms: *mut *mut *mut boms::Bom ) -> usize {
+pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, boms: *mut *mut *mut *mut boms::Bom ) -> usize {
     if ptr.is_null() || version.is_null() {
         return 0;
     }
@@ -1624,7 +1600,7 @@ pub extern "C" fn cache_get_boms_from_prjver( ptr: *mut *mut data::DataCache, ip
 
     let bom_vec = cache_ref.get_boms_for_prj_version(ipn as i64, &ver_str);
 
-    let ffi_boms = ffi_string::vec_to_dptr(bom_vec);
+    let ffi_boms = ffi_string::vec_to_tptr(bom_vec);
 
     unsafe {
         *boms = ffi_boms.0;
@@ -1709,7 +1685,7 @@ pub extern "C" fn cache_search_bom_name( ptr: *mut *mut data::DataCache, query: 
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, parts: *mut *mut *mut parts::Part) -> usize {
+pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCache, ipn: u64, version: *const c_char, parts: *mut *mut *mut *mut parts::Part) -> usize {
 
     if ptr.is_null() {
         return 0;
@@ -1747,12 +1723,12 @@ pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCac
     /* Convert each bom item into a part */
     let part_vec = cache_ref.get_parts_from_bom(&mut bom, &ver_string);
 
-    let retval = ffi_string::vec_to_dptr::<parts::Part>(part_vec);
+    let retval = ffi_string::vec_to_tptr::<parts::Part>(part_vec);
     unsafe {
         *parts = retval.0;
     }
     return retval.1;
-    
+
 }
 
 #[no_mangle]
@@ -1911,7 +1887,7 @@ pub extern "C" fn cache_get_container_serials( ptr: *mut *mut data::DataCache, c
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, container_sns: *mut *mut *mut containers::Container ) -> usize {
+pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, container_sns: *mut *mut *mut *mut containers::Container ) -> usize {
     if ptr.is_null() {
         return 0;
     }
@@ -1922,7 +1898,7 @@ pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, cont
     }
 
     let containers = cache_ref.read().unwrap().container.iter().map(|c| c.value.clone()).collect();
-    let retval = ffi_string::vec_to_dptr::<containers::Container>(containers);
+    let retval = ffi_string::vec_to_tptr::<containers::Container>(containers);
     unsafe {
         *container_sns = retval.0;
     }
@@ -1931,13 +1907,13 @@ pub extern "C" fn cache_get_all_containers( ptr: *mut *mut data::DataCache, cont
 
 
 #[no_mangle]
-pub extern "C" fn free_container_vec( ptr: *mut *mut containers::Container, len: usize ) -> bool {
-    ffi_string::free_boxed_vec(ptr, len)
+pub extern "C" fn free_container_vec( ptr: *mut *mut *mut containers::Container, len: usize ) -> bool {
+    ffi_string::free_vec(ptr, len)
 }
 
 #[no_mangle]
-pub extern "C" fn free_sensor_vec( ptr: *mut *mut sensors::Sensor, len: usize ) -> bool {
-    ffi_string::free_boxed_vec(ptr, len)
+pub extern "C" fn free_sensor_vec( ptr: *mut *mut *mut sensors::Sensor, len: usize ) -> bool {
+    ffi_string::free_vec(ptr, len)
 }
 
 #[no_mangle]
@@ -1956,7 +1932,7 @@ pub extern "C" fn cache_get_num_container( ptr: *mut *mut data::DataCache ) -> u
 }
 
 #[no_mangle]
-pub extern "C" fn cache_get_all_sensors( ptr: *mut *mut data::DataCache, sensors: *mut *mut *mut sensors::Sensor ) -> usize {
+pub extern "C" fn cache_get_all_sensors( ptr: *mut *mut data::DataCache, sensors: *mut *mut *mut *mut sensors::Sensor ) -> usize {
     if ptr.is_null() {
         return 0;
     }
@@ -1967,7 +1943,7 @@ pub extern "C" fn cache_get_all_sensors( ptr: *mut *mut data::DataCache, sensors
     }
 
     let sensors_vec = cache_ref.read().unwrap().sensor.iter().map(|c| c.value.clone()).collect();
-    let retval = ffi_string::vec_to_dptr::<sensors::Sensor>(sensors_vec);
+    let retval = ffi_string::vec_to_tptr::<sensors::Sensor>(sensors_vec);
     unsafe {
         *sensors = retval.0;
     }
@@ -2050,7 +2026,7 @@ pub extern "C" fn cache_container_get_sensor( ptr: *mut *mut data::DataCache, co
 }
 
 #[no_mangle]
-pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCache, container_ipn: u64, sensors: *mut *mut *mut sensors::Sensor ) -> usize {
+pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCache, container_ipn: u64, sensors: *mut *mut *mut *mut sensors::Sensor ) -> usize {
     if ptr.is_null() {
         return 0;
     }
@@ -2077,7 +2053,7 @@ pub extern "C" fn cache_container_get_all_sensors( ptr: *mut *mut data::DataCach
             }
         }
     }
-    let sensor_ptr = ffi_string::vec_to_dptr::<sensors::Sensor>(sensor_vec);
+    let sensor_ptr = ffi_string::vec_to_tptr::<sensors::Sensor>(sensor_vec);
     let nsensors = sensor_ptr.1;
     unsafe {
         *sensors = sensor_ptr.0;
@@ -2456,7 +2432,6 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
             false
         }
     };
-    std::mem::forget(ptype);
     return result;
 
 }

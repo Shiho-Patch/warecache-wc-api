@@ -8,12 +8,15 @@ operations.
 """
 
 import os
+import tempfile
 
 import pytest
 
 from wc_api import (
     ApiTokenRequest, ApiTokenResponse, ApiTokenInfo,
     Bom, ConfigFfi, DataCache, Lifecycle, Part, Prj, WarecacheAPIError,
+    WarecacheAuthError, WarecacheNotFoundError,
+    OrderSource, StatusUpdate,
 )
 
 
@@ -81,6 +84,129 @@ class TestCachePartCrud:
         p.close()
 
 
+class TestCacheLocalOps:
+    """Local-only cache operations that don't require a server."""
+
+    def test_inv_names_empty(self, cache):
+        # Fresh cache should have 0 inv names
+        names = cache.get_inv_names()
+        assert isinstance(names, list)
+
+    def test_inv_names_after_add(self, cache):
+        cache.add_part_type("opamp", 10)
+        cache.add_part_type("resistor", 10)
+        names = cache.get_inv_names()
+        assert len(names) >= 2
+
+    def test_prj_count_local(self, cache):
+        assert cache.prj_count == 0
+
+    def test_unselect_part(self, cache):
+        cache.add_part_type("opamp", 10)
+        cache.select_part_type("opamp")
+        cache.unselect_part()
+        # Part type should still be selected
+        assert cache.is_selected_part_type("opamp")
+
+    def test_status(self, cache):
+        s = cache.status
+        assert isinstance(s, bool)
+
+    def test_last_updated(self, cache):
+        lu = cache.last_updated
+        assert isinstance(lu, int)
+
+    def test_part_type_parts_count(self, cache):
+        cache.add_part_type("test_ptype", 10)
+        assert cache.part_type_parts_count("test_ptype") == 0
+
+    def test_repr(self, cache):
+        r = repr(cache)
+        assert "DataCache(" in r
+
+    def test_repr_after_close(self):
+        c = DataCache()
+        c.close()
+        assert "freed" in repr(c)
+
+    def test_double_close(self):
+        c = DataCache()
+        c.close()
+        c.close()  # should not raise
+
+
+class TestCacheConfig:
+    def test_update_config(self, cache):
+        new_cfg = ConfigFfi(base_url="newhost.example.com", port=9999, https=True, version="v2")
+        cache.update_config(new_cfg)
+        got = cache.get_config()
+        assert got is not None
+        assert got.https is True
+        assert got.port == 9999
+
+
+class TestCacheAuth:
+    """Auth tests that run against a local cache (no server needed for some)."""
+
+    def test_check_login_fresh(self, cache):
+        # Fresh cache should not be logged in — just verify no crash
+        # check_login is not exposed as a direct method but we test token state
+        assert cache.is_token_expired is True
+
+    def test_token_remaining_fresh(self, cache):
+        assert cache.token_remaining_seconds == -1
+
+    def test_invalidate_login_no_crash(self):
+        """Calling invalidate on a cache that was never logged in should not crash."""
+        from wc_api._ffi import lib
+        c = DataCache()
+        lib.cache_invalidate_login(c.raw)
+        c.close()
+
+
+class TestCacheClearOps:
+    def test_clear(self, cache):
+        cache.add_part_type("clear_test", 10)
+        cache.clear()
+        # After clear, part types should be gone
+        assert cache.part_type_count == 0
+
+    def test_mark_clear(self, cache):
+        cache.add_part_type("mark_test", 10)
+        cache.mark_clear()
+
+
+class TestCachePersistence:
+    def test_dump_and_load(self, cache):
+        cache.add_part_type("persist_opamp", 10)
+        cache.add_part_type("persist_res", 20)
+
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+            filepath = f.name
+
+        try:
+            cache.dump_to_file(filepath)
+
+            cache2 = DataCache()
+            cache2.load_from_file(filepath)
+            assert cache2.part_type_count >= 2
+            cache2.close()
+        finally:
+            os.unlink(filepath)
+
+
+class TestCacheSearchLocal:
+    def test_search_ptype(self, cache):
+        cache.add_part_type("capacitor", 10)
+        cache.add_part_type("connector", 10)
+        results = cache.search_ptype("cap")
+        assert "capacitor" in results
+
+    def test_search_ptype_no_match(self, cache):
+        results = cache.search_ptype("XXXXNONEXISTENTXXXX")
+        assert len(results) == 0
+
+
 class TestCacheSelection:
     def test_select_part_type(self, cache):
         cache.add_part_type("sel_test", 64)
@@ -93,6 +219,22 @@ class TestCacheSelection:
         cache.add_part_type("sel2", 64)
         cache.select_part_type("sel2")
         cache.unselect_all()
+
+    def test_get_selected_part_none(self, cache):
+        # Nothing selected, should return None
+        assert cache.get_selected_part() is None
+
+    def test_get_selected_bom_none(self, cache):
+        assert cache.get_selected_bom() is None
+
+    def test_get_selected_prj_none(self, cache):
+        assert cache.get_selected_prj() is None
+
+    def test_get_selected_container_none(self, cache):
+        assert cache.get_selected_container() is None
+
+    def test_get_selected_sensor_none(self, cache):
+        assert cache.get_selected_sensor() is None
 
 
 @pytest.mark.integration
@@ -151,6 +293,443 @@ class TestCacheApiTokenCrud:
     def test_revoke_nonexistent_raises(self, auth_cache):
         with pytest.raises(WarecacheAPIError):
             auth_cache.revoke_api_token("nonexistent-token-xyz-12345")
+
+
+@pytest.mark.integration
+class TestCachePartEdit:
+    def test_edit_part_status(self, auth_cache):
+        auth_cache.add_part_type("edit_test", 256)
+        p = Part(q=10, ptype="edit_test", mpn="EDIT-001", mfg="TestMfg", status=Lifecycle.Production)
+        ipn = auth_cache.add_part("edit_test", p)
+        if ipn == 0:
+            got = auth_cache.get_part_from_mpn("edit_test", "EDIT-001")
+            ipn = got.ipn
+        else:
+            got = auth_cache.get_part("edit_test", ipn)
+
+        got_part = auth_cache.get_part("edit_test", ipn)
+        got_part.ipn = ipn
+        got_part.status = Lifecycle.Nrnd
+        auth_cache.edit_part("edit_test", got_part)
+
+        fetched = auth_cache.get_part("edit_test", ipn)
+        assert fetched.status == Lifecycle.Nrnd
+        p.close()
+
+
+@pytest.mark.integration
+class TestCachePartLookup:
+    def test_get_part_from_mpn(self, auth_cache):
+        auth_cache.add_part_type("lookup_test", 256)
+        p = Part(q=5, ptype="lookup_test", mpn="LOOKUP-001", mfg="TestMfg")
+        ipn = auth_cache.add_part("lookup_test", p)
+        if ipn == 0:
+            found = auth_cache.get_part_from_mpn("lookup_test", "LOOKUP-001")
+        else:
+            found = auth_cache.get_part_from_mpn("lookup_test", "LOOKUP-001")
+        assert found is not None
+        assert found.mfg == "TestMfg"
+        p.close()
+
+    def test_get_part_from_mpn_nonexistent(self, auth_cache):
+        auth_cache.add_part_type("lookup_test2", 256)
+        with pytest.raises(WarecacheNotFoundError):
+            auth_cache.get_part_from_mpn("lookup_test2", "DOES_NOT_EXIST_XYZ")
+
+
+@pytest.mark.integration
+class TestCacheListingOps:
+    def test_part_type_names(self, auth_cache):
+        names = auth_cache.part_type_names()
+        assert isinstance(names, list)
+        assert len(names) >= 0
+
+    def test_get_part_ipns(self, auth_cache):
+        auth_cache.add_part_type("list_ipn_test", 256)
+        p = Part(q=1, ptype="list_ipn_test", mpn="LIST-IPN-001", mfg="TestMfg")
+        ipn = auth_cache.add_part("list_ipn_test", p)
+        if ipn > 0:
+            ipns = auth_cache.get_part_ipns("list_ipn_test")
+            assert ipn in ipns
+        p.close()
+
+    def test_get_all_parts(self, auth_cache):
+        auth_cache.add_part_type("list_all_test", 256)
+        p = Part(q=1, ptype="list_all_test", mpn="LIST-ALL-001", mfg="TestMfg")
+        auth_cache.add_part("list_all_test", p)
+        all_parts = auth_cache.get_all_parts("list_all_test")
+        assert len(all_parts) >= 1
+        p.close()
+
+    def test_get_part_mpns(self, auth_cache):
+        auth_cache.add_part_type("list_mpn_test", 256)
+        p = Part(q=1, ptype="list_mpn_test", mpn="LIST-MPN-001", mfg="TestMfg")
+        auth_cache.add_part("list_mpn_test", p)
+        mpns = auth_cache.get_part_mpns("list_mpn_test")
+        assert "LIST-MPN-001" in mpns
+        p.close()
+
+    def test_get_prj_ipns(self, auth_cache):
+        ipns = auth_cache.get_prj_ipns()
+        assert isinstance(ipns, list)
+
+    def test_get_all_prj_names(self, auth_cache):
+        names = auth_cache.get_all_prj_names()
+        assert isinstance(names, list)
+
+
+@pytest.mark.integration
+class TestCachePrjCrud:
+    def test_add_get_prj(self, auth_cache):
+        prj = Prj(name="PyCrudPrj", pn="PY-CRUD-001")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+        assert ipn > 0
+
+        fetched = auth_cache.get_prj(ipn)
+        assert fetched.name == "PyCrudPrj"
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+    def test_add_prj_version(self, auth_cache):
+        prj = Prj(name="PyVerPrj", pn="PY-VER-001")
+        prj.add_version("1.0", "TestAuthor")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+        auth_cache.prj_add_version(prj, "1.0")
+
+        fetched = auth_cache.get_prj(ipn)
+        assert fetched.version_count >= 1
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+    def test_edit_prj(self, auth_cache):
+        prj = Prj(name="PyEditPrj", pn="PY-EDIT-001")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+        auth_cache.edit_prj(prj)
+
+        fetched = auth_cache.get_prj(ipn)
+        assert fetched.name == "PyEditPrj"
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+
+@pytest.mark.integration
+class TestCacheBomCrud:
+    def test_add_get_bom(self, auth_cache):
+        # BOMs need a project
+        prj = Prj(name="PyBomCrudPrj", pn="PY-BOM-CRUD")
+        auth_cache.add_prj(prj)
+        prj_ipn = prj.ipn
+
+        bom = Bom(name="PyTestBOM", prj_ipn=prj_ipn)
+        bom.add_version("1.0")
+        ipn = auth_cache.add_bom(bom)
+        assert ipn > 0
+
+        fetched = auth_cache.get_bom(ipn)
+        assert fetched.name == "PyTestBOM"
+
+        auth_cache.remove_bom(ipn)
+        auth_cache.remove_prj(prj_ipn)
+        bom.close()
+        prj.close()
+
+    def test_bom_count_and_ipns(self, auth_cache):
+        count = auth_cache.bom_count
+        ipns = auth_cache.get_bom_ipns()
+        assert isinstance(count, int)
+        assert isinstance(ipns, list)
+
+
+@pytest.mark.integration
+class TestCacheSelectionIntegration:
+    def test_select_part(self, auth_cache):
+        auth_cache.add_part_type("sel_part_test", 256)
+        p = Part(q=1, ptype="sel_part_test", mpn="SEL-PART-001", mfg="TestMfg")
+        ipn = auth_cache.add_part("sel_part_test", p)
+        if ipn == 0:
+            found = auth_cache.get_part_from_mpn("sel_part_test", "SEL-PART-001")
+            ipn = found.ipn
+
+        auth_cache.select_part_type("sel_part_test")
+        assert auth_cache.is_selected_part_type("sel_part_test")
+        assert auth_cache.get_selected_part_type() == "sel_part_test"
+
+        auth_cache.select_part("sel_part_test", ipn)
+        assert auth_cache.is_selected_part("sel_part_test", ipn)
+
+        sel = auth_cache.get_selected_part()
+        assert sel is not None
+        assert sel.ipn == ipn
+
+        auth_cache.unselect_all()
+        assert not auth_cache.is_selected_part("sel_part_test", ipn)
+        p.close()
+
+    def test_select_prj(self, auth_cache):
+        prj = Prj(name="SelPrjTest", pn="SEL-PRJ-001")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+
+        auth_cache.select_prj(ipn)
+        assert auth_cache.is_selected_prj(ipn)
+
+        sel = auth_cache.get_selected_prj()
+        assert sel is not None
+        assert sel.ipn == ipn
+
+        auth_cache.unselect_prj()
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+    def test_select_bom(self, auth_cache):
+        prj = Prj(name="SelBomPrj", pn="SEL-BOM-PRJ")
+        auth_cache.add_prj(prj)
+        prj_ipn = prj.ipn
+
+        bom = Bom(name="SelBomTest", prj_ipn=prj_ipn)
+        bom_ipn = auth_cache.add_bom(bom)
+        assert bom_ipn > 0
+
+        auth_cache.select_bom(bom_ipn)
+        assert auth_cache.is_selected_bom(bom_ipn)
+
+        sel = auth_cache.get_selected_bom()
+        assert sel is not None
+        assert sel.ipn == bom_ipn
+
+        auth_cache.unselect_bom()
+
+        auth_cache.remove_bom(bom_ipn)
+        auth_cache.remove_prj(prj_ipn)
+        bom.close()
+        prj.close()
+
+
+@pytest.mark.integration
+class TestCacheSearchIntegration:
+    def test_search_part_mpn(self, auth_cache):
+        auth_cache.add_part_type("search_mpn_test", 256)
+        p = Part(q=1, ptype="search_mpn_test", mpn="SRCH-MPN-001", mfg="TestMfg")
+        auth_cache.add_part("search_mpn_test", p)
+
+        results = auth_cache.search_part_mpn("search_mpn_test", "SRCH-MPN")
+        assert len(results) >= 1
+
+        empty = auth_cache.search_part_mpn("search_mpn_test", "ZZZNONEXISTENT")
+        assert len(empty) == 0
+        p.close()
+
+    def test_search_project_name(self, auth_cache):
+        prj = Prj(name="ZzPySearchTestXx", pn="SRCH-PY-001")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+
+        results = auth_cache.search_project_name("ZzPySearchTest")
+        assert len(results) >= 1
+
+        empty = auth_cache.search_project_name("XXXXNONEXISTENTXXXX")
+        assert len(empty) == 0
+
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+    def test_search_project_pn(self, auth_cache):
+        prj = Prj(name="PnSearchPrj", pn="SRCH-PN-PY-001")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+
+        results = auth_cache.search_project_pn("SRCH-PN-PY")
+        assert len(results) >= 1
+
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+    def test_get_prj_ipn_from_name(self, auth_cache):
+        prj = Prj(name="IpnFromNamePrj", pn="IFN-001")
+        auth_cache.add_prj(prj)
+        expected_ipn = prj.ipn
+
+        found_ipn = auth_cache.get_prj_ipn_from_name("IpnFromNamePrj")
+        assert found_ipn == expected_ipn
+
+        auth_cache.remove_prj(expected_ipn)
+        prj.close()
+
+    def test_search_bom_name(self, auth_cache):
+        prj = Prj(name="BomSearchPrj", pn="BSRCH-PY-001")
+        auth_cache.add_prj(prj)
+        prj_ipn = prj.ipn
+
+        bom = Bom(name="ZzPyUniqueBomSearch", prj_ipn=prj_ipn)
+        bom_ipn = auth_cache.add_bom(bom)
+        assert bom_ipn > 0
+
+        results = auth_cache.search_bom_name("ZzPyUniqueBom")
+        assert len(results) >= 1
+
+        empty = auth_cache.search_bom_name("XXXXNONEXISTENTXXXX")
+        assert len(empty) == 0
+
+        auth_cache.remove_bom(bom_ipn)
+        auth_cache.remove_prj(prj_ipn)
+        bom.close()
+        prj.close()
+
+
+@pytest.mark.integration
+class TestCacheSyncOps:
+    def test_sync_incremental(self, auth_cache):
+        result = auth_cache.sync_incremental()
+        assert isinstance(result, bool)
+
+    def test_last_sync_time(self, auth_cache):
+        auth_cache.sync_incremental()
+        t = auth_cache.last_sync_time
+        assert isinstance(t, int)
+
+    def test_check_sync_needed(self, auth_cache):
+        result = auth_cache.check_sync_needed()
+        assert isinstance(result, bool)
+
+    def test_update_local(self, auth_cache):
+        auth_cache.update_local()
+
+    def test_update_parts(self, auth_cache):
+        auth_cache.update_parts()
+
+    def test_update_prjs(self, auth_cache):
+        auth_cache.update_prjs()
+
+
+class TestCacheSyncLocal:
+    def test_last_sync_time_zero(self, cache):
+        assert cache.last_sync_time == 0
+
+
+@pytest.mark.integration
+class TestCacheTokenManagement:
+    def test_token_not_expired_after_login(self, auth_cache):
+        assert auth_cache.is_token_expired is False
+
+    def test_token_remaining_positive(self, auth_cache):
+        remaining = auth_cache.token_remaining_seconds
+        assert remaining > 0
+
+
+@pytest.mark.integration
+class TestCacheToplevelPrjs:
+    def test_toplevel_prjs(self, auth_cache):
+        prj = Prj(name="ToplevelPyPrj", pn="TOP-PY-001")
+        auth_cache.add_prj(prj)
+        ipn = prj.ipn
+
+        toplevel = auth_cache.get_all_toplevel_prj()
+        assert len(toplevel) >= 1
+
+        toplevel_ipns = auth_cache.get_all_toplevel_prj_ipns()
+        assert ipn in toplevel_ipns
+
+        auth_cache.remove_prj(ipn)
+        prj.close()
+
+
+@pytest.mark.integration
+class TestCacheContainerSensor:
+    def test_container_count(self, auth_cache):
+        count = auth_cache.container_count
+        assert isinstance(count, int)
+
+    def test_sensor_count(self, auth_cache):
+        count = auth_cache.sensor_count
+        assert isinstance(count, int)
+
+    def test_get_all_containers(self, auth_cache):
+        containers = auth_cache.get_all_containers()
+        assert isinstance(containers, list)
+
+    def test_get_all_sensors(self, auth_cache):
+        sensors = auth_cache.get_all_sensors()
+        assert isinstance(sensors, list)
+
+    def test_container_ipns(self, auth_cache):
+        ipns = auth_cache.get_container_ipns()
+        assert isinstance(ipns, list)
+
+    def test_container_serials(self, auth_cache):
+        serials = auth_cache.get_container_serials()
+        assert isinstance(serials, list)
+
+
+@pytest.mark.integration
+class TestCacheProductionCrud:
+    def test_order_source_crud(self, auth_cache):
+        # Create
+        try:
+            auth_cache.create_order_source("PyTestSource", "py@test.com")
+        except WarecacheAPIError:
+            pass  # May already exist
+
+        # Get
+        src = auth_cache.get_order_source("PyTestSource")
+        assert src.name == "PyTestSource"
+        src.close()
+
+        # List
+        sources = auth_cache.get_all_order_sources()
+        names = [s.name for s in sources]
+        assert "PyTestSource" in names
+        for s in sources:
+            s.close()
+
+        # Delete
+        auth_cache.delete_order_source("PyTestSource")
+
+    def test_get_all_orders(self, auth_cache):
+        orders = auth_cache.get_all_orders()
+        assert isinstance(orders, list)
+        for o in orders:
+            o.close()
+
+    def test_get_all_produced(self, auth_cache):
+        produced = auth_cache.get_all_produced()
+        assert isinstance(produced, list)
+        for p in produced:
+            p.close()
+
+
+@pytest.mark.integration
+class TestCacheDistributorCrud:
+    def test_add_and_remove_distributor(self, auth_cache):
+        from wc_api._ffi import lib
+        from wc_api._memory import string_to_ffi, string_vec_from_ffi
+        from wc_api._ffi import ffi
+
+        # Use FFI directly since cache.py may not expose distributor methods
+        if not lib.cache_add_distributor(auth_cache.raw, string_to_ffi("PyTestDist"), string_to_ffi("none")):
+            # May already exist, check
+            out = ffi.new("char***")
+            n = lib.cache_get_distributor_names(auth_cache.raw, out)
+            names = string_vec_from_ffi(out, n)
+            if "PyTestDist" not in names:
+                pytest.skip("cache_add_distributor failed")
+
+        # Verify exists
+        out = ffi.new("char***")
+        n = lib.cache_get_distributor_names(auth_cache.raw, out)
+        names = string_vec_from_ffi(out, n)
+        assert "PyTestDist" in names
+
+        # Remove
+        assert lib.cache_rm_distributor(auth_cache.raw, string_to_ffi("PyTestDist"))
+
+        # Verify gone
+        out2 = ffi.new("char***")
+        n2 = lib.cache_get_distributor_names(auth_cache.raw, out2)
+        names2 = string_vec_from_ffi(out2, n2)
+        assert "PyTestDist" not in names2
 
 
 class TestRetrySmoke:

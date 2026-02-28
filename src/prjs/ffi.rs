@@ -78,6 +78,15 @@ pub extern "C" fn free_prj( ptr: *mut *mut prjs::Prj  ) -> bool {
 }
 
 #[no_mangle]
+pub extern "C" fn free_prj_vec( ptr: *mut *mut *mut prjs::Prj, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    return ffi_string::free_vec(ptr, len);
+}
+
+#[no_mangle]
 pub extern "C" fn prj_to_json( ptr: *mut *mut prjs::Prj, string: *mut *mut c_char ) -> usize {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
