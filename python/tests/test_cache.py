@@ -261,32 +261,33 @@ class TestCacheApiTokenCrud:
     """API token CRUD via the DataCache FFI layer."""
 
     def test_create_list_revoke(self, auth_cache):
-        # Defensively clean up from previous runs
-        try:
-            auth_cache.revoke_api_token("py-test-token")
-        except WarecacheAPIError:
-            pass
+        import time
+        label = f"py-test-{int(time.time())}"
 
         # Create
-        req = ApiTokenRequest(label="py-test-token")
+        req = ApiTokenRequest(label=label)
         resp = auth_cache.create_api_token(req)
-        assert resp.label == "py-test-token"
+        assert resp.label == label
         assert resp.token is not None and len(resp.token) > 0
         assert resp.created_at > 0
         req.close()
 
-        # List — verify present
+        # List — verify present and not revoked
         tokens = auth_cache.list_api_tokens()
-        labels = [t.label for t in tokens]
-        assert "py-test-token" in labels
+        found = [t for t in tokens if t.label == label]
+        assert len(found) == 1
+        assert not found[0].revoked
+        assert found[0].revoked_at == 0
 
         # Revoke
-        auth_cache.revoke_api_token("py-test-token")
+        auth_cache.revoke_api_token(label)
 
-        # List — verify absent
+        # List — verify token is now revoked
         tokens2 = auth_cache.list_api_tokens()
-        labels2 = [t.label for t in tokens2]
-        assert "py-test-token" not in labels2
+        found2 = [t for t in tokens2 if t.label == label]
+        assert len(found2) == 1
+        assert found2[0].revoked
+        assert found2[0].revoked_at > 0
 
         resp.close()
 

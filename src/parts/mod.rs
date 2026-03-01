@@ -602,6 +602,50 @@ impl Part{
     }
 }
 
+pub struct PartValidationResult {
+    pub errors: HashMap<String, String>,
+}
+
+impl PartValidationResult {
+    pub fn get_field_error(&self, field: &str) -> Option<&String> {
+        self.errors.get(field)
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.errors.is_empty()
+    }
+
+    pub fn error_count(&self) -> usize {
+        self.errors.len()
+    }
+
+    pub fn error_fields(&self) -> Vec<String> {
+        self.errors.keys().cloned().collect()
+    }
+}
+
+pub fn validate_info_keys(part: &Part, expected_keys: &[String]) -> Option<PartValidationResult> {
+    let mut errors = HashMap::new();
+
+    for key in expected_keys {
+        if !part.info.contains_key(key) {
+            errors.insert(key.clone(), "missing required field".to_string());
+        }
+    }
+
+    for key in part.info.keys() {
+        if !expected_keys.contains(key) {
+            errors.insert(key.clone(), "unexpected field".to_string());
+        }
+    }
+
+    if errors.is_empty() {
+        None
+    } else {
+        Some(PartValidationResult { errors })
+    }
+}
+
 pub fn sort_ipn( parts: &mut Vec<Part> ) -> &mut Vec<Part> {
     parts.sort_by(|a, b| {
         if a.ptype == b.ptype {
@@ -894,6 +938,102 @@ mod tests{
 
         part.mpn = "new_mpn".to_string();
         assert_eq!(part.mpn, "new_mpn");
+    }
+
+    #[test]
+    fn test_validate_info_keys_exact_match() {
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        part.add_info("voltage", "3.3V");
+        part.add_info("package", "QFP");
+
+        let schema = vec!["voltage".to_string(), "package".to_string()];
+        assert!(validate_info_keys(&part, &schema).is_none());
+    }
+
+    #[test]
+    fn test_validate_info_keys_missing() {
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        part.add_info("voltage", "3.3V");
+
+        let schema = vec!["voltage".to_string(), "package".to_string()];
+        let result = validate_info_keys(&part, &schema).unwrap();
+        assert_eq!(result.error_count(), 1);
+        assert_eq!(result.get_field_error("package").unwrap(), "missing required field");
+        assert!(result.get_field_error("voltage").is_none());
+    }
+
+    #[test]
+    fn test_validate_info_keys_unexpected() {
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        part.add_info("voltage", "3.3V");
+        part.add_info("package", "QFP");
+        part.add_info("color", "red");
+
+        let schema = vec!["voltage".to_string(), "package".to_string()];
+        let result = validate_info_keys(&part, &schema).unwrap();
+        assert_eq!(result.error_count(), 1);
+        assert_eq!(result.get_field_error("color").unwrap(), "unexpected field");
+    }
+
+    #[test]
+    fn test_validate_info_keys_missing_and_extra() {
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        part.add_info("voltage", "3.3V");
+        part.add_info("color", "red");
+
+        let schema = vec!["voltage".to_string(), "package".to_string()];
+        let result = validate_info_keys(&part, &schema).unwrap();
+        assert_eq!(result.error_count(), 2);
+        assert_eq!(result.get_field_error("package").unwrap(), "missing required field");
+        assert_eq!(result.get_field_error("color").unwrap(), "unexpected field");
+    }
+
+    #[test]
+    fn test_validate_info_keys_empty_part_nonempty_schema() {
+        let part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+
+        let schema = vec!["voltage".to_string(), "package".to_string()];
+        let result = validate_info_keys(&part, &schema).unwrap();
+        assert_eq!(result.error_count(), 2);
+        assert_eq!(result.get_field_error("voltage").unwrap(), "missing required field");
+        assert_eq!(result.get_field_error("package").unwrap(), "missing required field");
+    }
+
+    #[test]
+    fn test_validate_info_keys_nonempty_part_empty_schema() {
+        let mut part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        part.add_info("voltage", "3.3V");
+        part.add_info("package", "QFP");
+
+        let schema: Vec<String> = vec![];
+        let result = validate_info_keys(&part, &schema).unwrap();
+        assert_eq!(result.error_count(), 2);
+        assert!(result.get_field_error("voltage").is_some());
+        assert!(result.get_field_error("package").is_some());
+    }
+
+    #[test]
+    fn test_validate_info_keys_both_empty() {
+        let part = Part::new(1, 0, Lifecycle::Production, "ic".into(), "M".into(), "P".into());
+        let schema: Vec<String> = vec![];
+        assert!(validate_info_keys(&part, &schema).is_none());
+    }
+
+    #[test]
+    fn test_validation_result_is_valid() {
+        let result = PartValidationResult { errors: HashMap::new() };
+        assert!(result.is_valid());
+    }
+
+    #[test]
+    fn test_validation_result_error_fields() {
+        let mut errors = HashMap::new();
+        errors.insert("a".to_string(), "err".to_string());
+        errors.insert("b".to_string(), "err".to_string());
+        let result = PartValidationResult { errors };
+        let mut fields = result.error_fields();
+        fields.sort();
+        assert_eq!(fields, vec!["a", "b"]);
     }
 
 }

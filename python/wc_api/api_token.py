@@ -89,6 +89,16 @@ class ApiTokenInfo(OpaquePointer):
         self._check_alive()
         return int(lib.api_token_info_get_expires(self._ptr))
 
+    @property
+    def revoked(self) -> bool:
+        self._check_alive()
+        return bool(lib.api_token_info_get_revoked(self._ptr))
+
+    @property
+    def revoked_at(self) -> int:
+        self._check_alive()
+        return int(lib.api_token_info_get_revoked_at(self._ptr))
+
     def __repr__(self) -> str:
         if self._ptr is None:
             return "ApiTokenInfo(<freed>)"

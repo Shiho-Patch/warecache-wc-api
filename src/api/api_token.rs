@@ -29,6 +29,10 @@ pub struct ApiTokenInfo {
     pub token_type: i32,
     pub created_at: DateTime<Utc>,
     pub expires: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub revoked: bool,
+    #[serde(default)]
+    pub revoked_at: Option<DateTime<Utc>>,
 }
 
 impl PartialOrd for ApiTokenInfo {
@@ -188,6 +192,8 @@ mod tests {
             token_type: 0,
             created_at: Utc::now(),
             expires: None,
+            revoked: false,
+            revoked_at: None,
         };
         let json = serde_json::to_string(&info).unwrap();
         let deser: ApiTokenInfo = serde_json::from_str(&json).unwrap();
@@ -206,13 +212,47 @@ mod tests {
         assert_eq!(info.label, "server-token");
         assert_eq!(info.token_type, 0);
         assert!(info.expires.is_none());
+        assert!(!info.revoked);
+        assert!(info.revoked_at.is_none());
+    }
+
+    #[test]
+    fn api_token_info_deserialize_with_revoked_fields() {
+        let json = r#"{
+            "label": "revoked-token",
+            "tokenType": 0,
+            "createdAt": "2026-01-15T10:30:00Z",
+            "expires": null,
+            "revoked": true,
+            "revokedAt": "2026-01-20T12:00:00Z"
+        }"#;
+        let info: ApiTokenInfo = serde_json::from_str(json).unwrap();
+        assert_eq!(info.label, "revoked-token");
+        assert!(info.revoked);
+        assert!(info.revoked_at.is_some());
+        assert_eq!(info.revoked_at.unwrap().timestamp(), 1768910400);
+    }
+
+    #[test]
+    fn api_token_info_deserialize_revoked_null_revoked_at() {
+        let json = r#"{
+            "label": "active-token",
+            "tokenType": 0,
+            "createdAt": "2026-01-15T10:30:00Z",
+            "expires": null,
+            "revoked": false,
+            "revokedAt": null
+        }"#;
+        let info: ApiTokenInfo = serde_json::from_str(json).unwrap();
+        assert!(!info.revoked);
+        assert!(info.revoked_at.is_none());
     }
 
     #[test]
     fn api_token_info_vec_serialize_deserialize() {
         let tokens = vec![
-            ApiTokenInfo { label: "a".into(), token_type: 0, created_at: Utc::now(), expires: None },
-            ApiTokenInfo { label: "b".into(), token_type: 1, created_at: Utc::now(), expires: None },
+            ApiTokenInfo { label: "a".into(), token_type: 0, created_at: Utc::now(), expires: None, revoked: false, revoked_at: None },
+            ApiTokenInfo { label: "b".into(), token_type: 1, created_at: Utc::now(), expires: None, revoked: true, revoked_at: Some(Utc::now()) },
         ];
         let json = serde_json::to_string(&tokens).unwrap();
         let deser: Vec<ApiTokenInfo> = serde_json::from_str(&json).unwrap();
@@ -221,9 +261,9 @@ mod tests {
 
     #[test]
     fn api_token_info_ord_sorts_by_label() {
-        let c = ApiTokenInfo { label: "charlie".into(), token_type: 0, created_at: Utc::now(), expires: None };
-        let a = ApiTokenInfo { label: "alpha".into(), token_type: 1, created_at: Utc::now(), expires: None };
-        let b = ApiTokenInfo { label: "bravo".into(), token_type: 0, created_at: Utc::now(), expires: None };
+        let c = ApiTokenInfo { label: "charlie".into(), token_type: 0, created_at: Utc::now(), expires: None, revoked: false, revoked_at: None };
+        let a = ApiTokenInfo { label: "alpha".into(), token_type: 1, created_at: Utc::now(), expires: None, revoked: false, revoked_at: None };
+        let b = ApiTokenInfo { label: "bravo".into(), token_type: 0, created_at: Utc::now(), expires: None, revoked: false, revoked_at: None };
 
         let mut tokens = vec![c.clone(), a.clone(), b.clone()];
         tokens.sort();

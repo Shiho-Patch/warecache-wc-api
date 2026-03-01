@@ -13,6 +13,58 @@ from ._types import Lifecycle
 from .exceptions import WarecacheAPIError
 
 
+class PartValidationResult:
+    """Wraps a ``struct PartValidationResult**`` — validation errors for a part's info fields.
+
+    Created by :meth:`Part.validate_info`. Should not be instantiated directly.
+    """
+
+    __slots__ = ("_ptr",)
+
+    def __init__(self, ptr: object) -> None:
+        self._ptr = ptr
+
+    def close(self) -> None:
+        if self._ptr is not None and self._ptr != ffi.NULL:
+            lib.free_validation_result(self._ptr)
+        self._ptr = None
+
+    def __del__(self) -> None:
+        self.close()
+
+    def __enter__(self) -> "PartValidationResult":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def get_field_error(self, field: str) -> Optional[str]:
+        """Return the error message for *field*, or ``None`` if no error."""
+        if self._ptr is None:
+            return None
+        err = lib.validation_result_get_field_error(self._ptr, string_to_ffi(field))
+        return string_from_ffi(err)
+
+    @property
+    def error_count(self) -> int:
+        if self._ptr is None:
+            return 0
+        return int(lib.validation_result_error_count(self._ptr))
+
+    @property
+    def error_fields(self) -> list[str]:
+        if self._ptr is None:
+            return []
+        fields = ffi.new("char***")
+        count = lib.validation_result_get_error_fields(self._ptr, fields)
+        return string_vec_from_ffi(fields, count)
+
+    def __repr__(self) -> str:
+        if self._ptr is None:
+            return "PartValidationResult(<freed>)"
+        return f"PartValidationResult(errors={self.error_count})"
+
+
 class Part(OpaquePointer):
     """Wraps a ``struct Part**``.
 
@@ -240,6 +292,20 @@ class Part(OpaquePointer):
         q = int(lib.part_get_moq(self._ptr, dist))
         name = string_from_ffi(dist, outparam=True)
         return q, name
+
+    # -- validation ------------------------------------------------------------
+
+    def validate_info(self, expected_keys: list[str]) -> Optional[PartValidationResult]:
+        """Validate this part's info fields against *expected_keys*.
+
+        Returns ``None`` if valid, or a :class:`PartValidationResult` with errors.
+        """
+        self._check_alive()
+        key_arr = ffi.new("char*[]", [string_to_ffi(k) for k in expected_keys])
+        result = lib.validate_part_info(self._ptr, key_arr, len(expected_keys))
+        if result == ffi.NULL:
+            return None
+        return PartValidationResult(result)
 
     # -- JSON ------------------------------------------------------------------
 

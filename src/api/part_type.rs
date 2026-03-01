@@ -11,11 +11,15 @@ pub struct PartType {
     pub id: i32,
     pub name: String,
     pub total: i32,
+    #[serde(default)]
+    pub info_keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NewPartType {
     pub name: String,
+    #[serde(default)]
+    pub info_keys: Vec<String>,
 }
 
 
@@ -88,6 +92,32 @@ pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: 
                     }
                 },
                 reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access part type")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Part type does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_info_keys( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<Vec<String>, String> {
+    let api_call = format!("part_types/{}/info_keys", id);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client
+            .get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<String>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access part type info keys")),
                 reqwest::StatusCode::NOT_FOUND => Err(String::from("Part type does not exist")),
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }

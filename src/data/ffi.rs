@@ -618,6 +618,41 @@ pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, nam
 
 }
 
+/// Fetch info keys for a part type from the server via the DataCache.
+/// Out-param pattern: writes string array to `keys`, returns count.
+#[no_mangle]
+pub extern "C" fn cache_get_part_type_info_keys( ptr: *mut *mut data::DataCache, ptype_id: i32, keys: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || keys.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe {
+        if (*ptr).is_null() {
+            return 0;
+        }
+        cache_ref = &mut **ptr;
+    }
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    match api::part_type::get_info_keys(client, &config, &token, ptype_id) {
+        Ok(info_keys) => {
+            let retval = ffi_string::string_vec_to_cchar_ptr(info_keys);
+            unsafe {
+                *keys = retval.0;
+            }
+            retval.1
+        },
+        Err(_) => 0
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const c_char, part: *mut *mut parts::Part ) -> u64 {
     if ptr.is_null() {

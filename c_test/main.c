@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <wc-api.h>
 
@@ -1641,6 +1642,211 @@ bool test_part_new_getters_null_safety(void) {
     if (part_get_prj_version(NULL) != NULL) return false;
     if (part_get_prj_ipn(NULL) != -1) return false;
     if (part_get_lifecycle(NULL) != -1) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Part Validation Tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_validate_part_info_valid(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* mock_part has keys: GBP, Input Bias Current, Input Voltage Offset, Package */
+    char *keys[] = { "GBP", "Input Bias Current", "Input Voltage Offset", "Package" };
+    PartValidationResult **result = validate_part_info(part, keys, 4);
+
+    /* Should be NULL — part is valid */
+    if (result != NULL) {
+        printf("Expected NULL for valid part, got non-null\n");
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+
+    free_part(part);
+    return true;
+}
+
+bool test_validate_part_info_missing_key(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* Add an extra expected key that the part doesn't have */
+    char *keys[] = { "GBP", "Input Bias Current", "Input Voltage Offset", "Package", "Bandwidth" };
+    PartValidationResult **result = validate_part_info(part, keys, 5);
+
+    if (result == NULL) {
+        printf("Expected non-null for missing key\n");
+        free_part(part);
+        return false;
+    }
+
+    /* Check error count */
+    if (validation_result_error_count(result) != 1) {
+        printf("Expected 1 error, got %zu\n", validation_result_error_count(result));
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+
+    /* Check error message for missing field */
+    char **err = validation_result_get_field_error(result, "Bandwidth");
+    if (err == NULL) {
+        printf("Expected error for 'Bandwidth'\n");
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+
+    /* Verify the error string */
+    if (strcmp(*err, "missing required field") != 0) {
+        printf("Unexpected error message: %s\n", *err);
+        free_string(err);
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+    free_string(err);
+
+    free_validation_result(result);
+    free_part(part);
+    return true;
+}
+
+bool test_validate_part_info_extra_key(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* Only expect 2 of the 4 keys the part has */
+    char *keys[] = { "GBP", "Package" };
+    PartValidationResult **result = validate_part_info(part, keys, 2);
+
+    if (result == NULL) {
+        printf("Expected non-null for extra keys\n");
+        free_part(part);
+        return false;
+    }
+
+    /* 2 unexpected fields: Input Bias Current, Input Voltage Offset */
+    if (validation_result_error_count(result) != 2) {
+        printf("Expected 2 errors, got %zu\n", validation_result_error_count(result));
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+
+    /* Check one of the unexpected fields */
+    char **err = validation_result_get_field_error(result, "Input Bias Current");
+    if (err == NULL) {
+        printf("Expected error for 'Input Bias Current'\n");
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+    if (strcmp(*err, "unexpected field") != 0) {
+        printf("Unexpected error message: %s\n", *err);
+        free_string(err);
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+    free_string(err);
+
+    free_validation_result(result);
+    free_part(part);
+    return true;
+}
+
+bool test_validate_part_info_no_error_for_field(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* Missing "Bandwidth" */
+    char *keys[] = { "GBP", "Input Bias Current", "Input Voltage Offset", "Package", "Bandwidth" };
+    PartValidationResult **result = validate_part_info(part, keys, 5);
+
+    if (result == NULL) {
+        printf("Expected non-null\n");
+        free_part(part);
+        return false;
+    }
+
+    /* Query a field that has no error */
+    char **err = validation_result_get_field_error(result, "GBP");
+    if (err != NULL) {
+        printf("Expected NULL for field with no error\n");
+        free_string(err);
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+
+    free_validation_result(result);
+    free_part(part);
+    return true;
+}
+
+bool test_validate_part_info_error_fields(void) {
+    Part **part = mock_part();
+    if (part == NULL) return false;
+
+    /* Missing "Bandwidth" and "Slew Rate" */
+    char *keys[] = { "GBP", "Input Bias Current", "Input Voltage Offset", "Package", "Bandwidth", "Slew Rate" };
+    PartValidationResult **result = validate_part_info(part, keys, 6);
+
+    if (result == NULL) {
+        printf("Expected non-null\n");
+        free_part(part);
+        return false;
+    }
+
+    char ***fields_ptr = malloc(sizeof(char**));
+    size_t count = validation_result_get_error_fields(result, fields_ptr);
+    if (count != 2) {
+        printf("Expected 2 error fields, got %zu\n", count);
+        free(fields_ptr);
+        free_validation_result(result);
+        free_part(part);
+        return false;
+    }
+
+    /* Clean up the field names array */
+    free_string_vec(*fields_ptr, count);
+    free(fields_ptr);
+    free_validation_result(result);
+    free_part(part);
+    return true;
+}
+
+bool test_free_validation_result_null(void) {
+    /* Should return false for NULL, not crash */
+    if (free_validation_result(NULL) != false) {
+        printf("Expected false for NULL\n");
+        return false;
+    }
+    return true;
+}
+
+bool test_validation_null_safety(void) {
+    /* validate_part_info with NULL part */
+    if (validate_part_info(NULL, NULL, 0) != NULL) return false;
+
+    /* validation_result_get_field_error with NULL result */
+    if (validation_result_get_field_error(NULL, "field") != NULL) return false;
+
+    /* validation_result_error_count with NULL */
+    if (validation_result_error_count(NULL) != 0) return false;
+
+    /* validation_result_get_error_fields with NULL */
+    char ***fields_ptr = malloc(sizeof(char**));
+    if (validation_result_get_error_fields(NULL, fields_ptr) != 0) {
+        free(fields_ptr);
+        return false;
+    }
+    free(fields_ptr);
+
     return true;
 }
 
@@ -5399,6 +5605,8 @@ bool test_api_token_info_getters(void) {
     if (api_token_info_get_token_type(NULL) != -1) return false;
     if (api_token_info_get_created_at(NULL) != 0) return false;
     if (api_token_info_get_expires(NULL) != 0) return false;
+    if (api_token_info_get_revoked(NULL) != false) return false;
+    if (api_token_info_get_revoked_at(NULL) != 0) return false;
     return true;
 }
 
@@ -5415,11 +5623,14 @@ bool test_integration_api_token_crud(void) {
     DataCache **cache = make_test_cache();
     if (cache == NULL) return false;
 
-    /* Defensively revoke in case a previous run left it behind */
-    cache_revoke_api_token(cache, "c-test-token");
+    /* Use a unique label so previous runs cannot cause 409 CONFLICT.
+     * Revoked tokens remain in the server (with revoked=true) so a
+     * static name would collide on the second run. */
+    char label[64];
+    snprintf(label, sizeof(label), "c-test-%ld", (long)time(NULL));
 
     /* ── Create ── */
-    struct CreateApiTokenRequest **req = new_api_token_request_ffi("c-test-token", 0);
+    struct CreateApiTokenRequest **req = new_api_token_request_ffi(label, 0);
     if (req == NULL) {
         printf("new_api_token_request_ffi returned NULL\n");
         free_cache(cache);
@@ -5436,7 +5647,7 @@ bool test_integration_api_token_crud(void) {
 
     /* Verify response fields */
     char **resp_label = api_token_response_get_label(resp);
-    if (resp_label == NULL || strcmp(*resp_label, "c-test-token") != 0) {
+    if (resp_label == NULL || strcmp(*resp_label, label) != 0) {
         printf("response label mismatch\n");
         if (resp_label) free_string(resp_label);
         free_api_token_response(resp);
@@ -5464,7 +5675,7 @@ bool test_integration_api_token_crud(void) {
     }
     free_api_token_response(resp);
 
-    /* ── List — verify "c-test-token" appears ── */
+    /* ── List — verify our token appears and is not revoked ── */
     struct ApiTokenInfo ***list_out = NULL;
     uintptr_t count = cache_list_api_tokens(cache, &list_out);
     if (count == 0) {
@@ -5476,8 +5687,23 @@ bool test_integration_api_token_crud(void) {
     bool found = false;
     for (uintptr_t i = 0; i < count; i++) {
         char **lbl = api_token_info_get_label(list_out[i]);
-        if (lbl != NULL && strcmp(*lbl, "c-test-token") == 0) {
+        if (lbl != NULL && strcmp(*lbl, label) == 0) {
             found = true;
+            /* Newly created token should not be revoked */
+            if (api_token_info_get_revoked(list_out[i])) {
+                printf("newly created token should not be revoked\n");
+                free_string(lbl);
+                free_api_token_info_vec(list_out, count);
+                free_cache(cache);
+                return false;
+            }
+            if (api_token_info_get_revoked_at(list_out[i]) != 0) {
+                printf("newly created token should have revoked_at == 0\n");
+                free_string(lbl);
+                free_api_token_info_vec(list_out, count);
+                free_cache(cache);
+                return false;
+            }
             free_string(lbl);
             break;
         }
@@ -5486,26 +5712,40 @@ bool test_integration_api_token_crud(void) {
     free_api_token_info_vec(list_out, count);
 
     if (!found) {
-        printf("c-test-token not found in list\n");
+        printf("token not found in list\n");
         free_cache(cache);
         return false;
     }
 
     /* ── Revoke ── */
-    if (!cache_revoke_api_token(cache, "c-test-token")) {
+    if (!cache_revoke_api_token(cache, label)) {
         printf("cache_revoke_api_token returned false\n");
         free_cache(cache);
         return false;
     }
 
-    /* ── List again — verify "c-test-token" is absent ── */
+    /* ── List again — verify the token is now marked revoked ── */
     struct ApiTokenInfo ***list_out2 = NULL;
     uintptr_t count2 = cache_list_api_tokens(cache, &list_out2);
-    bool still_present = false;
+    bool found_revoked = false;
     for (uintptr_t i = 0; i < count2; i++) {
         char **lbl = api_token_info_get_label(list_out2[i]);
-        if (lbl != NULL && strcmp(*lbl, "c-test-token") == 0) {
-            still_present = true;
+        if (lbl != NULL && strcmp(*lbl, label) == 0) {
+            if (!api_token_info_get_revoked(list_out2[i])) {
+                printf("token should be revoked after revoke call\n");
+                free_string(lbl);
+                free_api_token_info_vec(list_out2, count2);
+                free_cache(cache);
+                return false;
+            }
+            if (api_token_info_get_revoked_at(list_out2[i]) == 0) {
+                printf("revoked token should have non-zero revoked_at\n");
+                free_string(lbl);
+                free_api_token_info_vec(list_out2, count2);
+                free_cache(cache);
+                return false;
+            }
+            found_revoked = true;
             free_string(lbl);
             break;
         }
@@ -5513,8 +5753,8 @@ bool test_integration_api_token_crud(void) {
     }
     if (count2 > 0) free_api_token_info_vec(list_out2, count2);
 
-    if (still_present) {
-        printf("c-test-token still present after revoke\n");
+    if (!found_revoked) {
+        printf("token not found in list after revoke\n");
         free_cache(cache);
         return false;
     }
@@ -6940,6 +7180,15 @@ int main(void) {
     printf("\n=== New Part Getter Tests ===\n");
     RUN_TEST(test_part_new_getters);
     RUN_TEST(test_part_new_getters_null_safety);
+
+    printf("\n=== Part Validation Tests ===\n");
+    RUN_TEST(test_validate_part_info_valid);
+    RUN_TEST(test_validate_part_info_missing_key);
+    RUN_TEST(test_validate_part_info_extra_key);
+    RUN_TEST(test_validate_part_info_no_error_for_field);
+    RUN_TEST(test_validate_part_info_error_fields);
+    RUN_TEST(test_free_validation_result_null);
+    RUN_TEST(test_validation_null_safety);
 
     printf("\n=== New Sensor Getter Tests ===\n");
     RUN_TEST(test_sensor_new_getters);

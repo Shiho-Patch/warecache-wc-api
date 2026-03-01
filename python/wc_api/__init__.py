@@ -11,7 +11,7 @@ from .changelog import ChangeLogEntry
 from .container import Container
 from .exceptions import WarecacheAPIError, WarecacheAuthError, WarecacheNotFoundError
 from .item import Item
-from .part import Part, sort_parts_by_ipn, sort_parts_by_mfg, sort_parts_by_mpn, sort_parts_by_status
+from .part import Part, PartValidationResult, sort_parts_by_ipn, sort_parts_by_mfg, sort_parts_by_mpn, sort_parts_by_status
 from .prj import Prj
 from .production import OrderSource, ProducedProject, ProductionOrder, StatusUpdate
 from .sensor import Sensor
@@ -25,6 +25,7 @@ __all__ = [
     "Lifecycle",
     # Domain types
     "Part",
+    "PartValidationResult",
     "Prj",
     "Bom",
     "Item",

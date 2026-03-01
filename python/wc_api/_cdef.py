@@ -35,6 +35,8 @@ typedef struct PartStockHistory PartStockHistory;
 
 typedef struct PartStockHistoryEntry PartStockHistoryEntry;
 
+typedef struct PartValidationResult PartValidationResult;
+
 typedef struct Prj Prj;
 
 typedef struct PrjVersion PrjVersion;
@@ -159,6 +161,18 @@ char **part_get_prj_version(struct Part **ptr);
 int64_t part_get_prj_ipn(struct Part **ptr);
 
 int64_t part_get_lifecycle(struct Part **ptr);
+
+struct PartValidationResult **validate_part_info(struct Part **part,
+                                                 char **expected_keys,
+                                                 uintptr_t num_keys);
+
+char **validation_result_get_field_error(struct PartValidationResult **result, const char *field);
+
+uintptr_t validation_result_error_count(struct PartValidationResult **result);
+
+uintptr_t validation_result_get_error_fields(struct PartValidationResult **result, char ***fields);
+
+bool free_validation_result(struct PartValidationResult **result);
 
 struct Prj **new_prj(const char *name, const char *pn);
 
@@ -471,6 +485,8 @@ bool cache_rm_part_type(struct DataCache **ptr, const char *name);
 uintptr_t cache_part_type_len(struct DataCache **ptr);
 
 uintptr_t cache_part_type_parts_len(struct DataCache **ptr, const char *name);
+
+uintptr_t cache_get_part_type_info_keys(struct DataCache **ptr, int32_t ptype_id, char ***keys);
 
 uint64_t cache_add_part(struct DataCache **ptr, const char *ptype, struct Part **part);
 
@@ -950,6 +966,10 @@ int32_t api_token_info_get_token_type(struct ApiTokenInfo **ptr);
 int64_t api_token_info_get_created_at(struct ApiTokenInfo **ptr);
 
 int64_t api_token_info_get_expires(struct ApiTokenInfo **ptr);
+
+bool api_token_info_get_revoked(struct ApiTokenInfo **ptr);
+
+int64_t api_token_info_get_revoked_at(struct ApiTokenInfo **ptr);
 
 bool free_api_token_info(struct ApiTokenInfo **ptr);
 

@@ -142,6 +142,33 @@ pub extern "C" fn api_token_info_get_expires( ptr: *mut *mut ApiTokenInfo ) -> i
 }
 
 #[no_mangle]
+pub extern "C" fn api_token_info_get_revoked( ptr: *mut *mut ApiTokenInfo ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    let info_ref: &ApiTokenInfo;
+    unsafe {
+        info_ref = & **ptr;
+    }
+    info_ref.revoked
+}
+
+#[no_mangle]
+pub extern "C" fn api_token_info_get_revoked_at( ptr: *mut *mut ApiTokenInfo ) -> i64 {
+    if ptr.is_null() {
+        return 0;
+    }
+    let info_ref: &ApiTokenInfo;
+    unsafe {
+        info_ref = & **ptr;
+    }
+    match &info_ref.revoked_at {
+        Some(dt) => dt.timestamp(),
+        None => 0,
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn free_api_token_info( ptr: *mut *mut ApiTokenInfo ) -> bool {
     ffi_string::free_dptr(ptr)
 }
@@ -291,6 +318,8 @@ mod tests {
             token_type: 1,
             created_at: Utc.timestamp_opt(1700000000, 0).unwrap(),
             expires: None,
+            revoked: false,
+            revoked_at: None,
         };
         let ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(info))));
 
@@ -300,6 +329,8 @@ mod tests {
         assert_eq!(api_token_info_get_token_type(ptr), 1);
         assert_eq!(api_token_info_get_created_at(ptr), 1700000000);
         assert_eq!(api_token_info_get_expires(ptr), 0);
+        assert!(!api_token_info_get_revoked(ptr));
+        assert_eq!(api_token_info_get_revoked_at(ptr), 0);
 
         assert!(free_api_token_info(ptr));
     }
@@ -311,6 +342,8 @@ mod tests {
             token_type: 0,
             created_at: Utc.timestamp_opt(1700000000, 0).unwrap(),
             expires: Some(Utc.timestamp_opt(1700086400, 0).unwrap()),
+            revoked: false,
+            revoked_at: None,
         };
         let ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(info))));
 
@@ -320,6 +353,26 @@ mod tests {
         assert_eq!(api_token_info_get_token_type(ptr), 0);
         assert_eq!(api_token_info_get_created_at(ptr), 1700000000);
         assert_eq!(api_token_info_get_expires(ptr), 1700086400);
+        assert!(!api_token_info_get_revoked(ptr));
+        assert_eq!(api_token_info_get_revoked_at(ptr), 0);
+
+        assert!(free_api_token_info(ptr));
+    }
+
+    #[test]
+    fn ffi_info_getters_revoked_with_timestamp() {
+        let info = ApiTokenInfo {
+            label: "revoked-token".into(),
+            token_type: 0,
+            created_at: Utc.timestamp_opt(1700000000, 0).unwrap(),
+            expires: None,
+            revoked: true,
+            revoked_at: Some(Utc.timestamp_opt(1700050000, 0).unwrap()),
+        };
+        let ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(info))));
+
+        assert!(api_token_info_get_revoked(ptr));
+        assert_eq!(api_token_info_get_revoked_at(ptr), 1700050000);
 
         assert!(free_api_token_info(ptr));
     }
@@ -342,6 +395,8 @@ mod tests {
         assert_eq!(api_token_info_get_token_type(null), -1);
         assert_eq!(api_token_info_get_created_at(null), 0);
         assert_eq!(api_token_info_get_expires(null), 0);
+        assert!(!api_token_info_get_revoked(null));
+        assert_eq!(api_token_info_get_revoked_at(null), 0);
     }
 
     #[test]
@@ -369,9 +424,9 @@ mod tests {
     #[test]
     fn ffi_info_vec_roundtrip() {
         let tokens = vec![
-            ApiTokenInfo { label: "charlie".into(), token_type: 0, created_at: Utc.timestamp_opt(1700000000, 0).unwrap(), expires: None },
-            ApiTokenInfo { label: "alpha".into(), token_type: 1, created_at: Utc.timestamp_opt(1700000000, 0).unwrap(), expires: Some(Utc.timestamp_opt(1700086400, 0).unwrap()) },
-            ApiTokenInfo { label: "bravo".into(), token_type: 0, created_at: Utc.timestamp_opt(1700000000, 0).unwrap(), expires: None },
+            ApiTokenInfo { label: "charlie".into(), token_type: 0, created_at: Utc.timestamp_opt(1700000000, 0).unwrap(), expires: None, revoked: false, revoked_at: None },
+            ApiTokenInfo { label: "alpha".into(), token_type: 1, created_at: Utc.timestamp_opt(1700000000, 0).unwrap(), expires: Some(Utc.timestamp_opt(1700086400, 0).unwrap()), revoked: true, revoked_at: Some(Utc.timestamp_opt(1700050000, 0).unwrap()) },
+            ApiTokenInfo { label: "bravo".into(), token_type: 0, created_at: Utc.timestamp_opt(1700000000, 0).unwrap(), expires: None, revoked: false, revoked_at: None },
         ];
 
         let (tptr, len) = ffi_string::vec_to_tptr::<ApiTokenInfo>(tokens);
@@ -389,12 +444,16 @@ mod tests {
             assert_eq!(api_token_info_get_token_type(t0), 1);
             assert_eq!(api_token_info_get_created_at(t0), 1700000000);
             assert_eq!(api_token_info_get_expires(t0), 1700086400);
+            assert!(api_token_info_get_revoked(t0));
+            assert_eq!(api_token_info_get_revoked_at(t0), 1700050000);
 
             let l1 = api_token_info_get_label(t1);
             assert_eq!(ffi_string::cchar_ptr_to_string(l1), "bravo");
             assert_eq!(api_token_info_get_token_type(t1), 0);
             assert_eq!(api_token_info_get_created_at(t1), 1700000000);
             assert_eq!(api_token_info_get_expires(t1), 0);
+            assert!(!api_token_info_get_revoked(t1));
+            assert_eq!(api_token_info_get_revoked_at(t1), 0);
 
             let l2 = api_token_info_get_label(t2);
             assert_eq!(ffi_string::cchar_ptr_to_string(l2), "charlie");

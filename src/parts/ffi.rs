@@ -770,6 +770,125 @@ pub extern "C" fn part_get_lifecycle( ptr: *mut *mut parts::Part) -> i64 {
 }
 
 
+/// Validate a part's info fields against expected keys.
+/// Returns NULL if valid, or a double-boxed PartValidationResult if errors exist.
+#[no_mangle]
+pub extern "C" fn validate_part_info(
+    part: *mut *mut parts::Part,
+    expected_keys: *mut *mut c_char,
+    num_keys: usize,
+) -> *mut *mut parts::PartValidationResult {
+    if part.is_null() || (num_keys > 0 && expected_keys.is_null()) {
+        return ptr::null_mut();
+    }
+
+    let part_ref: &parts::Part;
+    unsafe {
+        if (*part).is_null() {
+            return ptr::null_mut();
+        }
+        part_ref = &**part;
+    }
+
+    let mut keys = Vec::with_capacity(num_keys);
+    for i in 0..num_keys {
+        unsafe {
+            let key_ptr = *expected_keys.add(i);
+            if key_ptr.is_null() {
+                continue;
+            }
+            keys.push(ffi_string::const_cchar_to_string(key_ptr));
+        }
+    }
+
+    match parts::validate_info_keys(part_ref, &keys) {
+        None => ptr::null_mut(),
+        Some(result) => Box::into_raw(Box::new(Box::into_raw(Box::new(result)))),
+    }
+}
+
+/// Get the error message for a specific field from a validation result.
+/// Returns NULL if no error for that field, or a double-boxed string with the error message.
+/// Borrows both arguments — no ownership transfer.
+#[no_mangle]
+pub extern "C" fn validation_result_get_field_error(
+    result: *mut *mut parts::PartValidationResult,
+    field: *const c_char,
+) -> *mut *mut c_char {
+    if result.is_null() || field.is_null() {
+        return ptr::null_mut();
+    }
+
+    let result_ref: &parts::PartValidationResult;
+    unsafe {
+        if (*result).is_null() {
+            return ptr::null_mut();
+        }
+        result_ref = &**result;
+    }
+
+    let field_str = ffi_string::const_cchar_to_string(field);
+    match result_ref.get_field_error(&field_str) {
+        Some(err) => ffi_string::string_to_cchar_ptr(err.clone()),
+        None => ptr::null_mut(),
+    }
+}
+
+/// Get the number of errors in a validation result.
+#[no_mangle]
+pub extern "C" fn validation_result_error_count(
+    result: *mut *mut parts::PartValidationResult,
+) -> usize {
+    if result.is_null() {
+        return 0;
+    }
+
+    let result_ref: &parts::PartValidationResult;
+    unsafe {
+        if (*result).is_null() {
+            return 0;
+        }
+        result_ref = &**result;
+    }
+
+    result_ref.error_count()
+}
+
+/// Get all field names that have errors. Out-param pattern — writes array pointer to `fields`.
+/// Returns the number of error fields.
+#[no_mangle]
+pub extern "C" fn validation_result_get_error_fields(
+    result: *mut *mut parts::PartValidationResult,
+    fields: *mut *mut *mut c_char,
+) -> usize {
+    if result.is_null() || fields.is_null() {
+        return 0;
+    }
+
+    let result_ref: &parts::PartValidationResult;
+    unsafe {
+        if (*result).is_null() {
+            return 0;
+        }
+        result_ref = &**result;
+    }
+
+    let field_names = result_ref.error_fields();
+    let retval = ffi_string::string_vec_to_cchar_ptr(field_names);
+    unsafe {
+        *fields = retval.0;
+    }
+    retval.1
+}
+
+/// Free a PartValidationResult. Delegates to free_dptr.
+#[no_mangle]
+pub extern "C" fn free_validation_result(
+    result: *mut *mut parts::PartValidationResult,
+) -> bool {
+    ffi_string::free_dptr(result)
+}
+
 #[cfg(test)]
 mod tests {
 
