@@ -5,14 +5,14 @@ use crate::api::auth;
 use crate::api::http_client;
 
 
-pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) -> Result<prjs::Prj, String> {
+pub fn new( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) -> Result<prjs::Prj, String> {
     let newprj: prjs::NewPrj = prj.clone().into();
 
     let uri = config.get_uri("prjs");
 
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<prjs::NewPrj>(&newprj)
         .send()
@@ -59,13 +59,13 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) 
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<prjs::Prj, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<prjs::Prj, String> {
 
     let api_call = format!("prjs/{}", ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -108,13 +108,13 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resu
     };
 }
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<prjs::Prj>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<prjs::Prj>, String> {
 
     let api_call = format!("prjs");
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -153,7 +153,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     };
 }
 
-pub fn edit( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) -> Result<bool, String> {
+pub fn edit( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj ) -> Result<bool, String> {
     let newprj: prjs::NewPrj = prj.clone().into();
 
     let api_call = format!("prjs/{}", prj.ipn);
@@ -161,7 +161,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj )
 
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<prjs::NewPrj>(&newprj)
         .send()
@@ -191,13 +191,13 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, prj: &prjs::Prj )
     };
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<(), String> {
+pub fn rm( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<(), String> {
 
     let api_call = format!("prjs/{}", ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -224,10 +224,10 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
     };
 }
 
-pub fn get_many( config: &config::Config, token: &auth::AuthToken, ipns: &[i32] ) -> Result<super::batch::BatchResponse<prjs::Prj, i32>, String> {
+pub fn get_many( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipns: &[i32] ) -> Result<super::batch::BatchResponse<prjs::Prj, i32>, String> {
     let uri = config.get_uri("prjs/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&ipns)
         .send()
@@ -248,10 +248,10 @@ pub fn get_many( config: &config::Config, token: &auth::AuthToken, ipns: &[i32] 
     }
 }
 
-pub fn get_many_versions( config: &config::Config, token: &auth::AuthToken, ids: &[(i32, String)] ) -> Result<super::batch::BatchResponse<prjs::PrjVersion, (i32, String)>, String> {
+pub fn get_many_versions( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ids: &[(i32, String)] ) -> Result<super::batch::BatchResponse<prjs::PrjVersion, (i32, String)>, String> {
     let uri = config.get_uri("prjs/versions/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&ids)
         .send()
@@ -272,8 +272,8 @@ pub fn get_many_versions( config: &config::Config, token: &auth::AuthToken, ids:
     }
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
-    match get(config, token, ipn) {
+pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
+    match get(client, config, token, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
             return true;
@@ -283,11 +283,11 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 
     }
 }
 
-pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, vnum: &str ) -> Result<prjs::PrjVersion, String> {
+pub fn get_version( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64, vnum: &str ) -> Result<prjs::PrjVersion, String> {
     let api_call = format!("prjs/{}/version/{}", ipn, vnum);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -308,11 +308,11 @@ pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, 
     }
 }
 
-pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<prjs::PrjVersion>, String> {
+pub fn get_all_versions( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<prjs::PrjVersion>, String> {
     let api_call = format!("prjs/{}/version", ipn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -333,7 +333,7 @@ pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: 
     }
 }
 
-pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs::PrjVersion, ipn: i64 ) -> Result<prjs::PrjVersion, String> {
+pub fn new_version( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, prj: &prjs::PrjVersion, ipn: i64 ) -> Result<prjs::PrjVersion, String> {
 
     let version = prj.version.clone();
 
@@ -341,7 +341,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<prjs::PrjVersion>(&prj)
         .send()
@@ -388,13 +388,13 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, prj: &prjs
     };
 }
 
-pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, version: &str ) -> Result<prjs::Prj, String> {
+pub fn rm_version( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64, version: &str ) -> Result<prjs::Prj, String> {
 
     let api_call = format!("prjs/{}/version/{}", ipn, version);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -404,7 +404,7 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
                     /* Server returns the deleted version string; re-fetch full project */
                     match response.json::<String>() {
                         Ok(_) => {
-                            return get(config, token, ipn);
+                            return get(client, config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -449,12 +449,13 @@ mod integration_tests {
 
     #[test]
     fn prj_api() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let mock_prj = prjs::mock_prj();
 
         /* Create new project */
-        let dut_new = new(&cfg, &token, &mock_prj.clone()).unwrap();
+        let dut_new = new(&client, &cfg, &token, &mock_prj.clone()).unwrap();
 
         assert_ne!(dut_new.ipn, mock_prj.ipn);
         assert_eq!(dut_new.name, mock_prj.name);
@@ -464,15 +465,15 @@ mod integration_tests {
         assert_eq!(dut_new.versions, mock_prj.versions);
 
         /* Get project from database */
-        let dut_get = get(&cfg, &token, dut_new.ipn).unwrap();
+        let dut_get = get(&client, &cfg, &token, dut_new.ipn).unwrap();
         assert_eq!(dut_get, dut_new);
 
         /* Remove project from database */
-        let rm_retval = rm(&cfg, &token, dut_new.ipn).unwrap();
+        let rm_retval = rm(&client, &cfg, &token, dut_new.ipn).unwrap();
         assert_eq!((), rm_retval);
 
         /* Try to get project, should get 404 */
-        match get(&cfg, &token, dut_new.ipn) {
+        match get(&client, &cfg, &token, dut_new.ipn) {
             Ok(_) => panic!("Project should not exist"),
             Err(e) => assert_eq!(e, String::from("Project does not exist")),
         };
@@ -480,70 +481,74 @@ mod integration_tests {
 
     #[test]
     fn prj_api_get_all() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let p1 = prjs::mock_prj();
         let mut p2 = prjs::mock_prj();
         p2.name = String::from("Alt-Project");
 
-        let created1 = new(&cfg, &token, &p1).unwrap();
-        let created2 = new(&cfg, &token, &p2).unwrap();
+        let created1 = new(&client, &cfg, &token, &p1).unwrap();
+        let created2 = new(&client, &cfg, &token, &p2).unwrap();
 
-        let all = get_all(&cfg, &token).unwrap();
+        let all = get_all(&client, &cfg, &token).unwrap();
         assert!(all.iter().any(|p| p.ipn == created1.ipn));
         assert!(all.iter().any(|p| p.ipn == created2.ipn));
 
-        rm(&cfg, &token, created1.ipn).unwrap();
-        rm(&cfg, &token, created2.ipn).unwrap();
+        rm(&client, &cfg, &token, created1.ipn).unwrap();
+        rm(&client, &cfg, &token, created2.ipn).unwrap();
     }
 
     #[test]
     fn prj_api_edit() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let p = prjs::mock_prj();
-        let mut created = new(&cfg, &token, &p).unwrap();
+        let mut created = new(&client, &cfg, &token, &p).unwrap();
 
         created.name = String::from("Edited-Project");
-        let edit_result = edit(&cfg, &token, &created);
+        let edit_result = edit(&client, &cfg, &token, &created);
         assert!(edit_result.is_ok());
 
-        let fetched = get(&cfg, &token, created.ipn).unwrap();
+        let fetched = get(&client, &cfg, &token, created.ipn).unwrap();
         assert_eq!(fetched.name, "Edited-Project");
 
-        rm(&cfg, &token, created.ipn).unwrap();
+        rm(&client, &cfg, &token, created.ipn).unwrap();
     }
 
     #[test]
     fn prj_api_version_management() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let p = prjs::mock_prj();
-        let created = new(&cfg, &token, &p).unwrap();
+        let created = new(&client, &cfg, &token, &p).unwrap();
 
         /* Add a new version */
         let new_ver = prjs::PrjVersion::new("2.0", "test-author", None, None);
-        let updated = new_version(&cfg, &token, &new_ver, created.ipn).unwrap();
+        let updated = new_version(&client, &cfg, &token, &new_ver, created.ipn).unwrap();
         assert!(updated.versions.iter().any(|v| v.version == "2.0"));
 
         /* Remove the version */
-        let after_rm = rm_version(&cfg, &token, created.ipn, "2.0").unwrap();
+        let after_rm = rm_version(&client, &cfg, &token, created.ipn, "2.0").unwrap();
         assert!(!after_rm.versions.iter().any(|v| v.version == "2.0"));
 
-        rm(&cfg, &token, created.ipn).unwrap();
+        rm(&client, &cfg, &token, created.ipn).unwrap();
     }
 
     #[test]
     fn prj_api_check_exists() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let p = prjs::mock_prj();
-        let created = new(&cfg, &token, &p).unwrap();
+        let created = new(&client, &cfg, &token, &p).unwrap();
 
-        assert!(check_exists(&cfg, &token, created.ipn));
+        assert!(check_exists(&client, &cfg, &token, created.ipn));
 
-        rm(&cfg, &token, created.ipn).unwrap();
+        rm(&client, &cfg, &token, created.ipn).unwrap();
 
-        assert!(!check_exists(&cfg, &token, created.ipn));
+        assert!(!check_exists(&client, &cfg, &token, created.ipn));
     }
 }

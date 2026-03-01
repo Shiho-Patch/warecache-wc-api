@@ -24,7 +24,7 @@ impl DataCache {
             (read_lock.config.clone(), token, since)
         };
         // Read lock released before network call
-        match api::changelog::get_since(&config, &token, since) {
+        match api::changelog::get_since(&self.client, &config, &token, since) {
             Ok(entries) => !entries.is_empty(),
             Err(_) => false
         }
@@ -52,7 +52,7 @@ impl DataCache {
             None => return false
         };
 
-        let entries = match api::changelog::get_since(&config, &token, since) {
+        let entries = match api::changelog::get_since(&self.client, &config, &token, since) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -68,7 +68,7 @@ impl DataCache {
         let mut write_lock = self.write().unwrap();
 
         for entry in &entries {
-            Self::apply_entry(&mut write_lock, &config, &token, entry);
+            Self::apply_entry(&mut write_lock, &self.client, &config, &token, entry);
         }
 
         write_lock.last_sync_time = Some(Utc::now());
@@ -80,25 +80,26 @@ impl DataCache {
     /// Apply a single changelog entry to the cache.
     fn apply_entry(
         inner: &mut super::DataCacheInner,
+        client: &reqwest::blocking::Client,
         config: &api::config::Config,
         token: &api::auth::AuthToken,
         entry: &ChangeLogEntry,
     ) {
         match entry.entity_type {
             EntityType::Parts => Self::apply_part(inner, entry),
-            EntityType::Parttypes => Self::apply_part_type(inner, config, token, entry),
+            EntityType::Parttypes => Self::apply_part_type(inner, client, config, token, entry),
             EntityType::Projects => Self::apply_project(inner, entry),
             EntityType::Boms => Self::apply_bom(inner, entry),
-            EntityType::Prjversion => Self::apply_prj_version(inner, config, token, entry),
-            EntityType::Bomversion => Self::apply_bom_version(inner, config, token, entry),
+            EntityType::Prjversion => Self::apply_prj_version(inner, client, config, token, entry),
+            EntityType::Bomversion => Self::apply_bom_version(inner, client, config, token, entry),
             EntityType::Ordersources => Self::apply_order_source(inner, entry),
             EntityType::Productionorders => Self::apply_production_order(inner, entry),
             EntityType::Sensors => Self::apply_sensor(inner, entry),
             EntityType::Containers => Self::apply_container(inner, entry),
             EntityType::Distributors => Self::apply_distributor(inner, entry),
             EntityType::Producedprojects => Self::apply_produced_project(inner, entry),
-            EntityType::Sensorpos => Self::apply_sensor_pos(inner, config, token, entry),
-            EntityType::Distributorparts => Self::apply_distributor_part(inner, config, token, entry),
+            EntityType::Sensorpos => Self::apply_sensor_pos(inner, client, config, token, entry),
+            EntityType::Distributorparts => Self::apply_distributor_part(inner, client, config, token, entry),
         }
     }
 
@@ -128,6 +129,7 @@ impl DataCache {
 
     fn apply_part_type(
         inner: &mut super::DataCacheInner,
+        client: &reqwest::blocking::Client,
         config: &api::config::Config,
         token: &api::auth::AuthToken,
         entry: &ChangeLogEntry,
@@ -141,13 +143,13 @@ impl DataCache {
             ChangeType::Insert => {
                 if !inner.part_type.exists(&name) {
                     inner.part_type.new_ptype(&name, Some(32));
-                    inner.part_type.init_remote_inner(&name, config, token);
+                    inner.part_type.init_remote_inner(&name, client, config, token);
                 }
             },
             ChangeType::Update => {
                 /* Part types are just names; re-fetch parts for this type */
                 if inner.part_type.exists(&name) {
-                    inner.part_type.import_remote_inner(&name, config, token);
+                    inner.part_type.import_remote_inner(&name, client, config, token);
                 }
             },
             ChangeType::Delete => {
@@ -198,6 +200,7 @@ impl DataCache {
 
     fn apply_prj_version(
         inner: &mut super::DataCacheInner,
+        client: &reqwest::blocking::Client,
         config: &api::config::Config,
         token: &api::auth::AuthToken,
         entry: &ChangeLogEntry,
@@ -208,7 +211,7 @@ impl DataCache {
             None => return
         };
 
-        if let Ok(prj) = api::prj::get(config, token, prj_ipn) {
+        if let Ok(prj) = api::prj::get(client, config, token, prj_ipn) {
             if inner.prj.exists(&prj_ipn) {
                 inner.prj.edit(&prj_ipn, &prj);
             } else {
@@ -219,6 +222,7 @@ impl DataCache {
 
     fn apply_bom_version(
         inner: &mut super::DataCacheInner,
+        client: &reqwest::blocking::Client,
         config: &api::config::Config,
         token: &api::auth::AuthToken,
         entry: &ChangeLogEntry,
@@ -229,7 +233,7 @@ impl DataCache {
             None => return
         };
 
-        if let Ok(bom) = api::bom::get(config, token, bom_ipn) {
+        if let Ok(bom) = api::bom::get(client, config, token, bom_ipn) {
             if inner.bom.exists(&bom_ipn) {
                 inner.bom.edit(&bom_ipn, &bom);
             } else {
@@ -335,6 +339,7 @@ impl DataCache {
 
     fn apply_sensor_pos(
         inner: &mut super::DataCacheInner,
+        client: &reqwest::blocking::Client,
         config: &api::config::Config,
         token: &api::auth::AuthToken,
         entry: &ChangeLogEntry,
@@ -345,7 +350,7 @@ impl DataCache {
             None => return
         };
 
-        if let Ok(container) = api::container::get(config, token, container_ipn) {
+        if let Ok(container) = api::container::get(client, config, token, container_ipn) {
             if inner.container.exists(&container_ipn) {
                 inner.container.edit(&container_ipn, &container);
             } else {
@@ -356,6 +361,7 @@ impl DataCache {
 
     fn apply_distributor_part(
         inner: &mut super::DataCacheInner,
+        client: &reqwest::blocking::Client,
         config: &api::config::Config,
         token: &api::auth::AuthToken,
         entry: &ChangeLogEntry,
@@ -370,7 +376,7 @@ impl DataCache {
             None => return
         };
 
-        if let Ok(part) = api::part::get(config, token, &ptype, part_ipn) {
+        if let Ok(part) = api::part::get(client, config, token, &ptype, part_ipn) {
             if inner.part_type.exists_inner(&ptype, &part_ipn) {
                 inner.part_type.edit_inner(&ptype, &part_ipn, &part);
             } else {

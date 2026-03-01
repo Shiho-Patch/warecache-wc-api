@@ -5,11 +5,11 @@ use crate::api::auth;
 use crate::api::http_client;
 use serde::{Serialize, Deserialize};
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<containers::Container>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<containers::Container>, String> {
     let api_call = "containers".to_string();
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -54,11 +54,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Result<containers::Container, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Result<containers::Container, String> {
     let api_call = format!("containers/{}", ipn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -104,10 +104,10 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Resul
     };
 }
 
-pub fn get_many( config: &config::Config, token: &auth::AuthToken, sns: &[String] ) -> Result<super::batch::BatchResponse<containers::Container, String>, String> {
+pub fn get_many( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sns: &[String] ) -> Result<super::batch::BatchResponse<containers::Container, String>, String> {
     let uri = config.get_uri("containers/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&sns)
         .send()
@@ -128,8 +128,8 @@ pub fn get_many( config: &config::Config, token: &auth::AuthToken, sns: &[String
     }
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
-    match get(config, token, ipn) {
+pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
+    match get(client, config, token, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
             return true;
@@ -160,7 +160,7 @@ fn is_valid_serial_number(sn: &str) -> bool {
     sn.len() == 32 && sn.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_number: &str, location: &str, container_type: &str ) -> Result<RegisteredContainer, String> {
+pub fn get_new_cert( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, serial_number: &str, location: &str, container_type: &str ) -> Result<RegisteredContainer, String> {
     if !is_valid_serial_number(serial_number) {
         return Err(format!("Invalid serial number: must be exactly 32 hex characters"));
     }
@@ -172,7 +172,7 @@ pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_nu
         container_type: container_type.to_string(),
     };
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .put(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<NewContainerRequest>(&new_container)
@@ -219,6 +219,7 @@ pub fn get_new_cert( config: &config::Config, token: &auth::AuthToken, serial_nu
 ///   `{save_dir}/{sn}_cert.pem`
 ///   `{save_dir}/{sn}_key.pem`
 pub fn setup_container(
+    client: &reqwest::blocking::Client,
     config: &config::Config,
     token: &auth::AuthToken,
     sn: &str,
@@ -230,7 +231,7 @@ pub fn setup_container(
         return Err(format!("Invalid serial number: must be exactly 32 hex characters"));
     }
 
-    let registered = get_new_cert(config, token, sn, location, container_type)?;
+    let registered = get_new_cert(client, config, token, sn, location, container_type)?;
 
     let dir = std::path::Path::new(save_dir);
     if !dir.is_dir() {
@@ -303,7 +304,8 @@ mod tests {
         };
         let token = auth::AuthToken::new("dummy".to_string(), 3600);
         let valid_sn = "0123456789abcdef0123456789abcdef";
-        let result = setup_container(&config, &token, valid_sn, "loc", "type", "/nonexistent/path/abc123");
+        let client = reqwest::blocking::Client::new();
+        let result = setup_container(&client, &config, &token, valid_sn, "loc", "type", "/nonexistent/path/abc123");
         assert!(result.is_err());
     }
 
@@ -316,7 +318,8 @@ mod tests {
             version: "v1".to_string(),
         };
         let token = auth::AuthToken::new("dummy".to_string(), 3600);
-        let result = setup_container(&config, &token, "../../etc/evil", "loc", "type", "/tmp");
+        let client = reqwest::blocking::Client::new();
+        let result = setup_container(&client, &config, &token, "../../etc/evil", "loc", "type", "/tmp");
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Invalid serial number"));
     }
@@ -364,11 +367,16 @@ mod integration_tests {
         auth::login(cfg, "admin", "982354yt3wi5th").unwrap()
     }
 
+    fn server_client() -> reqwest::blocking::Client {
+        reqwest::blocking::Client::new()
+    }
+
     #[test]
     fn container_api_get_all() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let all = get_all(&cfg, &token);
+        let client = server_client();
+        let all = get_all(&client, &cfg, &token);
         /* Server must have at least one container for this to pass */
         assert!(all.is_ok());
         assert!(!all.unwrap().is_empty());
@@ -378,10 +386,11 @@ mod integration_tests {
     fn container_api_get() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let all = get_all(&cfg, &token).unwrap();
+        let client = server_client();
+        let all = get_all(&client, &cfg, &token).unwrap();
         let first = &all[0];
 
-        let fetched = get(&cfg, &token, first.ipn).unwrap();
+        let fetched = get(&client, &cfg, &token, first.ipn).unwrap();
         assert_eq!(fetched.ipn, first.ipn);
         assert_eq!(fetched.sn, first.sn);
     }
@@ -390,21 +399,23 @@ mod integration_tests {
     fn container_api_check_exists() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let all = get_all(&cfg, &token).unwrap();
+        let client = server_client();
+        let all = get_all(&client, &cfg, &token).unwrap();
         let first = &all[0];
 
-        assert!(check_exists(&cfg, &token, first.ipn));
-        assert!(!check_exists(&cfg, &token, i64::MAX));
+        assert!(check_exists(&client, &cfg, &token, first.ipn));
+        assert!(!check_exists(&client, &cfg, &token, i64::MAX));
     }
 
     #[test]
     fn container_api_get_new_cert() {
         let cfg = server_cfg();
         let token = server_token(&cfg);
-        let all = get_all(&cfg, &token).unwrap();
+        let client = server_client();
+        let all = get_all(&client, &cfg, &token).unwrap();
         let first = &all[0];
 
-        let registered = get_new_cert(&cfg, &token, &first.sn, &first.location, &first.container_type).unwrap();
+        let registered = get_new_cert(&client, &cfg, &token, &first.sn, &first.location, &first.container_type).unwrap();
         assert!(!registered.cert.is_empty());
         assert!(!registered.privkey.is_empty());
     }

@@ -64,11 +64,11 @@ impl std::ops::DerefMut for PartCache {
 // }
 
 impl cache::RemoteConnection<i64, parts::Part> for PartCache {
-    fn init_remote( self: &mut Self, config: &crate::api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &crate::api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all parts for the part type */
-        let part_vec = match api::part::get_all(config, token, &self.ptype) {
+        let part_vec = match api::part::get_all(client, config, token, &self.ptype) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] partcache init_remote for '{}': get_all failed: {}", self.ptype, e);
@@ -81,15 +81,15 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
 
     }
 
-    fn add_remote(self: &mut Self, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &parts::Part ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &parts::Part ) -> Option<i64> {
         /* Check if part exists in server first */
-        if *key != 0 && api::part::check_exists(config, token, &self.ptype, *key) {
+        if *key != 0 && api::part::check_exists(client, config, token, &self.ptype, *key) {
             /* Part already exists, don't make a new one */
             return None;
         }
 
         /* Add to server to ensure that the part is added properly, and the correrct ipn is given */
-        let new_part = match api::part::new(config, token, value) {
+        let new_part = match api::part::new(client, config, token, value) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("[wc-api] add_remote failed: {}", e);
@@ -105,14 +105,14 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
 
     }
 
-    fn add_vec_remote(self: &mut Self, config: &crate::api::config::Config, token: &api::auth::AuthToken, items: &Vec<parts::Part> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &crate::api::config::Config, token: &api::auth::AuthToken, items: &Vec<parts::Part> ) -> bool {
         /* If vector is empty, return false as no items were added */
         if items.is_empty() {
             return false;
         }
 
         for part in items.iter() {
-            if self.add_remote(config, token, &part.ipn, &part).is_none() {
+            if self.add_remote(client, config, token, &part.ipn, &part).is_none() {
                 /* Cut short early if any failures occur */
                 return false;
             }
@@ -121,8 +121,8 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         return true;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
-        match api::part::get(config, token, &self.ptype, *key) {
+    fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
+        match api::part::get(client, config, token, &self.ptype, *key) {
             Ok(v) => {
                 return self.add(&v.ipn, &v)
             }
@@ -130,22 +130,22 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         }
     }
 
-    fn edit_remote(self: &mut Self, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn edit_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get local copy to send to remote */
         let local_part = match self.get(key) {
             Some(v) => v.value.clone(),
             None => return false
         };
 
-        match api::part::edit(config, token, &local_part) {
+        match api::part::edit(client, config, token, &local_part) {
             Ok(v) => return v,
             Err(_) => return false
         }
     }
 
-    fn update_local(self: &mut Self, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get remote part */
-        let remote_part = match api::part::get(config, token, &self.ptype, *key) {
+        let remote_part = match api::part::get(client, config, token, &self.ptype, *key) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -156,9 +156,9 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         return true;
     }
 
-    fn rm_remote(self: &mut Self, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &crate::api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* First try removing from remote */
-        match api::part::rm(config, token, &self.ptype, *key) {
+        match api::part::rm(client, config, token, &self.ptype, *key) {
             Ok(_) => {
                 /* Was able to remove, should remove from local as well */
                 self.rm(key);
@@ -168,8 +168,8 @@ impl cache::RemoteConnection<i64, parts::Part> for PartCache {
         }
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match api::part::get_all(config, token, &self.ptype) {
+    fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+        let all = match api::part::get_all(client, config, token, &self.ptype) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */

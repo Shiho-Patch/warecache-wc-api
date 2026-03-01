@@ -51,10 +51,10 @@ pub struct NewUser {
 }
 
 
-pub fn new( config: &config::Config, token: &auth::AuthToken, user: &NewUser ) -> Result<User, String> {
+pub fn new( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, user: &NewUser ) -> Result<User, String> {
     let uri = config.get_uri("users");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<NewUser>(user)
         .send()
@@ -77,11 +77,11 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, user: &NewUser ) -
     }
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, username: &str ) -> Result<User, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, username: &str ) -> Result<User, String> {
     let api_call = format!("users/{}", username);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -102,11 +102,11 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, username: &str ) -
     }
 }
 
-pub fn update_role( config: &config::Config, token: &auth::AuthToken, username: &str, role: i32 ) -> Result<(), String> {
+pub fn update_role( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, username: &str, role: i32 ) -> Result<(), String> {
     let api_call = format!("users/{}/role", username);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<i32>(&role)
         .send()
@@ -124,10 +124,10 @@ pub fn update_role( config: &config::Config, token: &auth::AuthToken, username: 
     }
 }
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<User>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<User>, String> {
     let uri = config.get_uri("users");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -147,11 +147,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     }
 }
 
-pub fn edit( config: &config::Config, token: &auth::AuthToken, username: &str, user: &User ) -> Result<(), String> {
+pub fn edit( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, username: &str, user: &User ) -> Result<(), String> {
     let api_call = format!("users/{}", username);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<User>(user)
         .send()
@@ -169,7 +169,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, username: &str, u
     }
 }
 
-pub fn change_password( config: &config::Config, token: &auth::AuthToken, username: &str, old_pw: &str, new_pw: &str ) -> Result<(), String> {
+pub fn change_password( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, username: &str, old_pw: &str, new_pw: &str ) -> Result<(), String> {
     let api_call = format!("users/{}/passwd", username);
     let uri = config.get_uri(&api_call);
     let body = ChangePassword {
@@ -177,7 +177,7 @@ pub fn change_password( config: &config::Config, token: &auth::AuthToken, userna
         new_password: new_pw.to_string(),
     };
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<ChangePassword>(&body)
         .send()

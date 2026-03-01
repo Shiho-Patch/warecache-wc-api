@@ -33,11 +33,11 @@ impl std::ops::DerefMut for ContainerCache {
 }
 
 impl cache::RemoteConnection<i64, containers::Container> for ContainerCache {
-    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all containers */
-        let container_vec = match api::container::get_all(config, token) {
+        let container_vec = match api::container::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -46,40 +46,40 @@ impl cache::RemoteConnection<i64, containers::Container> for ContainerCache {
         self.add_vec(&container_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &containers::Container ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &containers::Container ) -> Option<i64> {
         return None;
     }
 
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<containers::Container> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<containers::Container> ) -> bool {
         return false;
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn edit_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         return false;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
-        match api::container::get(config, token, *key) {
+    fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
+        match api::container::get(client, config, token, *key) {
             Ok(v) => self.add(&v.ipn, &v),
             Err(_) => false
         }
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
-        let remote = match api::container::get(config, token, *key) {
+    fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+        let remote = match api::container::get(client, config, token, *key) {
             Ok(v) => v,
             Err(_) => return false
         };
         self.edit(key, &remote)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         return false;
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+    fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
         /* Check if update is newer */
-        let all_containers = match api::container::get_all(config, token) {
+        let all_containers = match api::container::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore the error  */

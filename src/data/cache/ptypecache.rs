@@ -87,12 +87,12 @@ impl PartTypes {
 // }
 
 impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
-    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all part types */
         /* Get all parts for the part type */
-        let ptype_name_vec = match api::part::get_all_ptypes(config, token) {
+        let ptype_name_vec = match api::part::get_all_ptypes(client, config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] ptypecache init_remote: get_all_ptypes failed: {}", e);
@@ -104,7 +104,7 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
         let mut ptype_vec: Vec<partcache::PartCache> = Vec::new();
         for ptype in ptype_name_vec.iter() {
             let mut new_cache = partcache::PartCache::new(ptype, Some(10));
-            if !new_cache.init_remote(config, token) {
+            if !new_cache.init_remote(client, config, token) {
                 return false;
             }
             ptype_vec.push(new_cache);
@@ -114,38 +114,38 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
         self.add_vec(&ptype_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &partcache::PartCache ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &partcache::PartCache ) -> Option<i64> {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<partcache::PartCache> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<partcache::PartCache> ) -> bool {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
+    fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+    fn edit_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+    fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+    fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match api::part::get_all_ptypes(config, token) {
+    fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+        let all = match api::part::get_all_ptypes(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
@@ -165,13 +165,13 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
 
 impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
 
-    fn init_remote_inner( self: &mut Self, upper: &String, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote_inner( self: &mut Self, upper: &String, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         let mut new_cache = partcache::PartCache::new(upper, Some(1));
-        new_cache.init_remote(config, token);
+        new_cache.init_remote(client, config, token);
         self.add(upper, &new_cache)
     }
 
-    fn add_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64, value: &parts::Part ) -> Option<i64> {
+    fn add_remote_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64, value: &parts::Part ) -> Option<i64> {
 
         // let new_part = match api::part::new(config, value) {
         //     Ok(v) => v,
@@ -179,11 +179,11 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         // };
 
         match self.get_mut_value(upper) {
-            Some(v) => v.add_remote(config, token, key, value),
+            Some(v) => v.add_remote(client, config, token, key, value),
             None => {
                 /* Create new part type cache and add it to the local cache */
                 let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                let ipn = match new_cache.add_remote(config, token, key, value) {
+                let ipn = match new_cache.add_remote(client, config, token, key, value) {
                     Some(v) => v,
                     None => return None
                 };
@@ -197,14 +197,14 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         }
     }
 
-    fn add_vec_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, items: &Vec<parts::Part> ) -> bool {
+    fn add_vec_remote_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, items: &Vec<parts::Part> ) -> bool {
         /* If vector is empty, return false as no items were added */
         if items.is_empty() {
             return false;
         }
 
         for part in items.iter() {
-            if self.add_remote_inner(config, token, upper, &part.ipn, &part).is_none() {
+            if self.add_remote_inner(client, config, token, upper, &part.ipn, &part).is_none() {
                 /* Cut short early if any failures occur */
                 return false;
             }
@@ -213,15 +213,15 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         return true;
     }
 
-    fn get_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64) -> bool {
+    fn get_remote_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
-                v.get_remote(config, token, key)
+                v.get_remote(client, config, token, key)
             }
             None => {
                 /* Create new part type since doesn't exist */
                 let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                if !new_cache.get_remote(config, token, key){
+                if !new_cache.get_remote(client, config, token, key){
                     return false;
                 }
                 self.add(upper, &new_cache)
@@ -229,10 +229,10 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         }
     }
 
-    fn edit_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
+    fn edit_remote_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
-                v.edit_remote(config, token, key)
+                v.edit_remote(client, config, token, key)
             }
             None => {
                 /* Not allowed to happen */
@@ -241,15 +241,15 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         }
     }
 
-    fn update_local_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
+    fn update_local_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
-                v.update_local(config, token, key)
+                v.update_local(client, config, token, key)
             }
             None => {
                 /* Create new part type since doesn't exist */
                 let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                if !new_cache.get_remote(config, token, key){
+                if !new_cache.get_remote(client, config, token, key){
                     return false;
                 }
                 self.edit(upper, &new_cache)
@@ -257,10 +257,10 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         }
     }
 
-    fn rm_remote_inner(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
+    fn rm_remote_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64 ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
-                v.rm_remote(config, token, key)
+                v.rm_remote(client, config, token, key)
             }
             None => {
                 /* Not allowed to happen */
@@ -269,10 +269,10 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
         }
     }
 
-    fn import_remote_inner(self: &mut Self, upper: &String, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn import_remote_inner(self: &mut Self, upper: &String, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         match self.get_mut_value(upper){
             Some(v) => {
-                v.import_remote(config, token);
+                v.import_remote(client, config, token);
                 return true;
             }
             None => {

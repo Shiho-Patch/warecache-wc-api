@@ -138,13 +138,14 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
         /* BOM wasn't found, create shell first (without version) */
         let bom = boms::Bom::new(name, project_ipn, None);
 
+        let client = cache.client();
         let config = cache.read().unwrap().config.clone();
         let token = match cache.read().unwrap().token.clone() {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
 
-        new_ipn = match cache.write().unwrap().bom.add_remote(&config, &token, &0, &bom) {
+        new_ipn = match cache.write().unwrap().bom.add_remote(client, &config, &token, &0, &bom) {
             Some(v) => v,
             None => return Err("Could not add bom to cache".to_string())
         };
@@ -155,13 +156,14 @@ pub fn import_csv_bom(cache: &mut DataCache, name: &str, version: &str, file: &s
     }
 
     /* Send the version with items to the server */
+    let client = cache.client();
     let config = cache.read().unwrap().config.clone();
     let token = match cache.read().unwrap().token.clone() {
         Some(t) => t,
         None => return Err("Not logged in".to_string())
     };
 
-    match cache.write().unwrap().bom.add_version_remote(&config, &token, &new_ipn, &bom_version) {
+    match cache.write().unwrap().bom.add_version_remote(client, &config, &token, &new_ipn, &bom_version) {
         Ok(false) => return Err("Could not update local cache after adding bom version".to_string()),
         Err(e) => return Err(e),
         _ => {}
@@ -206,6 +208,7 @@ pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, 
 
     }
 
+    let client = cache.client();
     let config = cache.read().unwrap().config.clone();
     let token = match cache.read().unwrap().token.clone() {
         Some(t) => t,
@@ -213,7 +216,7 @@ pub fn import_csv_bom_version(cache: &mut DataCache, name: &str, version: &str, 
     };
     let mut write_lock = cache.write().unwrap();
     /* Add to cache */
-    match write_lock.bom.add_version_remote(&config, &token, &ipn, &bom_version) {
+    match write_lock.bom.add_version_remote(client, &config, &token, &ipn, &bom_version) {
         Ok(true) => return Ok(()),
         Ok(false) => return Err("Could not update local cache after adding bom version".to_string()),
         Err(e) => return Err(e),

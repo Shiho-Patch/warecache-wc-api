@@ -5,13 +5,13 @@ use crate::api::auth;
 use crate::api::http_client;
 
 
-pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) -> Result<boms::Bom, String> {
+pub fn new( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) -> Result<boms::Bom, String> {
     let newbom: boms::NewBom = bom.clone().into();
 
     let uri = config.get_uri("boms");
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<boms::NewBom>(&newbom)
         .send()
@@ -50,13 +50,13 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) 
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<boms::Bom, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<boms::Bom, String> {
 
     let api_call = format!("boms/{}", ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -99,12 +99,12 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resu
     };
 }
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<boms::Bom>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<boms::Bom>, String> {
 
     let uri = config.get_uri("boms");
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -144,14 +144,14 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     };
 }
 
-pub fn edit( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) -> Result<bool, String> {
+pub fn edit( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom ) -> Result<bool, String> {
     let newbom: boms::NewBom = bom.clone().into();
 
     let api_call = format!("boms/{}", bom.ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<boms::NewBom>(&newbom)
         .send()
@@ -182,10 +182,10 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom )
     };
 }
 
-pub fn get_many( config: &config::Config, token: &auth::AuthToken, ipns: &[i32] ) -> Result<super::batch::BatchResponse<boms::Bom, i32>, String> {
+pub fn get_many( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipns: &[i32] ) -> Result<super::batch::BatchResponse<boms::Bom, i32>, String> {
     let uri = config.get_uri("boms/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&ipns)
         .send()
@@ -206,10 +206,10 @@ pub fn get_many( config: &config::Config, token: &auth::AuthToken, ipns: &[i32] 
     }
 }
 
-pub fn get_many_versions( config: &config::Config, token: &auth::AuthToken, ids: &[(i32, String)] ) -> Result<super::batch::BatchResponse<boms::BomVersion, (i32, String)>, String> {
+pub fn get_many_versions( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ids: &[(i32, String)] ) -> Result<super::batch::BatchResponse<boms::BomVersion, (i32, String)>, String> {
     let uri = config.get_uri("boms/versions/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&ids)
         .send()
@@ -230,8 +230,8 @@ pub fn get_many_versions( config: &config::Config, token: &auth::AuthToken, ids:
     }
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
-    match get(config, token, ipn) {
+pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
+    match get(client, config, token, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
             return true;
@@ -241,13 +241,13 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 
     }
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<(), String> {
+pub fn rm( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<(), String> {
 
     let api_call = format!("boms/{}", ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -274,11 +274,11 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
     };
 }
 
-pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, vnum: &str ) -> Result<boms::BomVersion, String> {
+pub fn get_version( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64, vnum: &str ) -> Result<boms::BomVersion, String> {
     let api_call = format!("boms/{}/version/{}", ipn, vnum);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -299,11 +299,11 @@ pub fn get_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, 
     }
 }
 
-pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<boms::BomVersion>, String> {
+pub fn get_all_versions( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Result<Vec<boms::BomVersion>, String> {
     let api_call = format!("boms/{}/version", ipn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -324,7 +324,7 @@ pub fn get_all_versions( config: &config::Config, token: &auth::AuthToken, ipn: 
     }
 }
 
-pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms::BomVersion, ipn: i64 ) -> Result<boms::BomVersion, String> {
+pub fn new_version( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, bom: &boms::BomVersion, ipn: i64 ) -> Result<boms::BomVersion, String> {
 
     let version = bom.version.clone();
 
@@ -332,7 +332,7 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<boms::BomVersion>(&bom)
         .send()
@@ -367,13 +367,13 @@ pub fn new_version( config: &config::Config, token: &auth::AuthToken, bom: &boms
     };
 }
 
-pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, version: &str ) -> Result<boms::Bom, String> {
+pub fn rm_version( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64, version: &str ) -> Result<boms::Bom, String> {
 
     let api_call = format!("boms/{}/version/{}", ipn, version);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -383,7 +383,7 @@ pub fn rm_version( config: &config::Config, token: &auth::AuthToken, ipn: i64, v
                     /* Server returns deleted version string; re-fetch full BOM */
                     match response.json::<String>() {
                         Ok(_) => {
-                            return get(config, token, ipn);
+                            return get(client, config, token, ipn);
                         }
                         Err(e) => {
                             let string = format!("Error parsing json: {:?}", e);
@@ -447,27 +447,28 @@ mod integration_tests {
 
     #[test]
     fn bom_api() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let project = create_test_project(&cfg, &token, "crud");
         let mock_bom = mock_bom_with_project(project.ipn);
 
         /* Create new BOM */
-        let dut_new = new(&cfg, &token, &mock_bom.clone()).unwrap();
+        let dut_new = new(&client, &cfg, &token, &mock_bom.clone()).unwrap();
 
         assert_ne!(dut_new.ipn, mock_bom.ipn);
         assert_eq!(dut_new.name, mock_bom.name);
 
         /* Get BOM from database */
-        let dut_get = get(&cfg, &token, dut_new.ipn).unwrap();
+        let dut_get = get(&client, &cfg, &token, dut_new.ipn).unwrap();
         assert_eq!(dut_get, dut_new);
 
         /* Remove BOM from database */
-        let rm_retval = rm(&cfg, &token, dut_new.ipn).unwrap();
+        let rm_retval = rm(&client, &cfg, &token, dut_new.ipn).unwrap();
         assert_eq!((), rm_retval);
 
         /* Try to get BOM, should get 404 */
-        match get(&cfg, &token, dut_new.ipn) {
+        match get(&client, &cfg, &token, dut_new.ipn) {
             Ok(_) => panic!("BOM should not exist"),
             Err(e) => assert_eq!(e, String::from("Part does not exist")),
         };
@@ -475,6 +476,7 @@ mod integration_tests {
 
     #[test]
     fn bom_api_get_all() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let project = create_test_project(&cfg, &token, "getall");
@@ -482,67 +484,70 @@ mod integration_tests {
         let mut b2 = mock_bom_with_project(project.ipn);
         b2.name = String::from("Electrical-Alt");
 
-        let created1 = new(&cfg, &token, &b1).unwrap();
-        let created2 = new(&cfg, &token, &b2).unwrap();
+        let created1 = new(&client, &cfg, &token, &b1).unwrap();
+        let created2 = new(&client, &cfg, &token, &b2).unwrap();
 
-        let all = get_all(&cfg, &token).unwrap();
+        let all = get_all(&client, &cfg, &token).unwrap();
         assert!(all.iter().any(|b| b.ipn == created1.ipn));
         assert!(all.iter().any(|b| b.ipn == created2.ipn));
 
-        rm(&cfg, &token, created1.ipn).unwrap();
-        rm(&cfg, &token, created2.ipn).unwrap();
+        rm(&client, &cfg, &token, created1.ipn).unwrap();
+        rm(&client, &cfg, &token, created2.ipn).unwrap();
     }
 
     #[test]
     fn bom_api_edit() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let project = create_test_project(&cfg, &token, "edit");
         let b = mock_bom_with_project(project.ipn);
-        let mut created = new(&cfg, &token, &b).unwrap();
+        let mut created = new(&client, &cfg, &token, &b).unwrap();
 
         created.name = String::from("Edited-BOM");
-        let edit_result = edit(&cfg, &token, &created);
+        let edit_result = edit(&client, &cfg, &token, &created);
         assert!(edit_result.is_ok());
 
-        let fetched = get(&cfg, &token, created.ipn).unwrap();
+        let fetched = get(&client, &cfg, &token, created.ipn).unwrap();
         assert_eq!(fetched.name, "Edited-BOM");
 
-        rm(&cfg, &token, created.ipn).unwrap();
+        rm(&client, &cfg, &token, created.ipn).unwrap();
     }
 
     #[test]
     fn bom_api_version_management() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let project = create_test_project(&cfg, &token, "version");
         let b = mock_bom_with_project(project.ipn);
-        let created = new(&cfg, &token, &b).unwrap();
+        let created = new(&client, &cfg, &token, &b).unwrap();
 
         /* Add a new version */
         let new_ver = boms::BomVersion::new("2.0");
-        let updated = new_version(&cfg, &token, &new_ver, created.ipn).unwrap();
+        let updated = new_version(&client, &cfg, &token, &new_ver, created.ipn).unwrap();
         assert!(updated.versions.iter().any(|v| v.version == "2.0"));
 
         /* Remove the version */
-        let after_rm = rm_version(&cfg, &token, created.ipn, "2.0").unwrap();
+        let after_rm = rm_version(&client, &cfg, &token, created.ipn, "2.0").unwrap();
         assert!(!after_rm.versions.iter().any(|v| v.version == "2.0"));
 
-        rm(&cfg, &token, created.ipn).unwrap();
+        rm(&client, &cfg, &token, created.ipn).unwrap();
     }
 
     #[test]
     fn bom_api_check_exists() {
+        let client = reqwest::blocking::Client::new();
         let cfg = server_cfg();
         let token = server_token(&cfg);
         let project = create_test_project(&cfg, &token, "exists");
         let b = mock_bom_with_project(project.ipn);
-        let created = new(&cfg, &token, &b).unwrap();
+        let created = new(&client, &cfg, &token, &b).unwrap();
 
-        assert!(check_exists(&cfg, &token, created.ipn));
+        assert!(check_exists(&client, &cfg, &token, created.ipn));
 
-        rm(&cfg, &token, created.ipn).unwrap();
+        rm(&client, &cfg, &token, created.ipn).unwrap();
 
-        assert!(!check_exists(&cfg, &token, created.ipn));
+        assert!(!check_exists(&client, &cfg, &token, created.ipn));
     }
 }

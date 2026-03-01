@@ -5,10 +5,10 @@ use crate::api::auth;
 use crate::api::http_client;
 
 
-pub fn get_all_sources( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::OrderSource>, String> {
+pub fn get_all_sources( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::OrderSource>, String> {
     let uri = config.get_uri("production/sources");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -28,10 +28,10 @@ pub fn get_all_sources( config: &config::Config, token: &auth::AuthToken ) -> Re
     }
 }
 
-pub fn new_source( config: &config::Config, token: &auth::AuthToken, source: &production::NewOrderSource ) -> Result<production::OrderSource, String> {
+pub fn new_source( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, source: &production::NewOrderSource ) -> Result<production::OrderSource, String> {
     let uri = config.get_uri("production/sources");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<production::NewOrderSource>(source)
             .send()
@@ -54,11 +54,11 @@ pub fn new_source( config: &config::Config, token: &auth::AuthToken, source: &pr
     }
 }
 
-pub fn get_source( config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<production::OrderSource, String> {
+pub fn get_source( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<production::OrderSource, String> {
     let api_call = format!("production/sources/{}", name);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -79,11 +79,11 @@ pub fn get_source( config: &config::Config, token: &auth::AuthToken, name: &str 
     }
 }
 
-pub fn rm_source( config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<(), String> {
+pub fn rm_source( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<(), String> {
     let api_call = format!("production/sources/{}", name);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -99,10 +99,10 @@ pub fn rm_source( config: &config::Config, token: &auth::AuthToken, name: &str )
     }
 }
 
-pub fn get_all_orders( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProductionOrder>, String> {
+pub fn get_all_orders( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProductionOrder>, String> {
     let uri = config.get_uri("production/orders");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -122,10 +122,10 @@ pub fn get_all_orders( config: &config::Config, token: &auth::AuthToken ) -> Res
     }
 }
 
-pub fn new_order( config: &config::Config, token: &auth::AuthToken, order: &production::NewProductionOrder ) -> Result<production::ProductionOrder, String> {
+pub fn new_order( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, order: &production::NewProductionOrder ) -> Result<production::ProductionOrder, String> {
     let uri = config.get_uri("production/orders");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<production::NewProductionOrder>(order)
             .send()
@@ -147,11 +147,11 @@ pub fn new_order( config: &config::Config, token: &auth::AuthToken, order: &prod
     }
 }
 
-pub fn get_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProductionOrder, String> {
+pub fn get_order( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProductionOrder, String> {
     let api_call = format!("production/orders/{}", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -172,11 +172,11 @@ pub fn get_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) ->
     }
 }
 
-pub fn update_order_status( config: &config::Config, token: &auth::AuthToken, id: i32, status: &production::StatusUpdate ) -> Result<production::ProductionOrder, String> {
+pub fn update_order_status( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32, status: &production::StatusUpdate ) -> Result<production::ProductionOrder, String> {
     let api_call = format!("production/orders/{}/status", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<production::StatusUpdate>(status)
             .send()
@@ -199,11 +199,11 @@ pub fn update_order_status( config: &config::Config, token: &auth::AuthToken, id
     }
 }
 
-pub fn rm_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<(), String> {
+pub fn rm_order( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<(), String> {
     let api_call = format!("production/orders/{}", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -219,10 +219,10 @@ pub fn rm_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> 
     }
 }
 
-pub fn get_many_orders( config: &config::Config, token: &auth::AuthToken, ids: &[i32] ) -> Result<super::batch::BatchResponse<production::ProductionOrder, i32>, String> {
+pub fn get_many_orders( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ids: &[i32] ) -> Result<super::batch::BatchResponse<production::ProductionOrder, i32>, String> {
     let uri = config.get_uri("production/orders/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&ids)
         .send()
@@ -243,10 +243,10 @@ pub fn get_many_orders( config: &config::Config, token: &auth::AuthToken, ids: &
     }
 }
 
-pub fn get_many_sources( config: &config::Config, token: &auth::AuthToken, names: &[String] ) -> Result<super::batch::BatchResponse<production::OrderSource, String>, String> {
+pub fn get_many_sources( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, names: &[String] ) -> Result<super::batch::BatchResponse<production::OrderSource, String>, String> {
     let uri = config.get_uri("production/sources/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&names)
         .send()
@@ -267,10 +267,10 @@ pub fn get_many_sources( config: &config::Config, token: &auth::AuthToken, names
     }
 }
 
-pub fn get_all_produced( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProducedProject>, String> {
+pub fn get_all_produced( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProducedProject>, String> {
     let uri = config.get_uri("production/produced");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -290,11 +290,11 @@ pub fn get_all_produced( config: &config::Config, token: &auth::AuthToken ) -> R
     }
 }
 
-pub fn get_produced( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
+pub fn get_produced( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
     let api_call = format!("production/produced/{}", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {
@@ -315,11 +315,11 @@ pub fn get_produced( config: &config::Config, token: &auth::AuthToken, id: i32 )
     }
 }
 
-pub fn complete_produced( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
+pub fn complete_produced( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::ProducedProject, String> {
     let api_call = format!("production/produced/{}", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
     }) {

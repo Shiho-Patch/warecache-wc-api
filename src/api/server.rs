@@ -2,10 +2,10 @@ use reqwest;
 use crate::api::config;
 use crate::api::http_client;
 
-pub fn health_check(config: &config::Config) -> Result<bool, String > {
+pub fn health_check(client: &reqwest::blocking::Client, config: &config::Config) -> Result<bool, String > {
     let uri = config.get_base_uri("server/health_check");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .send()
     }) {
@@ -43,8 +43,9 @@ mod integration_tests {
 
     #[test]
     fn api_health_check() {
+        let client = reqwest::blocking::Client::new();
         let config = config::mock_config();
-        let retval = health_check(&config);
+        let retval = health_check(&client, &config);
 
         assert!(retval.is_ok());
         assert!(retval.unwrap());
@@ -52,8 +53,9 @@ mod integration_tests {
 
     #[test]
     fn api_health_check_ssl() {
+        let client = reqwest::blocking::Client::new();
         let config = config::mock_config_ssl();
-        let retval = health_check(&config);
+        let retval = health_check(&client, &config);
 
         assert!(retval.is_ok());
         assert!(retval.unwrap());

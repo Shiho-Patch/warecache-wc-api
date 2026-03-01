@@ -158,6 +158,8 @@ pub struct DataCache {
     /// Atomic login flag — readable without acquiring the RwLock.
     /// Set to true on successful login, false on login failure or auth rejection.
     pub logged_in: AtomicBool,
+    /// Shared HTTP client — reuses TCP connections across requests.
+    client: reqwest::blocking::Client,
 }
 
 impl std::ops::Deref for DataCache {
@@ -200,7 +202,13 @@ impl DataCache {
                 selections: Selections::new(),
             }),
             logged_in: AtomicBool::new(false),
+            client: reqwest::blocking::Client::new(),
         }
+    }
+
+    /// Borrow the shared HTTP client.
+    pub fn client(&self) -> &reqwest::blocking::Client {
+        &self.client
     }
 
     /// Clear the cache for parts, boms, projects, and inventory
@@ -249,7 +257,7 @@ impl DataCache {
     /// Login to the remote server and store the token
     pub fn login( self: &mut Self, user: &str, pass: &str ) -> bool {
         let config = self.read().unwrap().config.clone();
-        match api::auth::login(&config, user, pass) {
+        match api::auth::login(&self.client, &config, user, pass) {
             Ok(token) => {
                 self.write().unwrap().token = Some(token);
                 self.logged_in.store(true, Ordering::Relaxed);
@@ -267,7 +275,7 @@ impl DataCache {
     pub fn login_token( self: &mut Self, token: &str ) -> bool {
         let config = self.read().unwrap().config.clone();
         let auth_token = api::auth::AuthToken::new(token.to_string(), 0);
-        match api::api_token::list(&config, &auth_token) {
+        match api::api_token::list(&self.client, &config, &auth_token) {
             Ok(_) => {
                 self.write().unwrap().token = Some(auth_token);
                 self.logged_in.store(true, Ordering::Relaxed);
@@ -294,7 +302,7 @@ impl DataCache {
             self.clear();
         }
 
-        let server_connected = match api::server::health_check(&config) {
+        let server_connected = match api::server::health_check(&self.client, &config) {
             Ok(v) => v,
             Err(_) => return false,
         };
@@ -308,31 +316,31 @@ impl DataCache {
 
             let mut all_ok = true;
 
-            if !write_lock.part_type.init_remote(&config, &token) {
+            if !write_lock.part_type.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: part_type.init_remote failed");
                 all_ok = false;
             }
-            if !write_lock.bom.init_remote(&config, &token) {
+            if !write_lock.bom.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: bom.init_remote failed");
                 all_ok = false;
             }
-            if !write_lock.prj.init_remote(&config, &token) {
+            if !write_lock.prj.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: prj.init_remote failed");
                 all_ok = false;
             }
-            if !write_lock.production_sources.init_remote(&config, &token) {
+            if !write_lock.production_sources.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: production_sources.init_remote failed");
                 all_ok = false;
             }
-            if !write_lock.production_orders.init_remote(&config, &token) {
+            if !write_lock.production_orders.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: production_orders.init_remote failed");
                 all_ok = false;
             }
-            if !write_lock.produced_projects.init_remote(&config, &token) {
+            if !write_lock.produced_projects.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: produced_projects.init_remote failed");
                 all_ok = false;
             }
-            if !write_lock.distributors.init_remote(&config, &token) {
+            if !write_lock.distributors.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: distributors.init_remote failed");
                 all_ok = false;
             }
@@ -366,22 +374,22 @@ impl DataCache {
         let ptypes = self.read().unwrap().part_type.keys();
         let mut write_lock = self.write().unwrap();
         /* Check if there are any new part types */
-        write_lock.part_type.import_remote(&config, &token);
+        write_lock.part_type.import_remote(&self.client, &config, &token);
 
         for part_type in ptypes {
-            write_lock.part_type.import_remote_inner(&part_type, &config, &token);
+            write_lock.part_type.import_remote_inner(&part_type, &self.client, &config, &token);
         }
 
-        write_lock.bom.import_remote(&config, &token);
-        write_lock.prj.import_remote(&config, &token);
+        write_lock.bom.import_remote(&self.client, &config, &token);
+        write_lock.prj.import_remote(&self.client, &config, &token);
 
-        write_lock.container.import_remote(&config, &token);
-        write_lock.sensor.import_remote(&config, &token);
+        write_lock.container.import_remote(&self.client, &config, &token);
+        write_lock.sensor.import_remote(&self.client, &config, &token);
 
-        write_lock.production_sources.import_remote(&config, &token);
-        write_lock.production_orders.import_remote(&config, &token);
-        write_lock.produced_projects.import_remote(&config, &token);
-        write_lock.distributors.import_remote(&config, &token);
+        write_lock.production_sources.import_remote(&self.client, &config, &token);
+        write_lock.production_orders.import_remote(&self.client, &config, &token);
+        write_lock.produced_projects.import_remote(&self.client, &config, &token);
+        write_lock.distributors.import_remote(&self.client, &config, &token);
 
         write_lock.last_updated = Some(Utc::now());
     }
@@ -395,8 +403,8 @@ impl DataCache {
             None => return
         };
         let mut write_lock = self.write().unwrap();
-        write_lock.container.import_remote(&config, &token);
-        write_lock.sensor.import_remote(&config, &token);
+        write_lock.container.import_remote(&self.client, &config, &token);
+        write_lock.sensor.import_remote(&self.client, &config, &token);
 
         write_lock.last_updated = Some(Utc::now());
     }
@@ -412,7 +420,7 @@ impl DataCache {
         let ptypes = self.read().unwrap().part_type.keys();
         let mut write_lock = self.write().unwrap();
         /* Check if there are any new part types */
-        write_lock.part_type.import_remote(&config, &token);
+        write_lock.part_type.import_remote(&self.client, &config, &token);
 
         for part_type in ptypes {
             // let nparts = self.read().unwrap().part_type.len_inner(&part_type);
@@ -420,7 +428,7 @@ impl DataCache {
             //     let ipn: u64 = (pre_ipn.0 as u64) + 1;
             //     write_lock.part_type.update_local_inner(&config, &token, &part_type, &ipn);
             // }
-            write_lock.part_type.import_remote_inner(&part_type, &config, &token);
+            write_lock.part_type.import_remote_inner(&part_type, &self.client, &config, &token);
         }
 
         write_lock.last_updated = Some(Utc::now());
@@ -434,8 +442,8 @@ impl DataCache {
             None => return
         };
         let mut write_lock = self.write().unwrap();
-        write_lock.bom.import_remote(&config, &token);
-        write_lock.prj.import_remote(&config, &token);
+        write_lock.bom.import_remote(&self.client, &config, &token);
+        write_lock.prj.import_remote(&self.client, &config, &token);
 
         write_lock.last_updated = Some(Utc::now());
     }
@@ -680,7 +688,7 @@ impl DataCache {
         let exists = self.read().unwrap().part_type.exists_inner(&line.type_field, &line.ipn);
         if !exists {
             /* Try to get from remote */
-            if !self.write().unwrap().part_type.get_remote_inner(&config, &token, &line.type_field, &line.ipn) {
+            if !self.write().unwrap().part_type.get_remote_inner(&self.client, &config, &token, &line.type_field, &line.ipn) {
                 /* Couldn't get the part from the remote, it doesn't exist */
                 return None;
             }
@@ -696,7 +704,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::part::get_many(&config, &token, ids)?;
+        let resp = api::part::get_many(&self.client, &config, &token, ids)?;
         let mut write_lock = self.write().unwrap();
         for part in &resp.found {
             write_lock.part_type.add_inner(&part.ptype, &part.ipn, part);
@@ -710,7 +718,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::prj::get_many(&config, &token, ipns)?;
+        let resp = api::prj::get_many(&self.client, &config, &token, ipns)?;
         let mut write_lock = self.write().unwrap();
         for prj in &resp.found {
             write_lock.prj.add(&prj.ipn, prj);
@@ -724,7 +732,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        api::prj::get_many_versions(&config, &token, ids)
+        api::prj::get_many_versions(&self.client, &config, &token, ids)
     }
 
     pub fn get_many_boms( self: &Self, ipns: &[i32] ) -> Result<api::batch::BatchResponse<boms::Bom, i32>, String> {
@@ -733,7 +741,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::bom::get_many(&config, &token, ipns)?;
+        let resp = api::bom::get_many(&self.client, &config, &token, ipns)?;
         let mut write_lock = self.write().unwrap();
         for bom in &resp.found {
             write_lock.bom.add(&bom.ipn, bom);
@@ -747,7 +755,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        api::bom::get_many_versions(&config, &token, ids)
+        api::bom::get_many_versions(&self.client, &config, &token, ids)
     }
 
     pub fn get_many_containers( self: &Self, sns: &[String] ) -> Result<api::batch::BatchResponse<containers::Container, String>, String> {
@@ -756,7 +764,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::container::get_many(&config, &token, sns)?;
+        let resp = api::container::get_many(&self.client, &config, &token, sns)?;
         let mut write_lock = self.write().unwrap();
         for container in &resp.found {
             write_lock.container.add(&container.ipn, container);
@@ -770,7 +778,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::sensor::get_many(&config, &token, sns)?;
+        let resp = api::sensor::get_many(&self.client, &config, &token, sns)?;
         let mut write_lock = self.write().unwrap();
         for sensor in &resp.found {
             write_lock.sensor.add(&sensor.serial, sensor);
@@ -784,7 +792,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::production::get_many_orders(&config, &token, ids)?;
+        let resp = api::production::get_many_orders(&self.client, &config, &token, ids)?;
         let mut write_lock = self.write().unwrap();
         for order in &resp.found {
             write_lock.production_orders.add(&order.id, order);
@@ -798,7 +806,7 @@ impl DataCache {
             Some(t) => t,
             None => return Err("Not logged in".to_string())
         };
-        let resp = api::production::get_many_sources(&config, &token, names)?;
+        let resp = api::production::get_many_sources(&self.client, &config, &token, names)?;
         let mut write_lock = self.write().unwrap();
         for source in &resp.found {
             write_lock.production_sources.add(&source.name, source);

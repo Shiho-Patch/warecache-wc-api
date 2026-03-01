@@ -153,6 +153,7 @@ pub extern "C" fn cache_create_api_token(
         return ptr::null_mut();
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -164,7 +165,7 @@ pub extern "C" fn cache_create_api_token(
         req_ref = & **request;
     }
 
-    match api::api_token::create(&config, &token, req_ref) {
+    match api::api_token::create(client, &config, &token, req_ref) {
         Ok(resp) => Box::into_raw(Box::new(Box::into_raw(Box::new(resp)))),
         Err(_) => ptr::null_mut()
     }
@@ -188,13 +189,14 @@ pub extern "C" fn cache_list_api_tokens(
         return 0;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return 0
     };
 
-    match api::api_token::list(&config, &token) {
+    match api::api_token::list(client, &config, &token) {
         Ok(tokens) => {
             let retval = ffi_string::vec_to_tptr::<api::api_token::ApiTokenInfo>(tokens);
             unsafe {
@@ -224,6 +226,7 @@ pub extern "C" fn cache_revoke_api_token(
         return false;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -232,7 +235,7 @@ pub extern "C" fn cache_revoke_api_token(
 
     let label_str = ffi_string::const_cchar_to_string(label);
 
-    match api::api_token::revoke(&config, &token, &label_str) {
+    match api::api_token::revoke(client, &config, &token, &label_str) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -641,12 +644,13 @@ pub extern "C" fn cache_add_part( ptr: *mut *mut data::DataCache, ptype: *const 
         }
         part_ref = &mut **part;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return 0
     };
-    match cache_ref.write().unwrap().part_type.add_remote_inner( &config, &token, &ptype_str, &part_ref.ipn, &part_ref.clone()) {
+    match cache_ref.write().unwrap().part_type.add_remote_inner(client, &config, &token, &ptype_str, &part_ref.ipn, &part_ref.clone()) {
         Some(v) => v as u64,
         None => 0
     }
@@ -664,6 +668,7 @@ pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c
     }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -671,7 +676,7 @@ pub extern "C" fn cache_rm_part( ptr: *mut *mut data::DataCache, ptype: *const c
     };
 
     let ipn_i64 = ipn as i64;
-    cache_ref.write().unwrap().part_type.rm_remote_inner( &config, &token, &ptype_str, &ipn_i64);
+    cache_ref.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype_str, &ipn_i64);
 
 
     return true;
@@ -696,6 +701,7 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
     let ipn_i64 = ipn as i64;
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -705,7 +711,7 @@ pub extern "C" fn cache_get_part( ptr: *mut *mut data::DataCache, ptype: *const 
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype_str, &ipn_i64) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype_str, &ipn_i64) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(client, &config, &token, &ptype_str, &ipn_i64) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return ptr::null_mut()
         }
@@ -746,6 +752,7 @@ pub extern "C" fn cache_edit_part( ptr: *mut *mut data::DataCache, ptype: *const
         }
         part_ref = &mut **part;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -757,7 +764,7 @@ pub extern "C" fn cache_edit_part( ptr: *mut *mut data::DataCache, ptype: *const
         return 0;
     }
 
-    if write_lock.part_type.edit_remote_inner( &config, &token, &ptype_str, &part_ref.ipn) {
+    if write_lock.part_type.edit_remote_inner(client, &config, &token, &ptype_str, &part_ref.ipn) {
         return part_ref.ipn as u64;
     }
     else {
@@ -810,13 +817,14 @@ pub extern "C" fn cache_add_bom( ptr: *mut *mut data::DataCache, bom: *mut *mut 
         bom_ref = &mut **bom;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return 0
     };
 
-    match cache_ref.write().unwrap().bom.add_remote( &config, &token, &bom_ref.ipn, &bom_ref.clone()){
+    match cache_ref.write().unwrap().bom.add_remote(client, &config, &token, &bom_ref.ipn, &bom_ref.clone()){
         Some(v) => v as u64,
         None => 0
     }
@@ -833,6 +841,7 @@ pub extern "C" fn cache_rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
     unsafe{
         cache_ref = &mut **ptr;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -840,7 +849,7 @@ pub extern "C" fn cache_rm_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
     };
 
     let ipn_i64 = ipn as i64;
-    cache_ref.write().unwrap().bom.rm_remote(&config, &token, &ipn_i64)
+    cache_ref.write().unwrap().bom.rm_remote(client, &config, &token, &ipn_i64)
 }
 
 #[no_mangle]
@@ -855,6 +864,7 @@ pub extern "C" fn cache_get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
         cache_ref = &mut **ptr;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -865,7 +875,7 @@ pub extern "C" fn cache_get_bom( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     /* Check if the BOM exists in the local cache; try to get from the remote if not found */
     if !cache_ref.read().unwrap().bom.exists(&ipn_i64) {
         /* Not found locally, get from remote */
-        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn_i64) {
+        if !cache_ref.write().unwrap().bom.get_remote(client, &config, &token, &ipn_i64) {
             /* Was not found on remote, doesn't exist */
             return ptr::null_mut()
         }
@@ -914,13 +924,14 @@ pub extern "C" fn cache_add_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut 
     unsafe{
         prj_ref = &mut **prj;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    match cache_ref.write().unwrap().prj.add_remote( &config, &token, &prj_ref.ipn, &prj_ref.clone()) {
+    match cache_ref.write().unwrap().prj.add_remote(client, &config, &token, &prj_ref.ipn, &prj_ref.clone()) {
         Some(new_ipn) => {
             prj_ref.ipn = new_ipn;
             true
@@ -949,6 +960,7 @@ pub extern "C" fn cache_edit_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut
         prj_ref = &mut **prj;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -960,7 +972,7 @@ pub extern "C" fn cache_edit_prj( ptr: *mut *mut data::DataCache, prj: *mut *mut
         return false;
     }
 
-    return cache_ref.write().unwrap().prj.edit_remote( &config, &token, &prj_ref.ipn);
+    return cache_ref.write().unwrap().prj.edit_remote(client, &config, &token, &prj_ref.ipn);
 
 }
 
@@ -991,6 +1003,7 @@ pub extern "C" fn cache_prj_add_version( ptr: *mut *mut data::DataCache, prj: *m
         None => return false
     };
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -998,7 +1011,7 @@ pub extern "C" fn cache_prj_add_version( ptr: *mut *mut data::DataCache, prj: *m
     };
 
 
-    cache_ref.write().unwrap().prj.add_version_remote(&config, &token, &prj_ref.ipn, &prjver)
+    cache_ref.write().unwrap().prj.add_version_remote(client, &config, &token, &prj_ref.ipn, &prjver)
 }
 
 
@@ -1065,6 +1078,7 @@ pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
         cache_ref = &mut **ptr;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -1072,7 +1086,7 @@ pub extern "C" fn cache_rm_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> bo
     };
 
     let ipn_i64 = ipn as i64;
-    cache_ref.write().unwrap().prj.rm_remote( &config, &token, &ipn_i64);
+    cache_ref.write().unwrap().prj.rm_remote(client, &config, &token, &ipn_i64);
 
     return true;
 }
@@ -1090,6 +1104,7 @@ pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
         cache_ref = &mut **ptr;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -1101,7 +1116,7 @@ pub extern "C" fn cache_get_prj( ptr: *mut *mut data::DataCache, ipn: u64 ) -> *
     /* Getting a bit repetitive, just checking to see where the hell the project is and trying
      * to get it from the remote if not found */
     if !cache_ref.read().unwrap().prj.exists(&ipn_i64) {
-        if !cache_ref.write().unwrap().prj.get_remote(&config, &token, &ipn_i64) {
+        if !cache_ref.write().unwrap().prj.get_remote(client, &config, &token, &ipn_i64) {
             /* Nada; null pointers for you! */
             return ptr::null_mut()
         }
@@ -1697,6 +1712,7 @@ pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCac
     }
 
     let ver_string = ffi_string::const_cchar_to_string(version);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -1707,7 +1723,7 @@ pub extern "C" fn cache_get_parts_from_bom_version( ptr: *mut *mut data::DataCac
     /* Check if the BOM exists in the local cache; try to get from the remote if not found */
     if !cache_ref.read().unwrap().bom.exists(&ipn_i64) {
         /* Not found locally, get from remote */
-        if !cache_ref.write().unwrap().bom.get_remote(&config, &token, &ipn_i64) {
+        if !cache_ref.write().unwrap().bom.get_remote(client, &config, &token, &ipn_i64) {
             /* Was not found on remote, doesn't exist */
             return 0;
         }
@@ -2239,13 +2255,14 @@ pub extern "C" fn cache_sensor_register_part( ptr: *mut *mut data::DataCache, sn
         cache_ref = &mut **ptr;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    let retval = cache_ref.write().unwrap().sensor.register(&config, &token, &serial_num_str, &ptype_str, part_ipn as i64, Some(quantity as i64));
+    let retval = cache_ref.write().unwrap().sensor.register(client, &config, &token, &serial_num_str, &ptype_str, part_ipn as i64, Some(quantity as i64));
 
     return retval;
 
@@ -2262,13 +2279,14 @@ pub extern "C" fn cache_sensor_unregister_part( ptr: *mut *mut data::DataCache, 
     unsafe{
         cache_ref = &mut **ptr;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    let retval = cache_ref.write().unwrap().sensor.unregister(&config, &token, &serial_num_str);
+    let retval = cache_ref.write().unwrap().sensor.unregister(client, &config, &token, &serial_num_str);
 
     return retval;
 }
@@ -2284,13 +2302,14 @@ pub extern "C" fn cache_sensor_reset( ptr: *mut *mut data::DataCache, sn: *const
     unsafe{
         cache_ref = &mut **ptr;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    let retval = cache_ref.write().unwrap().sensor.reset(&config, &token, &serial_num_str);
+    let retval = cache_ref.write().unwrap().sensor.reset(client, &config, &token, &serial_num_str);
 
     return retval;
 }
@@ -2327,6 +2346,7 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
     if ptype.is_empty() || part_ipn == 0 {
         return ptr::null_mut();
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -2336,7 +2356,7 @@ pub extern "C" fn cache_sensor_get_part( ptr: *mut *mut data::DataCache, sn: *mu
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &part_ipn) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &part_ipn) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(client, &config, &token, &ptype, &part_ipn) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return ptr::null_mut()
         }
@@ -2364,6 +2384,7 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
 
     let ptype = ffi_string::const_cchar_to_string(ptype);
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -2374,7 +2395,7 @@ pub extern "C" fn cache_part_get_all_sensor( ptr: *mut *mut data::DataCache, pty
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn_i64) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn_i64) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(client, &config, &token, &ptype, &ipn_i64) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return 0;
         }
@@ -2405,6 +2426,7 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
 
     let ptype = ffi_string::const_cchar_to_string(ptype);
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -2415,7 +2437,7 @@ pub extern "C" fn cache_get_part_all_sensor_quantity( ptr: *mut *mut data::DataC
     /* Check if it exists in the local cache */
     if !cache_ref.read().unwrap().part_type.exists_inner(&ptype, &ipn_i64) {
         /* Try to get from remote */
-        if !cache_ref.write().unwrap().part_type.get_remote_inner(&config, &token, &ptype, &ipn_i64) {
+        if !cache_ref.write().unwrap().part_type.get_remote_inner(client, &config, &token, &ptype, &ipn_i64) {
             /* Couldn't get the part from the remote, it doesn't exist */
             return false;
         }
@@ -2451,13 +2473,14 @@ pub extern "C" fn container_new_cert( ptr: *mut *mut data::DataCache,  container
     unsafe {
         container_ref = &mut **container;
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    let result = match api::container::get_new_cert(&config, &token, &container_ref.sn, &container_ref.location, &container_ref.container_type) {
+    let result = match api::container::get_new_cert(client, &config, &token, &container_ref.sn, &container_ref.location, &container_ref.container_type) {
         Ok(v) => v,
         Err(_) => return false
     };
@@ -2491,13 +2514,14 @@ pub extern "C" fn cache_get_container_type_names(
         return 0;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return 0
     };
 
-    let ctypes = match api::container_type::get_all(&config, &token) {
+    let ctypes = match api::container_type::get_all(client, &config, &token) {
         Ok(v) => v,
         Err(_) => return 0
     };
@@ -2530,6 +2554,7 @@ pub extern "C" fn cache_create_container_type(
         return false;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -2543,7 +2568,7 @@ pub extern "C" fn cache_create_container_type(
         n_y,
     };
 
-    match api::container_type::new(&config, &token, &new_ctype) {
+    match api::container_type::new(client, &config, &token, &new_ctype) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -2570,6 +2595,7 @@ pub extern "C" fn cache_setup_container(
         return false;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -2581,7 +2607,7 @@ pub extern "C" fn cache_setup_container(
     let ctype_str = ffi_string::const_cchar_to_string(container_type);
     let dir_str = ffi_string::const_cchar_to_string(save_dir);
 
-    match api::container::setup_container(&config, &token, &sn_str, &location_str, &ctype_str, &dir_str) {
+    match api::container::setup_container(client, &config, &token, &sn_str, &location_str, &ctype_str, &dir_str) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -2672,13 +2698,14 @@ pub extern "C" fn cache_get_stock_history(
     unsafe { cache_ref = & **ptr; }
 
     let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return ptr::null_mut()
     };
 
-    match api::part::get_stock_history(&config, &token, &ptype_str, ipn as i64) {
+    match api::part::get_stock_history(client, &config, &token, &ptype_str, ipn as i64) {
         Ok(h) => Box::into_raw(Box::new(Box::into_raw(Box::new(h)))),
         Err(e) => {
             eprintln!("[wc-api] cache_get_stock_history failed: {}", e);
@@ -2864,13 +2891,14 @@ pub extern "C" fn cache_get_user( ptr: *mut *mut data::DataCache, username: *con
     }
 
     let username_str = ffi_string::const_cchar_to_string(username);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return ptr::null_mut()
     };
 
-    match api::user::get(&config, &token, &username_str) {
+    match api::user::get(client, &config, &token, &username_str) {
         Ok(user) => Box::into_raw(Box::new(Box::into_raw(Box::new(user)))),
         Err(_) => ptr::null_mut()
     }
@@ -2891,13 +2919,14 @@ pub extern "C" fn cache_get_all_users( ptr: *mut *mut data::DataCache, users_out
         return 0;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return 0
     };
 
-    match api::user::get_all(&config, &token) {
+    match api::user::get_all(client, &config, &token) {
         Ok(users) => {
             let retval = ffi_string::vec_to_tptr::<api::user::User>(users);
             unsafe {
@@ -2948,13 +2977,14 @@ pub extern "C" fn cache_create_user(
         role: user_role,
     };
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    match api::user::new(&config, &token, &new_user) {
+    match api::user::new(client, &config, &token, &new_user) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -2984,13 +3014,14 @@ pub extern "C" fn cache_edit_user( ptr: *mut *mut data::DataCache, username: *co
         user_ref = & **user;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    match api::user::edit(&config, &token, &username_str, user_ref) {
+    match api::user::edit(client, &config, &token, &username_str, user_ref) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -3012,13 +3043,14 @@ pub extern "C" fn cache_update_user_role( ptr: *mut *mut data::DataCache, userna
     }
 
     let username_str = ffi_string::const_cchar_to_string(username);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    match api::user::update_role(&config, &token, &username_str, role) {
+    match api::user::update_role(client, &config, &token, &username_str, role) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -3043,13 +3075,14 @@ pub extern "C" fn cache_change_user_password( ptr: *mut *mut data::DataCache, us
     let old_pw_str = ffi_string::const_cchar_to_string(old_pw);
     let new_pw_str = ffi_string::const_cchar_to_string(new_pw);
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    match api::user::change_password(&config, &token, &username_str, &old_pw_str, &new_pw_str) {
+    match api::user::change_password(client, &config, &token, &username_str, &old_pw_str, &new_pw_str) {
         Ok(_) => true,
         Err(_) => false
     }
@@ -3110,13 +3143,14 @@ pub extern "C" fn cache_get_order_source(
     if !cache_ref.check_login() {
         return ptr::null_mut();
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return ptr::null_mut()
     };
 
-    if cache_ref.write().unwrap().production_sources.get_remote(&config, &token, &name_str) {
+    if cache_ref.write().unwrap().production_sources.get_remote(client, &config, &token, &name_str) {
         if let Some(src) = cache_ref.read().unwrap().production_sources.get_value(&name_str) {
             return Box::into_raw(Box::new(Box::into_raw(Box::new(src.clone()))));
         }
@@ -3165,13 +3199,14 @@ pub extern "C" fn cache_create_order_source(
         contact_info: ci,
     };
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().production_sources.add_remote(&config, &token, &name_str, &src).is_some()
+    cache_ref.write().unwrap().production_sources.add_remote(client, &config, &token, &name_str, &src).is_some()
 }
 
 /// Delete an order source via the cache layer (updates local cache + remote).
@@ -3194,13 +3229,14 @@ pub extern "C" fn cache_delete_order_source(
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().production_sources.rm_remote(&config, &token, &name_str)
+    cache_ref.write().unwrap().production_sources.rm_remote(client, &config, &token, &name_str)
 }
 
 // ─── Distributors ───────────────────────────────────────────
@@ -3234,13 +3270,14 @@ pub extern "C" fn cache_add_distributor(
         plugin: plugin_str,
     };
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().distributors.add_remote(&config, &token, &name_str, &dist).is_some()
+    cache_ref.write().unwrap().distributors.add_remote(client, &config, &token, &name_str, &dist).is_some()
 }
 
 /// Delete a distributor via the cache layer (updates local cache + remote).
@@ -3263,13 +3300,14 @@ pub extern "C" fn cache_rm_distributor(
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().distributors.rm_remote(&config, &token, &name_str)
+    cache_ref.write().unwrap().distributors.rm_remote(client, &config, &token, &name_str)
 }
 
 // ─── Production Orders ──────────────────────────────────────
@@ -3321,13 +3359,14 @@ pub extern "C" fn cache_get_order(
     if !cache_ref.check_login() {
         return ptr::null_mut();
     }
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return ptr::null_mut()
     };
 
-    if cache_ref.write().unwrap().production_orders.get_remote(&config, &token, &id) {
+    if cache_ref.write().unwrap().production_orders.get_remote(client, &config, &token, &id) {
         if let Some(order) = cache_ref.read().unwrap().production_orders.get_value(&id) {
             return Box::into_raw(Box::new(Box::into_raw(Box::new(order.clone()))));
         }
@@ -3387,13 +3426,14 @@ pub extern "C" fn cache_create_order(
         time_completed: None,
     };
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().production_orders.add_remote(&config, &token, &0, &temp_order).is_some()
+    cache_ref.write().unwrap().production_orders.add_remote(client, &config, &token, &0, &temp_order).is_some()
 }
 
 /// Update order status via the cache layer (updates local cache + remote).
@@ -3426,6 +3466,7 @@ pub extern "C" fn cache_update_order_status(
         _ => return false,
     };
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
@@ -3434,13 +3475,13 @@ pub extern "C" fn cache_update_order_status(
 
     // Update remote first; only update local cache on success
     let status_update = production::StatusUpdate { status: ps.clone() };
-    match api::production::update_order_status(&config, &token, id, &status_update) {
+    match api::production::update_order_status(client, &config, &token, id, &status_update) {
         Ok(updated_order) => {
             cache_ref.write().unwrap().production_orders.edit(&id, &updated_order);
             // On Confirmed, produced items were auto-created on the server — refresh cache
             // On Cancelled, pending produced items were deleted on the server — refresh cache
             if ps == production::ProductionStatus::Confirmed || ps == production::ProductionStatus::Cancelled {
-                cache_ref.write().unwrap().produced_projects.import_remote(&config, &token);
+                cache_ref.write().unwrap().produced_projects.import_remote(client, &config, &token);
             }
             true
         }
@@ -3467,13 +3508,14 @@ pub extern "C" fn cache_delete_order(
         return false;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    cache_ref.write().unwrap().production_orders.rm_remote(&config, &token, &id)
+    cache_ref.write().unwrap().production_orders.rm_remote(client, &config, &token, &id)
 }
 
 // ─── Produced Projects ──────────────────────────────────────
@@ -3573,21 +3615,22 @@ pub extern "C" fn cache_produced_complete(
         return false;
     }
 
+    let client = cache_ref.client();
     let config = cache_ref.read().unwrap().config.clone();
     let token = match cache_ref.read().unwrap().token.clone() {
         Some(t) => t,
         None => return false
     };
 
-    let result = cache_ref.write().unwrap().produced_projects.edit_remote(&config, &token, &id);
+    let result = cache_ref.write().unwrap().produced_projects.edit_remote(client, &config, &token, &id);
     if result {
         // Refresh the produced item and its order — status may have auto-transitioned
         let order_id = cache_ref.read().unwrap().produced_projects.get_value(&id)
             .map(|p| p.order_id);
         if let Some(oid) = order_id {
-            cache_ref.write().unwrap().production_orders.update_local(&config, &token, &oid);
+            cache_ref.write().unwrap().production_orders.update_local(client, &config, &token, &oid);
         }
-        cache_ref.write().unwrap().produced_projects.update_local(&config, &token, &id);
+        cache_ref.write().unwrap().produced_projects.update_local(client, &config, &token, &id);
     }
     result
 }

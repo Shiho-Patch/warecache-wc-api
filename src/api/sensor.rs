@@ -4,11 +4,11 @@ use crate::api::config;
 use crate::api::auth;
 use crate::api::http_client;
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<sensors::Sensor>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<sensors::Sensor>, String> {
     let api_call = "sensors".to_string();
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -53,11 +53,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &str) -> Result<sensors::Sensor, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, serial_number: &str) -> Result<sensors::Sensor, String> {
     let api_call = format!("sensors/{}", serial_number);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -103,7 +103,7 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, serial_number: &st
     };
 }
 
-pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptype: &str, part_ipn: i64, quantity: Option<i64>) -> Result<sensors::Sensor, String> {
+pub fn register(client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sn: &str, ptype: &str, part_ipn: i64, quantity: Option<i64>) -> Result<sensors::Sensor, String> {
     let part = sensors::SensorPartRegister {
         ptype: ptype.to_string(),
         ipn: part_ipn,
@@ -112,7 +112,7 @@ pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptyp
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .post(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<sensors::SensorPartRegister>(&part)
@@ -152,11 +152,11 @@ pub fn register(config: &config::Config, token: &auth::AuthToken, sn: &str, ptyp
     };
 }
 
-pub fn unregister(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
+pub fn unregister(client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .put(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<str>(sn)
@@ -196,12 +196,12 @@ pub fn unregister(config: &config::Config, token: &auth::AuthToken, sn: &str) ->
     };
 }
 
-pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
+pub fn reset(client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sn: &str) -> Result<sensors::Sensor, String> {
 
     let api_call = format!("sensors/{}", sn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .delete(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -241,10 +241,10 @@ pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Resu
 }
 
 
-pub fn get_many( config: &config::Config, token: &auth::AuthToken, sns: &[String] ) -> Result<super::batch::BatchResponse<sensors::Sensor, String>, String> {
+pub fn get_many( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sns: &[String] ) -> Result<super::batch::BatchResponse<sensors::Sensor, String>, String> {
     let uri = config.get_uri("sensors/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&sns)
         .send()
@@ -265,8 +265,8 @@ pub fn get_many( config: &config::Config, token: &auth::AuthToken, sns: &[String
     }
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, sn: &str) -> bool {
-    match get(config, token, sn) {
+pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sn: &str) -> bool {
+    match get(client, config, token, sn) {
         Ok(_) => {
             /* sensor was found; add it to the cache */
             return true;

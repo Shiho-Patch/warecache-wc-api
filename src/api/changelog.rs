@@ -6,7 +6,7 @@ use crate::api::http_client;
 use chrono::{DateTime, Utc};
 
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken, entity_type: Option<&str>, since: Option<DateTime<Utc>>, limit: Option<i32> ) -> Result<Vec<changelog::ChangeLogEntry>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, entity_type: Option<&str>, since: Option<DateTime<Utc>>, limit: Option<i32> ) -> Result<Vec<changelog::ChangeLogEntry>, String> {
     let mut uri = config.get_uri("changelog");
 
     let mut params = Vec::new();
@@ -24,7 +24,7 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, entity_type: O
     }
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -45,11 +45,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, entity_type: O
     }
 }
 
-pub fn get_since( config: &config::Config, token: &auth::AuthToken, timestamp: DateTime<Utc> ) -> Result<Vec<changelog::ChangeLogEntry>, String> {
+pub fn get_since( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, timestamp: DateTime<Utc> ) -> Result<Vec<changelog::ChangeLogEntry>, String> {
     let api_call = format!("changelog/since/{}", timestamp.to_rfc3339());
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()

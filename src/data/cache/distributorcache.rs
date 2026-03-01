@@ -31,10 +31,10 @@ impl std::ops::DerefMut for DistributorCache {
 }
 
 impl cache::RemoteConnection<String, Distributor> for DistributorCache {
-    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
-        let distributors = match distributor::get_all(config, token) {
+        let distributors = match distributor::get_all(client, config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] distributorcache init_remote: get_all failed: {}", e);
@@ -45,7 +45,7 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
         self.add_vec(&distributors)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &Distributor ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &Distributor ) -> Option<i64> {
         if self.exists(key) {
             return None;
         }
@@ -55,7 +55,7 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
             plugin: value.plugin.clone(),
         };
 
-        let created = match distributor::new(config, token, &new_dist) {
+        let created = match distributor::new(client, config, token, &new_dist) {
             Ok(v) => v,
             Err(e) => {
                 /* If distributor already exists on server, look up in local cache first */
@@ -66,7 +66,7 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
                         return Some(found.id as i64);
                     }
                     /* Not found locally; fetch from server as fallback */
-                    match distributor::get_all(config, token) {
+                    match distributor::get_all(client, config, token) {
                         Ok(dists) => {
                             let existing = dists.iter()
                                 .find(|d| d.name == value.name)
@@ -95,13 +95,13 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
         Some(created.id as i64)
     }
 
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<Distributor> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<Distributor> ) -> bool {
         if items.is_empty() {
             return false;
         }
 
         for item in items.iter() {
-            if self.add_remote(config, token, &item.name, item).is_none() {
+            if self.add_remote(client, config, token, &item.name, item).is_none() {
                 return false;
             }
         }
@@ -109,20 +109,20 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
         return true;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
-        match distributor::get(config, token, key) {
+    fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
+        match distributor::get(client, config, token, key) {
             Ok(v) => self.add(&v.name, &v),
             Err(_) => false
         }
     }
 
-    fn edit_remote(self: &mut Self, _config: &api::config::Config, _token: &api::auth::AuthToken, _key: &String ) -> bool {
+    fn edit_remote(self: &mut Self, _client: &reqwest::blocking::Client, _config: &api::config::Config, _token: &api::auth::AuthToken, _key: &String ) -> bool {
         /* No edit endpoint for distributors */
         false
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
-        let remote = match distributor::get(config, token, key) {
+    fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+        let remote = match distributor::get(client, config, token, key) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -130,8 +130,8 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
         self.edit(key, &remote)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
-        match distributor::rm(config, token, key) {
+    fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+        match distributor::rm(client, config, token, key) {
             Ok(_) => {
                 self.rm(key);
                 return true;
@@ -140,8 +140,8 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
         }
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match distributor::get_all(config, token) {
+    fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+        let all = match distributor::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 return self;

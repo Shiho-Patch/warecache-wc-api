@@ -40,11 +40,11 @@ impl std::ops::DerefMut for PrjCache {
 }
 
 impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
-    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all projects */
-        let mut prj_vec = match api::prj::get_all(config, token) {
+        let mut prj_vec = match api::prj::get_all(client, config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] prjcache init_remote: get_all failed: {}", e);
@@ -54,12 +54,12 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
 
         /* Fetch versions for each project */
         for prj in prj_vec.iter_mut() {
-            if let Ok(versions) = api::prj::get_all_versions(config, token, prj.ipn) {
+            if let Ok(versions) = api::prj::get_all_versions(client, config, token, prj.ipn) {
                 /* get_all_versions returns lightweight versions without boms/sub_projects,
                  * so fetch each version individually to get full details */
                 let mut full_versions = Vec::new();
                 for ver in &versions {
-                    match api::prj::get_version(config, token, prj.ipn, &ver.version) {
+                    match api::prj::get_version(client, config, token, prj.ipn, &ver.version) {
                         Ok(full_ver) => full_versions.push(full_ver),
                         Err(_) => full_versions.push(ver.clone()),
                     }
@@ -72,15 +72,15 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         self.add_vec(&prj_vec)
     }
 
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &prjs::Prj ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &prjs::Prj ) -> Option<i64> {
         /* Check if project exists in server first */
-        if *key != 0 && api::prj::check_exists(config, token, *key) {
+        if *key != 0 && api::prj::check_exists(client, config, token, *key) {
             /* Part already exists, don't make a new one */
             return None;
         }
 
         /* Add to server to ensure that the project is added properly, and the correct ipn is given */
-        let new_prj = match api::prj::new(config, token, value) {
+        let new_prj = match api::prj::new(client, config, token, value) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("[wc-api] prjcache add_remote failed: {}", e);
@@ -95,14 +95,14 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         return Some(new_prj.ipn);
     }
 
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<prjs::Prj> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<prjs::Prj> ) -> bool {
         /* If vector is empty, return false as no items were added */
         if items.is_empty() {
             return false;
         }
 
         for prj in items.iter() {
-            if self.add_remote(config, token, &prj.ipn, &prj).is_none() {
+            if self.add_remote(client, config, token, &prj.ipn, &prj).is_none() {
                 /* Cut short early if any failures occur */
                 return false;
             }
@@ -111,8 +111,8 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         return true;
     }
 
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
-        match api::prj::get(config, token, *key) {
+    fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64) -> bool {
+        match api::prj::get(client, config, token, *key) {
             Ok(v) => {
                 return self.add(&v.ipn, &v)
             }
@@ -120,22 +120,22 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         }
     }
 
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn edit_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get local copy to send to remote */
         let local_prj = match self.get_value(key) {
             Some(v) => v.clone(),
             None => return false
         };
 
-        match api::prj::edit(config, token, &local_prj) {
+        match api::prj::edit(client, config, token, &local_prj) {
             Ok(v) => return v,
             Err(_) => return false
         }
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* Get remote project */
-        let remote_prj = match api::prj::get(config, token, *key) {
+        let remote_prj = match api::prj::get(client, config, token, *key) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -144,9 +144,9 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         self.edit(key, &remote_prj)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
+    fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
         /* First try removing from remote */
-        match api::prj::rm(config, token, *key) {
+        match api::prj::rm(client, config, token, *key) {
             Ok(_) => {
                 /* Was able to remove, should remove from local as well */
                 self.rm(key);
@@ -156,8 +156,8 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         }
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let mut all = match api::prj::get_all(config, token) {
+    fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+        let mut all = match api::prj::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
@@ -167,10 +167,10 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
 
         /* Fetch versions for each project */
         for prj in all.iter_mut() {
-            if let Ok(versions) = api::prj::get_all_versions(config, token, prj.ipn) {
+            if let Ok(versions) = api::prj::get_all_versions(client, config, token, prj.ipn) {
                 let mut full_versions = Vec::new();
                 for ver in &versions {
-                    match api::prj::get_version(config, token, prj.ipn, &ver.version) {
+                    match api::prj::get_version(client, config, token, prj.ipn, &ver.version) {
                         Ok(full_ver) => full_versions.push(full_ver),
                         Err(_) => full_versions.push(ver.clone()),
                     }
@@ -246,9 +246,9 @@ impl PrjCache {
         return all;
     }
 
-    pub fn add_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &prjs::PrjVersion) -> bool {
+    pub fn add_version_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &prjs::PrjVersion) -> bool {
         /* Check if project exists in server first */
-        if *key != 0 && !api::prj::check_exists(config, token, *key) {
+        if *key != 0 && !api::prj::check_exists(client, config, token, *key) {
             /* Project doesn't exist on the remote; need to create entire new project */
             return false;
         }
@@ -256,14 +256,14 @@ impl PrjCache {
         /* Check if found locally */
         if ! self.exists(key) {
             /* Was not found locally, updating from remote */
-            if !self.get_remote(config, token, key) {
+            if !self.get_remote(client, config, token, key) {
                 /* Somehow was not able to get from the remote */
                 return false;
             }
         }
 
         /* Send version to server and get back the created version */
-        let created_version = match api::prj::new_version(config, token, &value, *key) {
+        let created_version = match api::prj::new_version(client, config, token, &value, *key) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -279,9 +279,9 @@ impl PrjCache {
 
     }
 
-    pub fn rm_version_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &str) -> bool {
+    pub fn rm_version_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64, value: &str) -> bool {
         /* Check if project exists in server first */
-        if *key != 0 && !api::prj::check_exists(config, token, *key) {
+        if *key != 0 && !api::prj::check_exists(client, config, token, *key) {
             /* Project doesn't exist on the remote; need to create entire new project */
             return false;
         }
@@ -289,14 +289,14 @@ impl PrjCache {
         /* Check if found locally */
         if ! self.exists(key) {
             /* Was not found locally, updating from remote */
-            if !self.get_remote(config, token, key) {
+            if !self.get_remote(client, config, token, key) {
                 /* Somehow was not able to get from the remote */
                 return false;
             }
         }
 
         /* Remove project version from remote */
-        let updated_prj = match api::prj::rm_version(config, token, *key, value) {
+        let updated_prj = match api::prj::rm_version(client, config, token, *key, value) {
             Ok(v) => v,
             Err(_) => return false
         };

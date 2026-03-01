@@ -44,10 +44,10 @@ impl Ord for ApiTokenInfo {
 }
 
 
-pub fn create( config: &config::Config, token: &auth::AuthToken, request: &CreateApiTokenRequest ) -> Result<CreateApiTokenResponse, String> {
+pub fn create( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, request: &CreateApiTokenRequest ) -> Result<CreateApiTokenResponse, String> {
     let uri = config.get_uri("tokens");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<CreateApiTokenRequest>(request)
         .send()
@@ -70,10 +70,10 @@ pub fn create( config: &config::Config, token: &auth::AuthToken, request: &Creat
     }
 }
 
-pub fn list( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<ApiTokenInfo>, String> {
+pub fn list( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<ApiTokenInfo>, String> {
     let uri = config.get_uri("tokens");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -93,11 +93,11 @@ pub fn list( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<Ap
     }
 }
 
-pub fn revoke( config: &config::Config, token: &auth::AuthToken, label: &str ) -> Result<(), String> {
+pub fn revoke( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, label: &str ) -> Result<(), String> {
     let api_call = format!("tokens/{}", label);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {

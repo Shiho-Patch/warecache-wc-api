@@ -35,11 +35,11 @@ impl std::ops::DerefMut for SensorCache {
 }
 
 impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
-    fn init_remote( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
+    fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
         /* Get all sensors */
-        let sensor_vec = match api::sensor::get_all(config, token) {
+        let sensor_vec = match api::sensor::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -47,27 +47,27 @@ impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
         /* Add to cache */
         self.add_vec(&sensor_vec)
     }
-    fn add_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &sensors::Sensor ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &sensors::Sensor ) -> Option<i64> {
         // panic!("Cannot create new sensor from client");
         return None;
     }
-    fn add_vec_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<sensors::Sensor> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<sensors::Sensor> ) -> bool {
         // panic!("Cannot create new sensor from client");
         return false;
     }
-    fn get_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
-        match api::sensor::get(config, token, key) {
+    fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
+        match api::sensor::get(client, config, token, key) {
             Ok(v) => self.add(&v.serial, &v),
             Err(_) => false
         }
     }
-    fn edit_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+    fn edit_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
         // panic!("Cannot edit sensor object from client");
         return false;
     }
 
-    fn update_local(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
-        let remote_sensor = match api::sensor::get(config, token, key) {
+    fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+        let remote_sensor = match api::sensor::get(client, config, token, key) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -75,14 +75,14 @@ impl cache::RemoteConnection<String, sensors::Sensor> for SensorCache {
         self.edit(key, &remote_sensor)
     }
 
-    fn rm_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
+    fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
         // panic!("Cannot delete sensor object from client");
         return false;
     }
 
-    fn import_remote(self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
+    fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
         /* Check if update is newer */
-        let all_sensors = match api::sensor::get_all(config, token) {
+        let all_sensors = match api::sensor::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore the error  */
@@ -114,8 +114,8 @@ impl SensorCache {
         }
     }
 
-    pub fn register( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str, ptype: &str, part_ipn: i64, quantity: Option<i64>) -> bool {
-        match api::sensor::register(config, token, sn, ptype, part_ipn, quantity) {
+    pub fn register( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str, ptype: &str, part_ipn: i64, quantity: Option<i64>) -> bool {
+        match api::sensor::register(client, config, token, sn, ptype, part_ipn, quantity) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
             },
@@ -123,8 +123,8 @@ impl SensorCache {
         }
     }
 
-    pub fn unregister( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
-        match api::sensor::unregister(config, token, sn) {
+    pub fn unregister( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
+        match api::sensor::unregister(client, config, token, sn) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
             },
@@ -132,8 +132,8 @@ impl SensorCache {
         }
     }
 
-    pub fn reset( self: &mut Self, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
-        match api::sensor::reset(config, token, sn) {
+    pub fn reset( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
+        match api::sensor::reset(client, config, token, sn) {
             Ok(v) => {
                 self.edit(&v.serial, &v)
             },

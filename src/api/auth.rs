@@ -62,11 +62,11 @@ pub struct UserLogin {
     pub password: String,
 }
 
-pub fn login( config: &config::Config, user: &str, pass: &str ) -> Result<AuthToken, String> {
-    login_with_ttl(config, user, pass, DEFAULT_TTL_SECONDS)
+pub fn login( client: &reqwest::blocking::Client, config: &config::Config, user: &str, pass: &str ) -> Result<AuthToken, String> {
+    login_with_ttl(client, config, user, pass, DEFAULT_TTL_SECONDS)
 }
 
-fn login_with_ttl( config: &config::Config, user: &str, pass: &str, ttl_seconds: i64 ) -> Result<AuthToken, String> {
+fn login_with_ttl( client: &reqwest::blocking::Client, config: &config::Config, user: &str, pass: &str, ttl_seconds: i64 ) -> Result<AuthToken, String> {
     use base64::{Engine as _, engine::general_purpose};
 
     let b64_user = general_purpose::STANDARD.encode(user);
@@ -80,7 +80,7 @@ fn login_with_ttl( config: &config::Config, user: &str, pass: &str, ttl_seconds:
     let uri = config.get_base_uri("auth/login");
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .post(&uri)
             .json::<UserLogin>(&login_data)
             .send()

@@ -20,11 +20,12 @@ use common::make_test_cache;
 fn ensure_mock_part(cache: &DataCache) -> (Part, i64, bool) {
     let part = mock_part();
     let ptype = part.ptype.clone();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     let ipn = cache.write().unwrap().part_type.add_remote_inner(
-        &config, &token, &ptype, &part.ipn, &part,
+        client, &config, &token, &ptype, &part.ipn, &part,
     );
 
     match ipn {
@@ -80,9 +81,10 @@ fn test_integration_part_crud() {
 
     /* Clean up */
     if created {
+        let client = cache.client();
         let config = cache.get_config();
         let token = cache.get_token().unwrap();
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
@@ -102,9 +104,10 @@ fn test_integration_part_edit() {
         write.part_type.edit_inner(&ptype, &ipn, &part);
     }
 
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
-    cache.write().unwrap().part_type.edit_remote_inner(&config, &token, &ptype, &ipn);
+    cache.write().unwrap().part_type.edit_remote_inner(client, &config, &token, &ptype, &ipn);
 
     /* Fetch back and verify */
     let read = cache.read().unwrap();
@@ -114,11 +117,11 @@ fn test_integration_part_edit() {
 
     /* Restore or clean up */
     if created {
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     } else {
         part.lifecycle = orig_lifecycle;
         cache.write().unwrap().part_type.edit_inner(&ptype, &ipn, &part);
-        cache.write().unwrap().part_type.edit_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.edit_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
@@ -144,9 +147,10 @@ fn test_integration_part_lookup_mpn() {
     std::mem::drop(read);
 
     if created {
+        let client = cache.client();
         let config = cache.get_config();
         let token = cache.get_token().unwrap();
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
@@ -156,11 +160,12 @@ fn test_integration_part_lookup_mpn() {
 #[test]
 fn test_integration_prj_crud() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     let prj = Prj::new(0, "RustTestProject", "RUST-PRJ-001", None);
-    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let ipn = cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj);
     if let Some(new_ipn) = ipn {
         /* Fetch back */
         let read = cache.read().unwrap();
@@ -169,7 +174,7 @@ fn test_integration_prj_crud() {
         std::mem::drop(read);
 
         /* Clean up */
-        cache.write().unwrap().prj.rm_remote(&config, &token, &new_ipn);
+        cache.write().unwrap().prj.rm_remote(client, &config, &token, &new_ipn);
     } else {
         /* Already exists — look it up by name */
         let read = cache.read().unwrap();
@@ -181,17 +186,18 @@ fn test_integration_prj_crud() {
 #[test]
 fn test_integration_prj_version() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     let prj = Prj::new(0, "RustVersionTest", "RUST-VER-001", None);
-    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let ipn = cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj);
 
     let prj_ipn = match ipn {
         Some(new_ipn) => {
             /* Push a version to server */
             let ver = PrjVersion::new("1.0", "TestAuthor", None, None);
-            let _ = wc_api::api::prj::new_version(&config, &token, &ver, new_ipn);
+            let _ = wc_api::api::prj::new_version(client, &config, &token, &ver, new_ipn);
             new_ipn
         },
         None => {
@@ -210,7 +216,7 @@ fn test_integration_prj_version() {
 
     /* Clean up only if we created it */
     if ipn.is_some() {
-        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+        cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
     }
 }
 
@@ -220,12 +226,13 @@ fn test_integration_prj_version() {
 #[test]
 fn test_integration_bom_crud() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     /* Create a project for the BOM */
     let prj = Prj::new(0, "RustBomCrudPrj", "RUST-BOM-001", None);
-    let prj_ipn = match cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+    let prj_ipn = match cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj) {
         Some(v) => v,
         None => {
             let read = cache.read().unwrap();
@@ -234,7 +241,7 @@ fn test_integration_bom_crud() {
     };
 
     let bom = Bom::new("RustTestBOM", prj_ipn, None);
-    let bom_ipn = cache.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom);
+    let bom_ipn = cache.write().unwrap().bom.add_remote(client, &config, &token, &0i64, &bom);
 
     if let Some(new_ipn) = bom_ipn {
         let read = cache.read().unwrap();
@@ -243,10 +250,10 @@ fn test_integration_bom_crud() {
         assert_eq!(fetched.unwrap().name, "RustTestBOM");
         std::mem::drop(read);
 
-        cache.write().unwrap().bom.rm_remote(&config, &token, &new_ipn);
+        cache.write().unwrap().bom.rm_remote(client, &config, &token, &new_ipn);
     }
 
-    cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -271,9 +278,10 @@ fn test_integration_selection_ops() {
     assert!(!cache.read().unwrap().part_type.is_selected(&ptype));
 
     if created {
+        let client = cache.client();
         let config = cache.get_config();
         let token = cache.get_token().unwrap();
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
@@ -309,9 +317,10 @@ fn test_integration_listing_ops() {
     std::mem::drop(read);
 
     if created {
+        let client = cache.client();
         let config = cache.get_config();
         let token = cache.get_token().unwrap();
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
@@ -342,11 +351,12 @@ fn test_integration_token_management() {
 #[test]
 fn test_integration_search_project() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     let prj = Prj::new(0, "RustSearchTestPrj", "RSRCH-PN-001", None);
-    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let ipn = cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj);
 
     let prj_ipn = match ipn {
         Some(v) => v,
@@ -371,7 +381,7 @@ fn test_integration_search_project() {
     std::mem::drop(read);
 
     if ipn.is_some() {
-        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+        cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
     }
 }
 
@@ -397,9 +407,10 @@ fn test_integration_search_part_mpn() {
     std::mem::drop(read);
 
     if created {
+        let client = cache.client();
         let config = cache.get_config();
         let token = cache.get_token().unwrap();
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
@@ -430,20 +441,22 @@ fn test_integration_sync_parts() {
     std::mem::drop(read);
 
     if created {
+        let client = cache_a.client();
         let config = cache_a.get_config();
         let token = cache_a.get_token().unwrap();
-        cache_a.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache_a.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
 #[test]
 fn test_integration_sync_projects() {
     let cache_a = make_test_cache();
+    let client = cache_a.client();
     let config = cache_a.get_config();
     let token = cache_a.get_token().unwrap();
 
     let prj = Prj::new(0, "RustSyncPrj", "RSYNC-PRJ-001", None);
-    let ipn = cache_a.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let ipn = cache_a.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj);
 
     let prj_ipn = match ipn {
         Some(v) => v,
@@ -461,19 +474,20 @@ fn test_integration_sync_projects() {
     std::mem::drop(read);
 
     if ipn.is_some() {
-        cache_a.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+        cache_a.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
     }
 }
 
 #[test]
 fn test_integration_sync_boms() {
     let cache_a = make_test_cache();
+    let client = cache_a.client();
     let config = cache_a.get_config();
     let token = cache_a.get_token().unwrap();
 
     /* Create project first */
     let prj = Prj::new(0, "RustSyncBomPrj", "RSYNC-BOM-001", None);
-    let prj_ipn = match cache_a.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+    let prj_ipn = match cache_a.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj) {
         Some(v) => v,
         None => {
             let read = cache_a.read().unwrap();
@@ -482,7 +496,7 @@ fn test_integration_sync_boms() {
     };
 
     let bom = Bom::new("RustSyncBom", prj_ipn, None);
-    let bom_ipn = cache_a.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom);
+    let bom_ipn = cache_a.write().unwrap().bom.add_remote(client, &config, &token, &0i64, &bom);
 
     let actual_bom_ipn = match bom_ipn {
         Some(v) => v,
@@ -500,15 +514,16 @@ fn test_integration_sync_boms() {
     std::mem::drop(read);
 
     if bom_ipn.is_some() {
-        cache_a.write().unwrap().bom.rm_remote(&config, &token, &actual_bom_ipn);
+        cache_a.write().unwrap().bom.rm_remote(client, &config, &token, &actual_bom_ipn);
     }
     /* Only remove project if we created it (same ipn check) */
-    cache_a.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    cache_a.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
 }
 
 #[test]
 fn test_integration_sync_order_sources() {
     let cache_a = make_test_cache();
+    let client = cache_a.client();
     let config = cache_a.get_config();
     let token = cache_a.get_token().unwrap();
 
@@ -517,7 +532,7 @@ fn test_integration_sync_order_sources() {
         contact_info: None,
     };
     let created = cache_a.write().unwrap().production_sources
-        .add_remote(&config, &token, &src.name.clone(), &src).is_some();
+        .add_remote(client, &config, &token, &src.name.clone(), &src).is_some();
 
     let cache_b = make_test_cache();
     assert!(cache_b.sync_incremental());
@@ -529,13 +544,14 @@ fn test_integration_sync_order_sources() {
 
     if created {
         cache_a.write().unwrap().production_sources
-            .rm_remote(&config, &token, &"RustSyncSource".to_string());
+            .rm_remote(client, &config, &token, &"RustSyncSource".to_string());
     }
 }
 
 #[test]
 fn test_integration_sync_distributors() {
     let cache_a = make_test_cache();
+    let client = cache_a.client();
     let config = cache_a.get_config();
     let token = cache_a.get_token().unwrap();
 
@@ -545,7 +561,7 @@ fn test_integration_sync_distributors() {
         plugin: "none".to_string(),
     };
     let created = cache_a.write().unwrap().distributors
-        .add_remote(&config, &token, &dist.name.clone(), &dist).is_some();
+        .add_remote(client, &config, &token, &dist.name.clone(), &dist).is_some();
 
     let cache_b = make_test_cache();
     assert!(cache_b.sync_incremental());
@@ -557,13 +573,14 @@ fn test_integration_sync_distributors() {
 
     if created {
         cache_a.write().unwrap().distributors
-            .rm_remote(&config, &token, &"RustSyncDist".to_string());
+            .rm_remote(client, &config, &token, &"RustSyncDist".to_string());
     }
 }
 
 #[test]
 fn test_integration_distributor_crud() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
@@ -573,7 +590,7 @@ fn test_integration_distributor_crud() {
         plugin: "none".to_string(),
     };
     let result = cache.write().unwrap().distributors
-        .add_remote(&config, &token, &dist.name.clone(), &dist);
+        .add_remote(client, &config, &token, &dist.name.clone(), &dist);
 
     if result.is_some() {
         let read = cache.read().unwrap();
@@ -581,7 +598,7 @@ fn test_integration_distributor_crud() {
         std::mem::drop(read);
 
         cache.write().unwrap().distributors
-            .rm_remote(&config, &token, &"RustCrudDist".to_string());
+            .rm_remote(client, &config, &token, &"RustCrudDist".to_string());
 
         let read = cache.read().unwrap();
         assert!(!read.distributors.exists(&"RustCrudDist".to_string()));
@@ -594,6 +611,7 @@ fn test_integration_distributor_crud() {
 #[test]
 fn test_integration_api_token_crud() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
@@ -602,25 +620,25 @@ fn test_integration_api_token_crud() {
         label: Some("rust-integration-test".into()),
         expires: None,
     };
-    let create_result = wc_api::api::api_token::create(&config, &token, &request);
+    let create_result = wc_api::api::api_token::create(client, &config, &token, &request);
     assert!(create_result.is_ok(), "create token failed: {:?}", create_result.err());
     let created = create_result.unwrap();
     assert_eq!(created.label, "rust-integration-test");
     assert!(!created.token.is_empty());
 
     /* List tokens — should contain the one we just created */
-    let list_result = wc_api::api::api_token::list(&config, &token);
+    let list_result = wc_api::api::api_token::list(client, &config, &token);
     assert!(list_result.is_ok(), "list tokens failed: {:?}", list_result.err());
     let tokens = list_result.unwrap();
     let found = tokens.iter().find(|t| t.label == "rust-integration-test");
     assert!(found.is_some(), "created token should appear in list");
 
     /* Revoke the token */
-    let revoke_result = wc_api::api::api_token::revoke(&config, &token, "rust-integration-test");
+    let revoke_result = wc_api::api::api_token::revoke(client, &config, &token, "rust-integration-test");
     assert!(revoke_result.is_ok(), "revoke token failed: {:?}", revoke_result.err());
 
     /* List again — should no longer contain the revoked token */
-    let list_result = wc_api::api::api_token::list(&config, &token);
+    let list_result = wc_api::api::api_token::list(client, &config, &token);
     assert!(list_result.is_ok());
     let tokens = list_result.unwrap();
     let found = tokens.iter().find(|t| t.label == "rust-integration-test");
@@ -665,20 +683,22 @@ fn test_integration_batch_parts() {
     assert!(batch.missing.iter().any(|m| m.0 == "bogus_type"), "should report bogus as missing");
 
     if created {
+        let client = cache.client();
         let config = cache.get_config();
         let token = cache.get_token().unwrap();
-        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
     }
 }
 
 #[test]
 fn test_integration_batch_prjs() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     let prj = Prj::new(0, "RustBatchPrj", "RBATCH-PRJ-001", None);
-    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let ipn = cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj);
     let prj_ipn = match ipn {
         Some(v) => v,
         None => {
@@ -695,19 +715,20 @@ fn test_integration_batch_prjs() {
     assert!(batch.missing.contains(&999999i32), "should report bogus as missing");
 
     if ipn.is_some() {
-        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+        cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
     }
 }
 
 #[test]
 fn test_integration_batch_boms() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     /* Create project for BOM */
     let prj = Prj::new(0, "RustBatchBomPrj", "RBATCH-BOM-001", None);
-    let prj_ipn = match cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+    let prj_ipn = match cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj) {
         Some(v) => v,
         None => {
             let read = cache.read().unwrap();
@@ -716,7 +737,7 @@ fn test_integration_batch_boms() {
     };
 
     let bom = Bom::new("RustBatchBom", prj_ipn, None);
-    let bom_ipn = cache.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom);
+    let bom_ipn = cache.write().unwrap().bom.add_remote(client, &config, &token, &0i64, &bom);
     let actual_bom_ipn = match bom_ipn {
         Some(v) => v,
         None => {
@@ -733,9 +754,9 @@ fn test_integration_batch_boms() {
     assert!(batch.missing.contains(&999999i32), "should report bogus as missing");
 
     if bom_ipn.is_some() {
-        cache.write().unwrap().bom.rm_remote(&config, &token, &actual_bom_ipn);
+        cache.write().unwrap().bom.rm_remote(client, &config, &token, &actual_bom_ipn);
     }
-    cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
 }
 
 #[test]
@@ -807,6 +828,7 @@ fn test_integration_batch_production_orders() {
 #[test]
 fn test_integration_batch_production_sources() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
@@ -815,7 +837,7 @@ fn test_integration_batch_production_sources() {
         contact_info: None,
     };
     let created = cache.write().unwrap().production_sources
-        .add_remote(&config, &token, &src.name.clone(), &src).is_some();
+        .add_remote(client, &config, &token, &src.name.clone(), &src).is_some();
 
     let names = vec!["RustBatchSource".to_string(), "bogus-source-999".to_string()];
     let resp = cache.get_many_production_sources(&names);
@@ -826,22 +848,23 @@ fn test_integration_batch_production_sources() {
 
     if created {
         cache.write().unwrap().production_sources
-            .rm_remote(&config, &token, &"RustBatchSource".to_string());
+            .rm_remote(client, &config, &token, &"RustBatchSource".to_string());
     }
 }
 
 #[test]
 fn test_integration_batch_prj_versions() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     let prj = Prj::new(0, "RustBatchVerPrj", "RBATCH-VER-001", None);
-    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let ipn = cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj);
     let prj_ipn = match ipn {
         Some(v) => {
             let ver = PrjVersion::new("1.0", "TestAuthor", None, None);
-            let _ = wc_api::api::prj::new_version(&config, &token, &ver, v);
+            let _ = wc_api::api::prj::new_version(client, &config, &token, &ver, v);
             v
         },
         None => {
@@ -861,19 +884,20 @@ fn test_integration_batch_prj_versions() {
     assert!(!batch.missing.is_empty(), "should have missing entries");
 
     if ipn.is_some() {
-        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+        cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
     }
 }
 
 #[test]
 fn test_integration_batch_bom_versions() {
     let cache = make_test_cache();
+    let client = cache.client();
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
     /* Create project + BOM with a version */
     let prj = Prj::new(0, "RustBatchBomVerPrj", "RBATCH-BV-001", None);
-    let prj_ipn = match cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+    let prj_ipn = match cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj) {
         Some(v) => v,
         None => {
             let read = cache.read().unwrap();
@@ -882,7 +906,7 @@ fn test_integration_batch_bom_versions() {
     };
 
     let bom = Bom::new("RustBatchBomVer", prj_ipn, None);
-    let bom_ipn = match cache.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom) {
+    let bom_ipn = match cache.write().unwrap().bom.add_remote(client, &config, &token, &0i64, &bom) {
         Some(v) => v,
         None => {
             let read = cache.read().unwrap();
@@ -892,7 +916,7 @@ fn test_integration_batch_bom_versions() {
 
     /* Add a version */
     let new_ver = wc_api::boms::BomVersion::new("1.0");
-    let _ = wc_api::api::bom::new_version(&config, &token, &new_ver, bom_ipn);
+    let _ = wc_api::api::bom::new_version(client, &config, &token, &new_ver, bom_ipn);
 
     let ids = vec![
         (bom_ipn as i32, "1.0".to_string()),
@@ -904,6 +928,6 @@ fn test_integration_batch_bom_versions() {
     assert!(batch.found.iter().any(|v| v.version == "1.0"), "should find version 1.0");
     assert!(!batch.missing.is_empty(), "should have missing entries");
 
-    cache.write().unwrap().bom.rm_remote(&config, &token, &bom_ipn);
-    cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    cache.write().unwrap().bom.rm_remote(client, &config, &token, &bom_ipn);
+    cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
 }

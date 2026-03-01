@@ -23,10 +23,10 @@ pub struct NewContainerType {
 }
 
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<ContainerType>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<ContainerType>, String> {
     let uri = config.get_uri("container_types");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -47,10 +47,10 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec
     }
 }
 
-pub fn new( config: &config::Config, token: &auth::AuthToken, ctype: &NewContainerType ) -> Result<ContainerType, String> {
+pub fn new( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ctype: &NewContainerType ) -> Result<ContainerType, String> {
     let uri = config.get_uri("container_types");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .post(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .json::<NewContainerType>(ctype)
@@ -74,11 +74,11 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, ctype: &NewContain
     }
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<ContainerType, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<ContainerType, String> {
     let api_call = format!("container_types/{}", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .get(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()
@@ -100,11 +100,11 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Resul
     }
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<(), String> {
+pub fn rm( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<(), String> {
     let api_call = format!("container_types/{}", id);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new()
+        client
             .delete(&uri)
             .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
             .send()

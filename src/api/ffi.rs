@@ -9,7 +9,9 @@ pub extern "C" fn api_check_server( config_ptr: *const config::ConfigFfi) -> boo
         None => return false
     };
 
-    match server::health_check(&config) {
+    let client = reqwest::blocking::Client::new();
+
+    match server::health_check(&client, &config) {
         Ok(v) => {
             v
         },
@@ -27,7 +29,9 @@ pub extern "C" fn api_check_server_static( config_ptr: *const config::ConfigFfi)
         None => return false
     };
 
-    match server::health_check(&config) {
+    let client = reqwest::blocking::Client::new();
+
+    match server::health_check(&client, &config) {
         Ok(v) => v,
         Err(_) => return false
     }
@@ -43,6 +47,7 @@ mod integration_tests {
     #[test]
     fn api_health_check() {
         let config = config::mock_config();
-        assert!( health_check(&config.into()).unwrap() );
+        let client = reqwest::blocking::Client::new();
+        assert!( health_check(&client, &config.into()).unwrap() );
     }
 }

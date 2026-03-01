@@ -9,7 +9,7 @@ use crate::api::http_client;
 use serde_json;
 
 
-pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<parts::Part, String> {
+pub fn new( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<parts::Part, String> {
     let ptype = part.ptype.clone();
     let newpart: parts::NewPart = part.clone().into();
     //let json = newpart.to_json();
@@ -21,7 +21,7 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
         serde_json::to_string(&newpart).unwrap_or_else(|e| format!("(serialize error: {})", e)));
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<parts::NewPart>(&newpart)
         .send()
@@ -75,13 +75,13 @@ pub fn new( config: &config::Config, token: &auth::AuthToken, part: &parts::Part
     };
 }
 
-pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<parts::Part, String> {
+pub fn get( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<parts::Part, String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -126,12 +126,12 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn:
     };
 }
 
-pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) -> Result<Vec<parts::Part>, String> {
+pub fn get_all( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str ) -> Result<Vec<parts::Part>, String> {
 
     let api_call = format!("parts/{}", ptype);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -170,11 +170,11 @@ pub fn get_all( config: &config::Config, token: &auth::AuthToken, ptype: &str ) 
     };
 }
 
-pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<String>, String> {
+pub fn get_all_ptypes( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<String>, String> {
 
     let uri = config.get_uri("part_types");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -213,7 +213,7 @@ pub fn get_all_ptypes( config: &config::Config, token: &auth::AuthToken ) -> Res
     };
 }
 
-pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<bool, String> {
+pub fn edit( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, part: &parts::Part ) -> Result<bool, String> {
     let ptype = part.ptype.clone();
     let newpart: parts::NewPart = part.clone().into();
 
@@ -222,7 +222,7 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
 
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().put(&uri)
+        client.put(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json::<parts::NewPart>(&newpart)
         .send()
@@ -252,13 +252,13 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, part: &parts::Par
     };
 }
 
-pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<(), String> {
+pub fn rm( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> Result<(), String> {
 
     let api_call = format!("parts/{}/{}", ptype, ipn);
     let uri = config.get_uri(&api_call);
 
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().delete(&uri)
+        client.delete(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -296,10 +296,10 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: 
     };
 }
 
-pub fn get_many( config: &config::Config, token: &auth::AuthToken, ids: &[(String, i64)] ) -> Result<super::batch::BatchResponse<parts::Part, (String, i64)>, String> {
+pub fn get_many( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ids: &[(String, i64)] ) -> Result<super::batch::BatchResponse<parts::Part, (String, i64)>, String> {
     let uri = config.get_uri("parts/batch");
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().post(&uri)
+        client.post(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .json(&ids)
         .send()
@@ -320,8 +320,8 @@ pub fn get_many( config: &config::Config, token: &auth::AuthToken, ids: &[(Strin
     }
 }
 
-pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> bool {
-    match get(config, token, ptype, ipn) {
+pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str,  ipn: i64 ) -> bool {
+    match get(client, config, token, ptype, ipn) {
         Ok(_) => {
             /* Part was found; add it to the cache */
             return true;
@@ -331,11 +331,11 @@ pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ptype: &s
     }
 }
 
-pub fn get_distributors( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<Vec<distributor::DistPart>, String> {
+pub fn get_distributors( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<Vec<distributor::DistPart>, String> {
     let api_call = format!("parts/{}/{}/distributors", ptype, ipn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
@@ -356,11 +356,11 @@ pub fn get_distributors( config: &config::Config, token: &auth::AuthToken, ptype
     }
 }
 
-pub fn get_stock_history( config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<history::PartStockHistory, String> {
+pub fn get_stock_history( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<history::PartStockHistory, String> {
     let api_call = format!("parts/{}/{}/history", ptype, ipn);
     let uri = config.get_uri(&api_call);
     match http_client::with_retry(|| {
-        reqwest::blocking::Client::new().get(&uri)
+        client.get(&uri)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
         .send()
     }) {
