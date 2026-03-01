@@ -501,9 +501,16 @@ impl DataCache {
             Ok(j) => j,
             Err(_) => return false,
         };
-        match std::fs::write(path, json) {
+        let tmp_path = format!("{}.tmp", path);
+        if std::fs::write(&tmp_path, json).is_err() {
+            return false;
+        }
+        match std::fs::rename(&tmp_path, path) {
             Ok(_) => true,
-            Err(_) => false,
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp_path);
+                false
+            }
         }
     }
 
