@@ -740,3 +740,78 @@ class TestRetrySmoke:
         the error (not crash or hang) just like before."""
         cfg = ConfigFfi(base_url="localhost", port=1, https=False)
         assert DataCache.check_server_static(cfg) is False
+
+
+@pytest.mark.integration
+class TestBatchGetMany:
+    """Batch 'get many' integration tests (server required)."""
+
+    def test_batch_parts(self, auth_cache):
+        auth_cache.add_part_type("opamp", 256)
+        p = Part(q=1, ptype="opamp", mpn="BATCH-OP-001", mfg="TI")
+        ipn = auth_cache.add_part("opamp", p)
+        if ipn == 0:
+            got = auth_cache.get_part_from_mpn("opamp", "BATCH-OP-001")
+            ipn = got.ipn
+
+        found, missing = auth_cache.get_many_parts([("opamp", ipn), ("nope", 999999)])
+        assert len(found) >= 1
+        assert len(missing) >= 1
+        assert any(f.ipn == ipn for f in found)
+        p.close()
+
+    def test_batch_prjs(self, auth_cache):
+        prj = Prj(name="BatchPyPrj", pn="BATCH-PY-001")
+        prj.add_version("1.0", "test")
+        auth_cache.add_prj(prj)
+        prj_ipn = prj.ipn
+        if prj_ipn == 0:
+            prj_ipn = auth_cache.get_prj_ipn_from_name("BatchPyPrj")
+
+        found, missing = auth_cache.get_many_prjs([prj_ipn, 999999])
+        assert len(found) >= 1
+        assert len(missing) >= 1
+        prj.close()
+
+    def test_batch_boms(self, auth_cache):
+        prj = Prj(name="BatchBomPyPrj", pn="BATCH-BOM-PY")
+        auth_cache.add_prj(prj)
+        prj_ipn = prj.ipn
+        if prj_ipn == 0:
+            prj_ipn = auth_cache.get_prj_ipn_from_name("BatchBomPyPrj")
+        bom = Bom(name="BatchBom", prj_ipn=prj_ipn)
+        bom.add_version("1.0")
+        bom_ipn = auth_cache.add_bom(bom)
+        if bom_ipn == 0:
+            pytest.skip("Could not create BOM")
+
+        found, missing = auth_cache.get_many_boms([bom_ipn, 999999])
+        assert len(found) >= 1
+        assert len(missing) >= 1
+        bom.close()
+        prj.close()
+
+    def test_batch_containers_empty(self, auth_cache):
+        found, missing = auth_cache.get_many_containers([])
+        assert found == []
+        assert missing == []
+
+    def test_batch_sensors_empty(self, auth_cache):
+        found, missing = auth_cache.get_many_sensors([])
+        assert found == []
+        assert missing == []
+
+    def test_batch_production_sources(self, auth_cache):
+        try:
+            auth_cache.create_order_source("BatchPySrc", "test@py.com")
+        except WarecacheAPIError:
+            pass  # already exists
+
+        found, missing = auth_cache.get_many_production_sources(["BatchPySrc", "NoSuchSrc999"])
+        assert len(found) >= 1
+        assert len(missing) >= 1
+
+    def test_batch_production_orders(self, auth_cache):
+        # Just test with bogus IDs — creating orders requires more setup
+        found, missing = auth_cache.get_many_production_orders([999999])
+        assert len(missing) >= 1

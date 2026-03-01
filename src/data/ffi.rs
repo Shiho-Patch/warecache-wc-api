@@ -3592,6 +3592,467 @@ pub extern "C" fn cache_produced_complete(
     result
 }
 
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Batch "get many" FFI
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/// FFI-safe composite key for part batch lookups: (ptype, ipn).
+#[repr(C)]
+pub struct PartIdFfi {
+    pub ptype: *const c_char,
+    pub ipn: i64,
+}
+
+/// FFI-safe composite key for version batch lookups: (ipn, version).
+#[repr(C)]
+pub struct VersionIdFfi {
+    pub ipn: i32,
+    pub version: *const c_char,
+}
+
+#[no_mangle]
+pub extern "C" fn free_i32_vec( ptr: *mut i32, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let _ = Vec::from_raw_parts(ptr, len, len);
+    }
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn free_part_id_vec( ptr: *mut PartIdFfi, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let vec = Vec::from_raw_parts(ptr, len, len);
+        for item in vec {
+            if !item.ptype.is_null() {
+                let _ = std::ffi::CString::from_raw(item.ptype as *mut c_char);
+            }
+        }
+    }
+    return true;
+}
+
+#[no_mangle]
+pub extern "C" fn free_version_id_vec( ptr: *mut VersionIdFfi, len: usize ) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+    unsafe {
+        let vec = Vec::from_raw_parts(ptr, len, len);
+        for item in vec {
+            if !item.version.is_null() {
+                let _ = std::ffi::CString::from_raw(item.version as *mut c_char);
+            }
+        }
+    }
+    return true;
+}
+
+/// Batch-fetch parts by (ptype, ipn) pairs.
+/// Returns found count. Found items in `found_out` (T***), missing keys in `missing_out`.
+#[no_mangle]
+pub extern "C" fn cache_get_many_parts(
+    ptr: *mut *mut data::DataCache,
+    ids: *const PartIdFfi, ids_len: usize,
+    found_out: *mut *mut *mut *mut parts::Part,
+    missing_out: *mut *mut PartIdFfi, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || ids.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_ids: Vec<(String, i64)> = unsafe {
+        (0..ids_len).map(|i| {
+            let id = &*ids.add(i);
+            (ffi_string::const_cchar_to_string(id.ptype), id.ipn)
+        }).collect()
+    };
+
+    match cache_ref.get_many_parts(&rust_ids) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<parts::Part>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec: Vec<PartIdFfi> = resp.missing.iter().map(|(ptype, ipn)| {
+                PartIdFfi {
+                    ptype: ffi_string::string_to_cchar(ptype.clone()),
+                    ipn: *ipn,
+                }
+            }).collect();
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch projects by IPN.
+#[no_mangle]
+pub extern "C" fn cache_get_many_prjs(
+    ptr: *mut *mut data::DataCache,
+    ipns: *const i32, ipns_len: usize,
+    found_out: *mut *mut *mut *mut prjs::Prj,
+    missing_out: *mut *mut i32, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || ipns.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_ids: Vec<i32> = unsafe {
+        std::slice::from_raw_parts(ipns, ipns_len).to_vec()
+    };
+
+    match cache_ref.get_many_prjs(&rust_ids) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<prjs::Prj>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec = resp.missing;
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch project versions by (ipn, version) pairs.
+#[no_mangle]
+pub extern "C" fn cache_get_many_prj_versions(
+    ptr: *mut *mut data::DataCache,
+    ids: *const VersionIdFfi, ids_len: usize,
+    found_out: *mut *mut *mut *mut prjs::PrjVersion,
+    missing_out: *mut *mut VersionIdFfi, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || ids.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_ids: Vec<(i32, String)> = unsafe {
+        (0..ids_len).map(|i| {
+            let id = &*ids.add(i);
+            (id.ipn, ffi_string::const_cchar_to_string(id.version))
+        }).collect()
+    };
+
+    match cache_ref.get_many_prj_versions(&rust_ids) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<prjs::PrjVersion>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec: Vec<VersionIdFfi> = resp.missing.iter().map(|(ipn, ver)| {
+                VersionIdFfi {
+                    ipn: *ipn,
+                    version: ffi_string::string_to_cchar(ver.clone()),
+                }
+            }).collect();
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch BOMs by IPN.
+#[no_mangle]
+pub extern "C" fn cache_get_many_boms(
+    ptr: *mut *mut data::DataCache,
+    ipns: *const i32, ipns_len: usize,
+    found_out: *mut *mut *mut *mut boms::Bom,
+    missing_out: *mut *mut i32, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || ipns.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_ids: Vec<i32> = unsafe {
+        std::slice::from_raw_parts(ipns, ipns_len).to_vec()
+    };
+
+    match cache_ref.get_many_boms(&rust_ids) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<boms::Bom>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec = resp.missing;
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch BOM versions by (ipn, version) pairs.
+#[no_mangle]
+pub extern "C" fn cache_get_many_bom_versions(
+    ptr: *mut *mut data::DataCache,
+    ids: *const VersionIdFfi, ids_len: usize,
+    found_out: *mut *mut *mut *mut boms::BomVersion,
+    missing_out: *mut *mut VersionIdFfi, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || ids.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_ids: Vec<(i32, String)> = unsafe {
+        (0..ids_len).map(|i| {
+            let id = &*ids.add(i);
+            (id.ipn, ffi_string::const_cchar_to_string(id.version))
+        }).collect()
+    };
+
+    match cache_ref.get_many_bom_versions(&rust_ids) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<boms::BomVersion>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec: Vec<VersionIdFfi> = resp.missing.iter().map(|(ipn, ver)| {
+                VersionIdFfi {
+                    ipn: *ipn,
+                    version: ffi_string::string_to_cchar(ver.clone()),
+                }
+            }).collect();
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch containers by serial number.
+#[no_mangle]
+pub extern "C" fn cache_get_many_containers(
+    ptr: *mut *mut data::DataCache,
+    sns: *const *const c_char, sns_len: usize,
+    found_out: *mut *mut *mut *mut containers::Container,
+    missing_out: *mut *mut *mut c_char, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || sns.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_sns: Vec<String> = unsafe {
+        (0..sns_len).map(|i| ffi_string::const_cchar_to_string(*sns.add(i))).collect()
+    };
+
+    match cache_ref.get_many_containers(&rust_sns) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<containers::Container>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec: Vec<*mut c_char> = resp.missing.iter()
+                .map(|s| ffi_string::string_to_cchar(s.clone()))
+                .collect();
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch sensors by serial number.
+#[no_mangle]
+pub extern "C" fn cache_get_many_sensors(
+    ptr: *mut *mut data::DataCache,
+    sns: *const *const c_char, sns_len: usize,
+    found_out: *mut *mut *mut *mut sensors::Sensor,
+    missing_out: *mut *mut *mut c_char, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || sns.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_sns: Vec<String> = unsafe {
+        (0..sns_len).map(|i| ffi_string::const_cchar_to_string(*sns.add(i))).collect()
+    };
+
+    match cache_ref.get_many_sensors(&rust_sns) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<sensors::Sensor>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec: Vec<*mut c_char> = resp.missing.iter()
+                .map(|s| ffi_string::string_to_cchar(s.clone()))
+                .collect();
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch production orders by ID.
+#[no_mangle]
+pub extern "C" fn cache_get_many_production_orders(
+    ptr: *mut *mut data::DataCache,
+    ids: *const i32, ids_len: usize,
+    found_out: *mut *mut *mut *mut production::ProductionOrder,
+    missing_out: *mut *mut i32, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || ids.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_ids: Vec<i32> = unsafe {
+        std::slice::from_raw_parts(ids, ids_len).to_vec()
+    };
+
+    match cache_ref.get_many_production_orders(&rust_ids) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<production::ProductionOrder>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec = resp.missing;
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
+/// Batch-fetch production sources by name.
+#[no_mangle]
+pub extern "C" fn cache_get_many_production_sources(
+    ptr: *mut *mut data::DataCache,
+    names: *const *const c_char, names_len: usize,
+    found_out: *mut *mut *mut *mut production::OrderSource,
+    missing_out: *mut *mut *mut c_char, missing_len: *mut usize,
+) -> usize {
+    if ptr.is_null() || names.is_null() || found_out.is_null() || missing_out.is_null() || missing_len.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe { cache_ref = & **ptr; }
+
+    let rust_names: Vec<String> = unsafe {
+        (0..names_len).map(|i| ffi_string::const_cchar_to_string(*names.add(i))).collect()
+    };
+
+    match cache_ref.get_many_production_sources(&rust_names) {
+        Ok(resp) => {
+            let found_count = resp.found.len();
+            let retval = ffi_string::vec_to_tptr::<production::OrderSource>(resp.found);
+            unsafe { *found_out = retval.0; }
+
+            let mut missing_vec: Vec<*mut c_char> = resp.missing.iter()
+                .map(|s| ffi_string::string_to_cchar(s.clone()))
+                .collect();
+            missing_vec.shrink_to_fit();
+            let m_ptr = missing_vec.as_mut_ptr();
+            let m_len = missing_vec.len();
+            std::mem::forget(missing_vec);
+            unsafe {
+                *missing_out = m_ptr;
+                *missing_len = m_len;
+            }
+
+            found_count
+        },
+        Err(_) => 0
+    }
+}
+
 #[cfg(test)]
 mod tests{
     use boms::mock_bom;

@@ -6438,6 +6438,451 @@ bool test_integration_part_vec_sort(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Batch "get many" integration tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_integration_batch_parts(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
+    if (part == NULL) {
+        free_cache(cache);
+        return false;
+    }
+
+    char **ptype = part_get_ptype(part);
+    if (ptype == NULL) {
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Build batch request: 1 valid + 1 bogus */
+    PartIdFfi ids[2];
+    ids[0].ptype = *ptype;
+    ids[0].ipn = (int64_t)ipn;
+    ids[1].ptype = "nonexistent_ptype";
+    ids[1].ipn = 999999;
+
+    Part ***found = NULL;
+    PartIdFfi *missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_parts(cache, ids, 2, &found, &missing, &missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found part, got %zu\n", found_count);
+        if (missing) free_part_id_vec(missing, missing_len);
+        if (created) cache_rm_part(cache, *ptype, ipn);
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    if (missing_len < 1) {
+        printf("expected at least 1 missing part, got %zu\n", missing_len);
+        free_part_vec(found, found_count);
+        if (created) cache_rm_part(cache, *ptype, ipn);
+        free_string(ptype);
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(found=%zu missing=%zu) ", found_count, missing_len);
+
+    /* Verify first found part has correct IPN */
+    bool ipn_matched = false;
+    for (uintptr_t i = 0; i < found_count; i++) {
+        if (part_get_ipn(found[i]) == ipn) {
+            ipn_matched = true;
+            break;
+        }
+    }
+    if (!ipn_matched) {
+        printf("no found part matched expected IPN %lu\n", (unsigned long)ipn);
+    }
+
+    free_part_vec(found, found_count);
+    free_part_id_vec(missing, missing_len);
+
+    if (created) cache_rm_part(cache, *ptype, ipn);
+    free_string(ptype);
+    free_part(part);
+    free_cache(cache);
+    return ipn_matched;
+}
+
+bool test_integration_batch_prjs(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    Prj **prj = ensure_project_with_version(cache, "BatchTestPrj", "BATCH-PRJ-001", "1.0");
+    if (prj == NULL) {
+        free_cache(cache);
+        return false;
+    }
+    int32_t prj_ipn = (int32_t)prj_get_ipn(prj);
+
+    /* Batch request: 1 valid + 1 bogus */
+    int32_t ipns[2] = { prj_ipn, 999999 };
+
+    Prj ***found = NULL;
+    int32_t *missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_prjs(cache, ipns, 2, &found, &missing, &missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found prj, got %zu\n", found_count);
+        if (missing) free_i32_vec(missing, missing_len);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    if (missing_len < 1) {
+        printf("expected at least 1 missing prj, got %zu\n", missing_len);
+        free_prj_vec(found, found_count);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(found=%zu missing=%zu) ", found_count, missing_len);
+
+    free_prj_vec(found, found_count);
+    free_i32_vec(missing, missing_len);
+
+    cache_rm_prj(cache, (uint64_t)prj_ipn);
+    free_prj(prj);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_batch_boms(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Need a project for the BOM */
+    Prj **prj = new_prj("BatchBomPrj", "BATCH-BOM-PN");
+    if (prj == NULL) { free_cache(cache); return false; }
+
+    if (!cache_add_prj(cache, prj)) {
+        /* Already exists — get its IPN */
+        uint64_t existing_ipn = cache_get_prj_ipn_from_name(cache, "BatchBomPrj");
+        if (existing_ipn == 0) {
+            printf("could not resolve prj IPN\n");
+            free_prj(prj);
+            free_cache(cache);
+            return false;
+        }
+        free_prj(prj);
+        prj = cache_get_prj(cache, existing_ipn);
+        if (prj == NULL) {
+            free_cache(cache);
+            return false;
+        }
+    }
+    int32_t prj_ipn = (int32_t)prj_get_ipn(prj);
+
+    Bom **bom = mock_bom_c(prj_ipn);
+    if (bom == NULL) {
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    uint64_t bom_ipn = cache_add_bom(cache, bom);
+    if (bom_ipn == 0) {
+        printf("cache_add_bom returned 0\n");
+        free_bom(bom);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Batch request: 1 valid + 1 bogus */
+    int32_t ipns[2] = { (int32_t)bom_ipn, 999999 };
+
+    Bom ***found = NULL;
+    int32_t *missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_boms(cache, ipns, 2, &found, &missing, &missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found bom, got %zu\n", found_count);
+        if (missing) free_i32_vec(missing, missing_len);
+        cache_rm_bom(cache, bom_ipn);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_bom(bom);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    if (missing_len < 1) {
+        printf("expected at least 1 missing bom, got %zu\n", missing_len);
+        free_bom_vec(found, found_count);
+        cache_rm_bom(cache, bom_ipn);
+        cache_rm_prj(cache, (uint64_t)prj_ipn);
+        free_bom(bom);
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(found=%zu missing=%zu) ", found_count, missing_len);
+
+    free_bom_vec(found, found_count);
+    free_i32_vec(missing, missing_len);
+
+    cache_rm_bom(cache, bom_ipn);
+    cache_rm_prj(cache, (uint64_t)prj_ipn);
+    free_bom(bom);
+    free_prj(prj);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_batch_containers(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Get existing container serials from cache (populated by init) */
+    char **sns = NULL;
+    uintptr_t sn_count = cache_get_container_serials(cache, &sns);
+
+    if (sn_count == 0) {
+        printf("(no containers — skip) ");
+        free_cache(cache);
+        return true;
+    }
+
+    /* Batch request: first real serial + 1 bogus */
+    const char *batch_sns[2];
+    batch_sns[0] = sns[0];
+    batch_sns[1] = "00000000000000000000000000000000";
+
+    Container ***found = NULL;
+    char **missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_containers(cache, batch_sns, 2, &found, &missing, &missing_len);
+
+    printf("(found=%zu missing=%zu) ", found_count, missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found container\n");
+        if (missing) free_string_vec(missing, missing_len);
+        free_string_vec(sns, sn_count);
+        free_cache(cache);
+        return false;
+    }
+
+    free_container_vec(found, found_count);
+    if (missing_len > 0 && missing) free_string_vec(missing, missing_len);
+
+    free_string_vec(sns, sn_count);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_batch_sensors(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Get existing sensors from cache */
+    Sensor ***sensors = NULL;
+    uintptr_t sensor_count = cache_get_all_sensors(cache, &sensors);
+
+    if (sensor_count == 0) {
+        printf("(no sensors — skip) ");
+        free_cache(cache);
+        return true;
+    }
+
+    /* Get serial of first sensor */
+    char **sn = sensor_get_serial(sensors[0]);
+    if (sn == NULL) {
+        printf("sensor_get_serial returned NULL\n");
+        free_sensor_vec(sensors, sensor_count);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Batch request: first real serial + 1 bogus */
+    const char *batch_sns[2];
+    batch_sns[0] = *sn;
+    batch_sns[1] = "bogus-serial-99999";
+
+    Sensor ***found = NULL;
+    char **missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_sensors(cache, batch_sns, 2, &found, &missing, &missing_len);
+
+    printf("(found=%zu missing=%zu) ", found_count, missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found sensor\n");
+        if (missing) free_string_vec(missing, missing_len);
+        free_string(sn);
+        free_sensor_vec(sensors, sensor_count);
+        free_cache(cache);
+        return false;
+    }
+
+    free_sensor_vec(found, found_count);
+    if (missing_len > 0 && missing) free_string_vec(missing, missing_len);
+
+    free_string(sn);
+    free_sensor_vec(sensors, sensor_count);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_batch_production_orders(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create project + order source + order for test data */
+    Prj **prj = ensure_project_with_version(cache, "BatchOrdPrj", "BATCH-ORD-001", "1.0");
+    if (prj == NULL) { free_cache(cache); return false; }
+    uint64_t prj_ipn = prj_get_ipn(prj);
+
+    if (!cache_create_order_source(cache, "BatchOrdSrc", NULL)) {
+        OrderSource **existing = cache_get_order_source(cache, "BatchOrdSrc");
+        if (existing == NULL) {
+            cache_rm_prj(cache, prj_ipn); free_prj(prj); free_cache(cache);
+            return false;
+        }
+        free_order_source(existing);
+    }
+
+    const char *mpn = "BATCH-ORD-001";
+    const char *ver = "1.0";
+    int32_t qty = 1;
+    if (!cache_create_order(cache, "BatchOrdSrc", &mpn, &ver, &qty, 1)) {
+        printf("cache_create_order failed\n");
+        cache_delete_order_source(cache, "BatchOrdSrc");
+        cache_rm_prj(cache, prj_ipn); free_prj(prj); free_cache(cache);
+        return false;
+    }
+
+    /* Find the order ID */
+    ProductionOrder ***orders = NULL;
+    size_t norders = cache_get_all_orders(cache, &orders);
+    int32_t order_id = -1;
+    for (size_t i = 0; i < norders; i++) {
+        char **req = production_order_get_requestor(orders[i]);
+        if (req && strcmp(*req, "BatchOrdSrc") == 0) {
+            int32_t oid = production_order_get_id(orders[i]);
+            if (oid > order_id) order_id = oid;
+        }
+        if (req) free_string(req);
+    }
+    if (norders > 0 && orders) free_production_order_vec(orders, norders);
+
+    if (order_id < 0) {
+        printf("could not find created order\n");
+        cache_delete_order_source(cache, "BatchOrdSrc");
+        cache_rm_prj(cache, prj_ipn); free_prj(prj); free_cache(cache);
+        return false;
+    }
+
+    /* Batch request: 1 valid + 1 bogus */
+    int32_t ids[2] = { order_id, 999999 };
+
+    ProductionOrder ***found = NULL;
+    int32_t *missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_production_orders(cache, ids, 2, &found, &missing, &missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found order, got %zu\n", found_count);
+        if (missing) free_i32_vec(missing, missing_len);
+        cache_delete_order(cache, order_id);
+        cache_delete_order_source(cache, "BatchOrdSrc");
+        cache_rm_prj(cache, prj_ipn); free_prj(prj); free_cache(cache);
+        return false;
+    }
+
+    printf("(found=%zu missing=%zu order_id=%d) ", found_count, missing_len, order_id);
+
+    free_production_order_vec(found, found_count);
+    if (missing_len > 0 && missing) free_i32_vec(missing, missing_len);
+
+    cache_delete_order(cache, order_id);
+    cache_delete_order_source(cache, "BatchOrdSrc");
+    cache_rm_prj(cache, prj_ipn);
+    free_prj(prj);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_batch_production_sources(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    if (!cache_create_order_source(cache, "BatchSrcTest", "batchsrc@test.com")) {
+        OrderSource **existing = cache_get_order_source(cache, "BatchSrcTest");
+        if (existing == NULL) {
+            printf("cache_create_order_source failed\n");
+            free_cache(cache);
+            return false;
+        }
+        free_order_source(existing);
+    }
+
+    /* Batch request: 1 valid + 1 bogus */
+    const char *names[2];
+    names[0] = "BatchSrcTest";
+    names[1] = "NonExistentSource99999";
+
+    OrderSource ***found = NULL;
+    char **missing = NULL;
+    uintptr_t missing_len = 0;
+
+    uintptr_t found_count = cache_get_many_production_sources(cache, names, 2, &found, &missing, &missing_len);
+
+    if (found_count < 1) {
+        printf("expected at least 1 found source, got %zu\n", found_count);
+        if (missing) free_string_vec(missing, missing_len);
+        cache_delete_order_source(cache, "BatchSrcTest");
+        free_cache(cache);
+        return false;
+    }
+
+    if (missing_len < 1) {
+        printf("expected at least 1 missing source, got %zu\n", missing_len);
+        free_order_source_vec(found, found_count);
+        cache_delete_order_source(cache, "BatchSrcTest");
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(found=%zu missing=%zu) ", found_count, missing_len);
+
+    free_order_source_vec(found, found_count);
+    free_string_vec(missing, missing_len);
+
+    cache_delete_order_source(cache, "BatchSrcTest");
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Main — run all tests
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -6662,6 +7107,15 @@ int main(void) {
 
     printf("\n=== Integration: API Token Cache CRUD ===\n");
     RUN_TEST(test_integration_api_token_crud);
+
+    printf("\n=== Integration: Batch Get Many ===\n");
+    RUN_TEST(test_integration_batch_parts);
+    RUN_TEST(test_integration_batch_prjs);
+    RUN_TEST(test_integration_batch_boms);
+    RUN_TEST(test_integration_batch_containers);
+    RUN_TEST(test_integration_batch_sensors);
+    RUN_TEST(test_integration_batch_production_orders);
+    RUN_TEST(test_integration_batch_production_sources);
 
     printf("\n========================================\n");
     printf("Results: %d/%d passed", total - failures, total);

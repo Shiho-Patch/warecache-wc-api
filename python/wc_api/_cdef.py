@@ -13,6 +13,8 @@ typedef struct ApiTokenInfo ApiTokenInfo;
 
 typedef struct Bom Bom;
 
+typedef struct BomVersion BomVersion;
+
 typedef struct ChangeLogEntry ChangeLogEntry;
 
 typedef struct Container Container;
@@ -35,6 +37,8 @@ typedef struct PartStockHistoryEntry PartStockHistoryEntry;
 
 typedef struct Prj Prj;
 
+typedef struct PrjVersion PrjVersion;
+
 typedef struct ProducedProject ProducedProject;
 
 typedef struct ProductionOrder ProductionOrder;
@@ -51,6 +55,16 @@ typedef struct ConfigFfi {
   uint32_t port;
   char *version;
 } ConfigFfi;
+
+typedef struct PartIdFfi {
+  const char *ptype;
+  int64_t ipn;
+} PartIdFfi;
+
+typedef struct VersionIdFfi {
+  int32_t ipn;
+  const char *version;
+} VersionIdFfi;
 
 typedef struct PartQuantity {
   struct Part **part;
@@ -758,6 +772,75 @@ bool cache_create_produced(struct DataCache **_ptr,
                            int32_t _order_id);
 
 bool cache_produced_complete(struct DataCache **ptr, int32_t id);
+
+bool free_i32_vec(int32_t *ptr, uintptr_t len);
+
+bool free_part_id_vec(struct PartIdFfi *ptr, uintptr_t len);
+
+bool free_version_id_vec(struct VersionIdFfi *ptr, uintptr_t len);
+
+uintptr_t cache_get_many_parts(struct DataCache **ptr,
+                               const struct PartIdFfi *ids,
+                               uintptr_t ids_len,
+                               struct Part ****found_out,
+                               struct PartIdFfi **missing_out,
+                               uintptr_t *missing_len);
+
+uintptr_t cache_get_many_prjs(struct DataCache **ptr,
+                              const int32_t *ipns,
+                              uintptr_t ipns_len,
+                              struct Prj ****found_out,
+                              int32_t **missing_out,
+                              uintptr_t *missing_len);
+
+uintptr_t cache_get_many_prj_versions(struct DataCache **ptr,
+                                      const struct VersionIdFfi *ids,
+                                      uintptr_t ids_len,
+                                      struct PrjVersion ****found_out,
+                                      struct VersionIdFfi **missing_out,
+                                      uintptr_t *missing_len);
+
+uintptr_t cache_get_many_boms(struct DataCache **ptr,
+                              const int32_t *ipns,
+                              uintptr_t ipns_len,
+                              struct Bom ****found_out,
+                              int32_t **missing_out,
+                              uintptr_t *missing_len);
+
+uintptr_t cache_get_many_bom_versions(struct DataCache **ptr,
+                                      const struct VersionIdFfi *ids,
+                                      uintptr_t ids_len,
+                                      struct BomVersion ****found_out,
+                                      struct VersionIdFfi **missing_out,
+                                      uintptr_t *missing_len);
+
+uintptr_t cache_get_many_containers(struct DataCache **ptr,
+                                    const char *const *sns,
+                                    uintptr_t sns_len,
+                                    struct Container ****found_out,
+                                    char ***missing_out,
+                                    uintptr_t *missing_len);
+
+uintptr_t cache_get_many_sensors(struct DataCache **ptr,
+                                 const char *const *sns,
+                                 uintptr_t sns_len,
+                                 struct Sensor ****found_out,
+                                 char ***missing_out,
+                                 uintptr_t *missing_len);
+
+uintptr_t cache_get_many_production_orders(struct DataCache **ptr,
+                                           const int32_t *ids,
+                                           uintptr_t ids_len,
+                                           struct ProductionOrder ****found_out,
+                                           int32_t **missing_out,
+                                           uintptr_t *missing_len);
+
+uintptr_t cache_get_many_production_sources(struct DataCache **ptr,
+                                            const char *const *names,
+                                            uintptr_t names_len,
+                                            struct OrderSource ****found_out,
+                                            char ***missing_out,
+                                            uintptr_t *missing_len);
 
 bool import_part_csv(struct DataCache **ptr, char *ptype, char *file);
 

@@ -241,6 +241,30 @@ pub fn reset(config: &config::Config, token: &auth::AuthToken, sn: &str) -> Resu
 }
 
 
+pub fn get_many( config: &config::Config, token: &auth::AuthToken, sns: &[String] ) -> Result<super::batch::BatchResponse<sensors::Sensor, String>, String> {
+    let uri = config.get_uri("sensors/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&sns)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<sensors::Sensor, String>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access sensors")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn check_exists( config: &config::Config, token: &auth::AuthToken, sn: &str) -> bool {
     match get(config, token, sn) {
         Ok(_) => {

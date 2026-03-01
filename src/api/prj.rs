@@ -224,6 +224,54 @@ pub fn rm( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> Resul
     };
 }
 
+pub fn get_many( config: &config::Config, token: &auth::AuthToken, ipns: &[i32] ) -> Result<super::batch::BatchResponse<prjs::Prj, i32>, String> {
+    let uri = config.get_uri("prjs/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&ipns)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<prjs::Prj, i32>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access projects")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_many_versions( config: &config::Config, token: &auth::AuthToken, ids: &[(i32, String)] ) -> Result<super::batch::BatchResponse<prjs::PrjVersion, (i32, String)>, String> {
+    let uri = config.get_uri("prjs/versions/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&ids)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<prjs::PrjVersion, (i32, String)>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access project versions")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
     match get(config, token, ipn) {
         Ok(_) => {

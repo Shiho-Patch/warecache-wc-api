@@ -219,6 +219,54 @@ pub fn rm_order( config: &config::Config, token: &auth::AuthToken, id: i32 ) -> 
     }
 }
 
+pub fn get_many_orders( config: &config::Config, token: &auth::AuthToken, ids: &[i32] ) -> Result<super::batch::BatchResponse<production::ProductionOrder, i32>, String> {
+    let uri = config.get_uri("production/orders/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&ids)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<production::ProductionOrder, i32>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access production orders")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_many_sources( config: &config::Config, token: &auth::AuthToken, names: &[String] ) -> Result<super::batch::BatchResponse<production::OrderSource, String>, String> {
+    let uri = config.get_uri("production/sources/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&names)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<production::OrderSource, String>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access order sources")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn get_all_produced( config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProducedProject>, String> {
     let uri = config.get_uri("production/produced");
     match http_client::with_retry(|| {

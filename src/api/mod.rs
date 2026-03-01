@@ -18,3 +18,4 @@ pub mod user;
 pub mod user_ffi;
 pub mod api_token;
 pub mod api_token_ffi;
+pub mod batch;

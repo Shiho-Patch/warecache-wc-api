@@ -3,7 +3,7 @@
 pub mod ffi;
 
 use crate::api::{self};
-use crate::{sensors, containers, boms, parts}; // prjs};
+use crate::{sensors, containers, boms, parts, production, prjs};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub mod cache;
 use cache::*;
@@ -681,6 +681,122 @@ impl DataCache {
 
         /* Whether or not the cache was updated properly from the remote, try and get the new part */
         self.read().unwrap().part_type.get_value_inner(&line.type_field, &line.ipn).cloned()
+    }
+
+    pub fn get_many_parts( self: &Self, ids: &[(String, i64)] ) -> Result<api::batch::BatchResponse<parts::Part, (String, i64)>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::part::get_many(&config, &token, ids)?;
+        let mut write_lock = self.write().unwrap();
+        for part in &resp.found {
+            write_lock.part_type.add_inner(&part.ptype, &part.ipn, part);
+        }
+        Ok(resp)
+    }
+
+    pub fn get_many_prjs( self: &Self, ipns: &[i32] ) -> Result<api::batch::BatchResponse<prjs::Prj, i32>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::prj::get_many(&config, &token, ipns)?;
+        let mut write_lock = self.write().unwrap();
+        for prj in &resp.found {
+            write_lock.prj.add(&prj.ipn, prj);
+        }
+        Ok(resp)
+    }
+
+    pub fn get_many_prj_versions( self: &Self, ids: &[(i32, String)] ) -> Result<api::batch::BatchResponse<prjs::PrjVersion, (i32, String)>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        api::prj::get_many_versions(&config, &token, ids)
+    }
+
+    pub fn get_many_boms( self: &Self, ipns: &[i32] ) -> Result<api::batch::BatchResponse<boms::Bom, i32>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::bom::get_many(&config, &token, ipns)?;
+        let mut write_lock = self.write().unwrap();
+        for bom in &resp.found {
+            write_lock.bom.add(&bom.ipn, bom);
+        }
+        Ok(resp)
+    }
+
+    pub fn get_many_bom_versions( self: &Self, ids: &[(i32, String)] ) -> Result<api::batch::BatchResponse<boms::BomVersion, (i32, String)>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        api::bom::get_many_versions(&config, &token, ids)
+    }
+
+    pub fn get_many_containers( self: &Self, sns: &[String] ) -> Result<api::batch::BatchResponse<containers::Container, String>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::container::get_many(&config, &token, sns)?;
+        let mut write_lock = self.write().unwrap();
+        for container in &resp.found {
+            write_lock.container.add(&container.ipn, container);
+        }
+        Ok(resp)
+    }
+
+    pub fn get_many_sensors( self: &Self, sns: &[String] ) -> Result<api::batch::BatchResponse<sensors::Sensor, String>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::sensor::get_many(&config, &token, sns)?;
+        let mut write_lock = self.write().unwrap();
+        for sensor in &resp.found {
+            write_lock.sensor.add(&sensor.serial, sensor);
+        }
+        Ok(resp)
+    }
+
+    pub fn get_many_production_orders( self: &Self, ids: &[i32] ) -> Result<api::batch::BatchResponse<production::ProductionOrder, i32>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::production::get_many_orders(&config, &token, ids)?;
+        let mut write_lock = self.write().unwrap();
+        for order in &resp.found {
+            write_lock.production_orders.add(&order.id, order);
+        }
+        Ok(resp)
+    }
+
+    pub fn get_many_production_sources( self: &Self, names: &[String] ) -> Result<api::batch::BatchResponse<production::OrderSource, String>, String> {
+        let config = self.read().unwrap().config.clone();
+        let token = match self.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return Err("Not logged in".to_string())
+        };
+        let resp = api::production::get_many_sources(&config, &token, names)?;
+        let mut write_lock = self.write().unwrap();
+        for source in &resp.found {
+            write_lock.production_sources.add(&source.name, source);
+        }
+        Ok(resp)
     }
 
 }

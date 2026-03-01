@@ -955,6 +955,203 @@ class DataCache(OpaquePointer):
             raise WarecacheAPIError("Failed to record produced project")
 
     # ========================================================================
+    # Batch "get many"
+    # ========================================================================
+
+    def get_many_parts(self, ids: list[tuple[str, int]]) -> tuple[list[Part], list[tuple[str, int]]]:
+        """Batch-fetch parts by (ptype, ipn) pairs.
+
+        Returns ``(found, missing)`` where *found* is a list of :class:`Part`
+        and *missing* is a list of ``(ptype, ipn)`` tuples not found.
+        """
+        self._check_alive()
+        n = len(ids)
+        if n == 0:
+            return [], []
+        ffi_ids = ffi.new("struct PartIdFfi[]", n)
+        # Keep refs alive so cffi doesn't GC the char[] buffers
+        _refs = []
+        for i, (ptype, ipn) in enumerate(ids):
+            buf = ffi.new("char[]", ptype.encode("utf-8"))
+            _refs.append(buf)
+            ffi_ids[i].ptype = buf
+            ffi_ids[i].ipn = ipn
+        found_out = ffi.new("struct Part ****")
+        missing_out = ffi.new("struct PartIdFfi **")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_parts(self._ptr, ffi_ids, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(Part(found_out[0][i], owned=True))
+        missing = []
+        m_len = int(missing_len[0])
+        for i in range(m_len):
+            pt = ffi.string(missing_out[0][i].ptype).decode("utf-8")
+            missing.append((pt, int(missing_out[0][i].ipn)))
+        if m_len > 0:
+            lib.free_part_id_vec(missing_out[0], m_len)
+        return found, missing
+
+    def get_many_prjs(self, ipns: list[int]) -> tuple[list[Prj], list[int]]:
+        """Batch-fetch projects by IPN.
+
+        Returns ``(found, missing)``.
+        """
+        self._check_alive()
+        n = len(ipns)
+        if n == 0:
+            return [], []
+        ffi_ipns = ffi.new("int32_t[]", ipns)
+        found_out = ffi.new("struct Prj ****")
+        missing_out = ffi.new("int32_t **")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_prjs(self._ptr, ffi_ipns, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(Prj(found_out[0][i], owned=True))
+        m_len = int(missing_len[0])
+        missing = [int(missing_out[0][i]) for i in range(m_len)]
+        if m_len > 0:
+            lib.free_i32_vec(missing_out[0], m_len)
+        return found, missing
+
+    def get_many_boms(self, ipns: list[int]) -> tuple[list[Bom], list[int]]:
+        """Batch-fetch BOMs by IPN.
+
+        Returns ``(found, missing)``.
+        """
+        self._check_alive()
+        n = len(ipns)
+        if n == 0:
+            return [], []
+        ffi_ipns = ffi.new("int32_t[]", ipns)
+        found_out = ffi.new("struct Bom ****")
+        missing_out = ffi.new("int32_t **")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_boms(self._ptr, ffi_ipns, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(Bom(found_out[0][i], owned=True))
+        m_len = int(missing_len[0])
+        missing = [int(missing_out[0][i]) for i in range(m_len)]
+        if m_len > 0:
+            lib.free_i32_vec(missing_out[0], m_len)
+        return found, missing
+
+    def get_many_containers(self, serials: list[str]) -> tuple[list[Container], list[str]]:
+        """Batch-fetch containers by serial number.
+
+        Returns ``(found, missing)``.
+        """
+        self._check_alive()
+        n = len(serials)
+        if n == 0:
+            return [], []
+        _refs = []
+        ffi_sns = ffi.new("char*[]", n)
+        for i, s in enumerate(serials):
+            buf = ffi.new("char[]", s.encode("utf-8"))
+            _refs.append(buf)
+            ffi_sns[i] = buf
+        found_out = ffi.new("struct Container ****")
+        missing_out = ffi.new("char ***")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_containers(self._ptr, ffi_sns, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(Container(found_out[0][i], owned=True))
+        m_len = int(missing_len[0])
+        missing = []
+        for i in range(m_len):
+            missing.append(ffi.string(missing_out[0][i]).decode("utf-8"))
+        if m_len > 0:
+            lib.free_string_vec(missing_out[0], m_len)
+        return found, missing
+
+    def get_many_sensors(self, serials: list[str]) -> tuple[list[Sensor], list[str]]:
+        """Batch-fetch sensors by serial number.
+
+        Returns ``(found, missing)``.
+        """
+        self._check_alive()
+        n = len(serials)
+        if n == 0:
+            return [], []
+        _refs = []
+        ffi_sns = ffi.new("char*[]", n)
+        for i, s in enumerate(serials):
+            buf = ffi.new("char[]", s.encode("utf-8"))
+            _refs.append(buf)
+            ffi_sns[i] = buf
+        found_out = ffi.new("struct Sensor ****")
+        missing_out = ffi.new("char ***")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_sensors(self._ptr, ffi_sns, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(Sensor(found_out[0][i], owned=True))
+        m_len = int(missing_len[0])
+        missing = []
+        for i in range(m_len):
+            missing.append(ffi.string(missing_out[0][i]).decode("utf-8"))
+        if m_len > 0:
+            lib.free_string_vec(missing_out[0], m_len)
+        return found, missing
+
+    def get_many_production_orders(self, ids: list[int]) -> tuple[list[ProductionOrder], list[int]]:
+        """Batch-fetch production orders by ID.
+
+        Returns ``(found, missing)``.
+        """
+        self._check_alive()
+        n = len(ids)
+        if n == 0:
+            return [], []
+        ffi_ids = ffi.new("int32_t[]", ids)
+        found_out = ffi.new("struct ProductionOrder ****")
+        missing_out = ffi.new("int32_t **")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_production_orders(self._ptr, ffi_ids, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(ProductionOrder(found_out[0][i], owned=True))
+        m_len = int(missing_len[0])
+        missing = [int(missing_out[0][i]) for i in range(m_len)]
+        if m_len > 0:
+            lib.free_i32_vec(missing_out[0], m_len)
+        return found, missing
+
+    def get_many_production_sources(self, names: list[str]) -> tuple[list[OrderSource], list[str]]:
+        """Batch-fetch production sources by name.
+
+        Returns ``(found, missing)``.
+        """
+        self._check_alive()
+        n = len(names)
+        if n == 0:
+            return [], []
+        _refs = []
+        ffi_names = ffi.new("char*[]", n)
+        for i, s in enumerate(names):
+            buf = ffi.new("char[]", s.encode("utf-8"))
+            _refs.append(buf)
+            ffi_names[i] = buf
+        found_out = ffi.new("struct OrderSource ****")
+        missing_out = ffi.new("char ***")
+        missing_len = ffi.new("uintptr_t *")
+        found_count = lib.cache_get_many_production_sources(self._ptr, ffi_names, n, found_out, missing_out, missing_len)
+        found = []
+        for i in range(found_count):
+            found.append(OrderSource(found_out[0][i], owned=True))
+        m_len = int(missing_len[0])
+        missing = []
+        for i in range(m_len):
+            missing.append(ffi.string(missing_out[0][i]).decode("utf-8"))
+        if m_len > 0:
+            lib.free_string_vec(missing_out[0], m_len)
+        return found, missing
+
+    # ========================================================================
     # Server health
     # ========================================================================
 

@@ -182,6 +182,54 @@ pub fn edit( config: &config::Config, token: &auth::AuthToken, bom: &boms::Bom )
     };
 }
 
+pub fn get_many( config: &config::Config, token: &auth::AuthToken, ipns: &[i32] ) -> Result<super::batch::BatchResponse<boms::Bom, i32>, String> {
+    let uri = config.get_uri("boms/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&ipns)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<boms::Bom, i32>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access boms")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_many_versions( config: &config::Config, token: &auth::AuthToken, ids: &[(i32, String)] ) -> Result<super::batch::BatchResponse<boms::BomVersion, (i32, String)>, String> {
+    let uri = config.get_uri("boms/versions/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&ids)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<boms::BomVersion, (i32, String)>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access bom versions")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
     match get(config, token, ipn) {
         Ok(_) => {

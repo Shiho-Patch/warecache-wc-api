@@ -104,6 +104,30 @@ pub fn get( config: &config::Config, token: &auth::AuthToken, ipn: i64) -> Resul
     };
 }
 
+pub fn get_many( config: &config::Config, token: &auth::AuthToken, sns: &[String] ) -> Result<super::batch::BatchResponse<containers::Container, String>, String> {
+    let uri = config.get_uri("containers/batch");
+    match http_client::with_retry(|| {
+        reqwest::blocking::Client::new().post(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .json(&sns)
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<super::batch::BatchResponse<containers::Container, String>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access containers")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn check_exists( config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
     match get(config, token, ipn) {
         Ok(_) => {

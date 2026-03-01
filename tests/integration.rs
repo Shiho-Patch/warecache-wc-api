@@ -644,3 +644,266 @@ fn test_integration_update_ops() {
     let _ptypes = read.part_type.keys();
     let _prjs = read.prj.keys();
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Batch "get many" endpoints
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_batch_parts() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    let ids = vec![
+        (ptype.clone(), ipn as i64),
+        ("bogus_type".to_string(), 999999i64),
+    ];
+    let resp = cache.get_many_parts(&ids);
+    assert!(resp.is_ok(), "batch parts failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(batch.found.iter().any(|p| p.ipn == ipn), "should find created part");
+    assert!(batch.missing.iter().any(|m| m.0 == "bogus_type"), "should report bogus as missing");
+
+    if created {
+        let config = cache.get_config();
+        let token = cache.get_token().unwrap();
+        cache.write().unwrap().part_type.rm_remote_inner(&config, &token, &ptype, &ipn);
+    }
+}
+
+#[test]
+fn test_integration_batch_prjs() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let prj = Prj::new(0, "RustBatchPrj", "RBATCH-PRJ-001", None);
+    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let prj_ipn = match ipn {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustBatchPrj").unwrap().key
+        }
+    };
+
+    let ids = vec![prj_ipn as i32, 999999i32];
+    let resp = cache.get_many_prjs(&ids);
+    assert!(resp.is_ok(), "batch prjs failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(batch.found.iter().any(|p| p.ipn == prj_ipn), "should find created project");
+    assert!(batch.missing.contains(&999999i32), "should report bogus as missing");
+
+    if ipn.is_some() {
+        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    }
+}
+
+#[test]
+fn test_integration_batch_boms() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create project for BOM */
+    let prj = Prj::new(0, "RustBatchBomPrj", "RBATCH-BOM-001", None);
+    let prj_ipn = match cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustBatchBomPrj").unwrap().key
+        }
+    };
+
+    let bom = Bom::new("RustBatchBom", prj_ipn, None);
+    let bom_ipn = cache.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom);
+    let actual_bom_ipn = match bom_ipn {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.bom.iter().find(|item| item.value.name == "RustBatchBom").unwrap().key
+        }
+    };
+
+    let ids = vec![actual_bom_ipn as i32, 999999i32];
+    let resp = cache.get_many_boms(&ids);
+    assert!(resp.is_ok(), "batch boms failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(batch.found.iter().any(|b| b.ipn == actual_bom_ipn), "should find created bom");
+    assert!(batch.missing.contains(&999999i32), "should report bogus as missing");
+
+    if bom_ipn.is_some() {
+        cache.write().unwrap().bom.rm_remote(&config, &token, &actual_bom_ipn);
+    }
+    cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+}
+
+#[test]
+fn test_integration_batch_containers() {
+    let cache = make_test_cache();
+
+    /* Get existing containers from cache */
+    let read = cache.read().unwrap();
+    let container_keys: Vec<_> = read.container.iter().map(|c| c.value.sn.clone()).collect();
+    std::mem::drop(read);
+
+    if container_keys.is_empty() {
+        println!("No containers on server, skipping batch container test");
+        return;
+    }
+
+    let sns: Vec<String> = vec![container_keys[0].clone(), "bogus-sn-999".to_string()];
+    let resp = cache.get_many_containers(&sns);
+    assert!(resp.is_ok(), "batch containers failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(!batch.found.is_empty(), "should find at least one container");
+    assert!(batch.missing.contains(&"bogus-sn-999".to_string()), "should report bogus as missing");
+}
+
+#[test]
+fn test_integration_batch_sensors() {
+    let cache = make_test_cache();
+
+    /* Get existing sensors from cache */
+    let read = cache.read().unwrap();
+    let sensor_keys: Vec<_> = read.sensor.iter().map(|s| s.value.serial.clone()).collect();
+    std::mem::drop(read);
+
+    if sensor_keys.is_empty() {
+        println!("No sensors on server, skipping batch sensor test");
+        return;
+    }
+
+    let sns = vec![sensor_keys[0].clone(), "bogus-sensor-999".to_string()];
+    let resp = cache.get_many_sensors(&sns);
+    assert!(resp.is_ok(), "batch sensors failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(!batch.found.is_empty(), "should find at least one sensor");
+    assert!(batch.missing.contains(&"bogus-sensor-999".to_string()), "should report bogus as missing");
+}
+
+#[test]
+fn test_integration_batch_production_orders() {
+    let cache = make_test_cache();
+
+    /* Get existing orders from cache */
+    let read = cache.read().unwrap();
+    let order_ids: Vec<i32> = read.production_orders.iter().map(|o| o.key).collect();
+    std::mem::drop(read);
+
+    if order_ids.is_empty() {
+        println!("No production orders on server, skipping batch order test");
+        return;
+    }
+
+    let ids = vec![order_ids[0], 999999i32];
+    let resp = cache.get_many_production_orders(&ids);
+    assert!(resp.is_ok(), "batch production orders failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(!batch.found.is_empty(), "should find at least one order");
+    assert!(batch.missing.contains(&999999i32), "should report bogus as missing");
+}
+
+#[test]
+fn test_integration_batch_production_sources() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let src = production::OrderSource {
+        name: "RustBatchSource".to_string(),
+        contact_info: None,
+    };
+    let created = cache.write().unwrap().production_sources
+        .add_remote(&config, &token, &src.name.clone(), &src).is_some();
+
+    let names = vec!["RustBatchSource".to_string(), "bogus-source-999".to_string()];
+    let resp = cache.get_many_production_sources(&names);
+    assert!(resp.is_ok(), "batch production sources failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(batch.found.iter().any(|s| s.name == "RustBatchSource"), "should find created source");
+    assert!(batch.missing.contains(&"bogus-source-999".to_string()), "should report bogus as missing");
+
+    if created {
+        cache.write().unwrap().production_sources
+            .rm_remote(&config, &token, &"RustBatchSource".to_string());
+    }
+}
+
+#[test]
+fn test_integration_batch_prj_versions() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let prj = Prj::new(0, "RustBatchVerPrj", "RBATCH-VER-001", None);
+    let ipn = cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj);
+    let prj_ipn = match ipn {
+        Some(v) => {
+            let ver = PrjVersion::new("1.0", "TestAuthor", None, None);
+            let _ = wc_api::api::prj::new_version(&config, &token, &ver, v);
+            v
+        },
+        None => {
+            let read = cache.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustBatchVerPrj").unwrap().key
+        }
+    };
+
+    let ids = vec![
+        (prj_ipn as i32, "1.0".to_string()),
+        (999999i32, "99.0".to_string()),
+    ];
+    let resp = cache.get_many_prj_versions(&ids);
+    assert!(resp.is_ok(), "batch prj versions failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(batch.found.iter().any(|v| v.version == "1.0"), "should find version 1.0");
+    assert!(!batch.missing.is_empty(), "should have missing entries");
+
+    if ipn.is_some() {
+        cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+    }
+}
+
+#[test]
+fn test_integration_batch_bom_versions() {
+    let cache = make_test_cache();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create project + BOM with a version */
+    let prj = Prj::new(0, "RustBatchBomVerPrj", "RBATCH-BV-001", None);
+    let prj_ipn = match cache.write().unwrap().prj.add_remote(&config, &token, &0i64, &prj) {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.prj.iter().find(|item| item.value.name == "RustBatchBomVerPrj").unwrap().key
+        }
+    };
+
+    let bom = Bom::new("RustBatchBomVer", prj_ipn, None);
+    let bom_ipn = match cache.write().unwrap().bom.add_remote(&config, &token, &0i64, &bom) {
+        Some(v) => v,
+        None => {
+            let read = cache.read().unwrap();
+            read.bom.iter().find(|item| item.value.name == "RustBatchBomVer").unwrap().key
+        }
+    };
+
+    /* Add a version */
+    let new_ver = wc_api::boms::BomVersion::new("1.0");
+    let _ = wc_api::api::bom::new_version(&config, &token, &new_ver, bom_ipn);
+
+    let ids = vec![
+        (bom_ipn as i32, "1.0".to_string()),
+        (999999i32, "99.0".to_string()),
+    ];
+    let resp = cache.get_many_bom_versions(&ids);
+    assert!(resp.is_ok(), "batch bom versions failed: {:?}", resp.err());
+    let batch = resp.unwrap();
+    assert!(batch.found.iter().any(|v| v.version == "1.0"), "should find version 1.0");
+    assert!(!batch.missing.is_empty(), "should have missing entries");
+
+    cache.write().unwrap().bom.rm_remote(&config, &token, &bom_ipn);
+    cache.write().unwrap().prj.rm_remote(&config, &token, &prj_ipn);
+}
