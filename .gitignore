@@ -1,5 +1,6 @@
 *.o
 *.d
+*.so
 /target
 *.h
 wc-api-test
