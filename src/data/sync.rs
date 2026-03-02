@@ -142,7 +142,7 @@ impl DataCache {
         match entry.change_type {
             ChangeType::Insert => {
                 if !inner.part_type.exists(&name) {
-                    inner.part_type.new_ptype(&name, Some(32));
+                    inner.part_type.new_ptype(&name, Vec::new(), Some(32));
                     inner.part_type.init_remote_inner(&name, client, config, token);
                 }
             },

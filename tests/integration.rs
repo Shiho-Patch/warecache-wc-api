@@ -615,34 +615,42 @@ fn test_integration_api_token_crud() {
     let config = cache.get_config();
     let token = cache.get_token().unwrap();
 
+    /* Use a unique label — revoked tokens persist on the server (marked revoked=true),
+     * so a static label would collide on the second run. */
+    let label = format!("rust-test-{}", std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
+
     /* Create a token */
     let request = wc_api::api::api_token::CreateApiTokenRequest {
-        label: Some("rust-integration-test".into()),
+        label: Some(label.clone()),
         expires: None,
     };
     let create_result = wc_api::api::api_token::create(client, &config, &token, &request);
     assert!(create_result.is_ok(), "create token failed: {:?}", create_result.err());
     let created = create_result.unwrap();
-    assert_eq!(created.label, "rust-integration-test");
+    assert_eq!(created.label, label);
     assert!(!created.token.is_empty());
 
     /* List tokens — should contain the one we just created */
     let list_result = wc_api::api::api_token::list(client, &config, &token);
     assert!(list_result.is_ok(), "list tokens failed: {:?}", list_result.err());
     let tokens = list_result.unwrap();
-    let found = tokens.iter().find(|t| t.label == "rust-integration-test");
+    let found = tokens.iter().find(|t| t.label == label);
     assert!(found.is_some(), "created token should appear in list");
 
     /* Revoke the token */
-    let revoke_result = wc_api::api::api_token::revoke(client, &config, &token, "rust-integration-test");
+    let revoke_result = wc_api::api::api_token::revoke(client, &config, &token, &label);
     assert!(revoke_result.is_ok(), "revoke token failed: {:?}", revoke_result.err());
 
-    /* List again — should no longer contain the revoked token */
+    /* List again — token stays in list but should be marked revoked */
     let list_result = wc_api::api::api_token::list(client, &config, &token);
     assert!(list_result.is_ok());
     let tokens = list_result.unwrap();
-    let found = tokens.iter().find(|t| t.label == "rust-integration-test");
-    assert!(found.is_none(), "revoked token should not appear in list");
+    let found = tokens.iter().find(|t| t.label == label);
+    assert!(found.is_some(), "revoked token should still appear in list");
+    let info = found.unwrap();
+    assert!(info.revoked, "token should be marked as revoked");
+    assert!(info.revoked_at.is_some(), "revoked token should have revoked_at timestamp");
 }
 
 /* ────────────────────────────────────────────────────────────────────────────

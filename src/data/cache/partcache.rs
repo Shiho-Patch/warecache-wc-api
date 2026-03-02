@@ -203,3 +203,73 @@ impl FuzzySearch<str, parts::Part> for PartCache {
             .collect::<Vec<parts::Part>>()
     }
 }
+
+/// Intermediary that holds the part type definition (id, name, total, info_keys)
+/// alongside the PartCache of actual parts. Deref/DerefMut to PartCache for
+/// backwards compatibility with all existing PartTypes trait impls.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PartTypeDef {
+    pub meta: api::part_type::PartType,
+    parts: PartCache,
+}
+
+impl PartTypeDef {
+    /// Create locally without server data (id=-1, total=0).
+    pub fn new(name: &str, info_keys: Vec<String>, nitems: Option<usize>) -> Self {
+        Self {
+            meta: api::part_type::PartType {
+                id: -1,
+                name: name.to_string(),
+                total: 0,
+                info_keys,
+            },
+            parts: PartCache::new(name, nitems),
+        }
+    }
+
+    /// Create from server-provided PartType metadata.
+    pub fn from_server(meta: api::part_type::PartType, nitems: Option<usize>) -> Self {
+        let parts = PartCache::new(&meta.name, nitems);
+        Self { meta, parts }
+    }
+
+    pub fn info_keys(&self) -> &[String] {
+        &self.meta.info_keys
+    }
+
+    pub fn part_type_id(&self) -> i32 {
+        self.meta.id
+    }
+}
+
+impl std::ops::Deref for PartTypeDef {
+    type Target = PartCache;
+
+    fn deref(&self) -> &Self::Target {
+        &self.parts
+    }
+}
+
+impl std::ops::DerefMut for PartTypeDef {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.parts
+    }
+}
+
+impl cache::IntoItem<String> for PartTypeDef {
+    fn into_item(&self) -> cache::Item<String, Self> {
+        cache::Item{
+            key: self.meta.name.clone(),
+            value: self.clone()
+        }
+    }
+}
+
+impl FuzzySearch<str, PartTypeDef> for cache::Cache<String, PartTypeDef> {
+    fn search( self: &Self, query: &str ) -> Vec<PartTypeDef> {
+        self.iter()
+            .filter(|x| x.key.contains(query) )
+            .map(|x| x.value.clone())
+            .collect::<Vec<PartTypeDef>>()
+    }
+}

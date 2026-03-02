@@ -9,21 +9,11 @@ use crate::parts;
 use serde::{Serialize, Deserialize};
 
 
-
-impl cache::IntoItem<String> for partcache::PartCache {
-    fn into_item(&self) -> cache::Item<String, Self> {
-        cache::Item{
-            key: self.get_ptype(),
-            value: self.clone()
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PartTypes(cache::Cache<String, partcache::PartCache>);
+pub struct PartTypes(cache::Cache<String, partcache::PartTypeDef>);
 
 impl std::ops::Deref for PartTypes {
-    type Target = cache::Cache<String, partcache::PartCache>;
+    type Target = cache::Cache<String, partcache::PartTypeDef>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -43,9 +33,23 @@ impl PartTypes {
         }
     }
 
-    pub fn new_ptype( self: &mut Self, name: &str, nitems: Option<usize>) -> bool {
-        let new_cache = partcache::PartCache::new(name, nitems);
-        self.add(&name.to_string(), &new_cache)
+    pub fn new_ptype( self: &mut Self, name: &str, info_keys: Vec<String>, nitems: Option<usize>) -> bool {
+        let new_def = partcache::PartTypeDef::new(name, info_keys, nitems);
+        self.add(&name.to_string(), &new_def)
+    }
+
+    pub fn new_ptype_with_meta( self: &mut Self, meta: api::part_type::PartType, nitems: Option<usize>) -> bool {
+        let name = meta.name.clone();
+        let new_def = partcache::PartTypeDef::from_server(meta, nitems);
+        self.add(&name, &new_def)
+    }
+
+    pub fn get_info_keys(&self, name: &str) -> Option<&[String]> {
+        self.get_value(&name.to_string()).map(|def| def.info_keys())
+    }
+
+    pub fn get_part_type_id(&self, name: &str) -> Option<i32> {
+        self.get_value(&name.to_string()).map(|def| def.part_type_id())
     }
 
     pub fn unselect_all( self: &mut Self ) {
@@ -74,52 +78,39 @@ impl PartTypes {
     }
 }
 
-// impl cache::CacheHandle<String, partcache::PartCache> for PartTypes {
-//     fn add_vec( self: &mut Self, input_items: &Vec<partcache::PartCache>) -> bool {
-//         let mut item_vec = Vec::new();
-//         for p in input_items {
-//             item_vec.push( p.into_item());
-//         }
-//         self.add_vec_item(&item_vec);
-
-//         return true;
-//     }
-// }
-
-impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
+impl cache::RemoteConnection<String, partcache::PartTypeDef> for PartTypes {
     fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
-        /* Get all part types */
-        /* Get all parts for the part type */
-        let ptype_name_vec = match api::part::get_all_ptypes(client, config, token) {
+        /* Get all part types with full metadata */
+        let ptype_vec = match api::part_type::get_all(client, config, token) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("[wc-api] ptypecache init_remote: get_all_ptypes failed: {}", e);
+                eprintln!("[wc-api] ptypecache init_remote: get_all failed: {}", e);
                 return false;
             }
         };
 
-        /* Create new part type and initialize them as well */
-        let mut ptype_vec: Vec<partcache::PartCache> = Vec::new();
-        for ptype in ptype_name_vec.iter() {
-            let mut new_cache = partcache::PartCache::new(ptype, Some(10));
-            if !new_cache.init_remote(client, config, token) {
+        /* Create PartTypeDef for each and initialize inner parts */
+        let mut def_vec: Vec<partcache::PartTypeDef> = Vec::new();
+        for pt in ptype_vec {
+            let mut def = partcache::PartTypeDef::from_server(pt, Some(10));
+            if !def.init_remote(client, config, token) {
                 return false;
             }
-            ptype_vec.push(new_cache);
+            def_vec.push(def);
         }
 
         /* Add to cache */
-        self.add_vec(&ptype_vec)
+        self.add_vec(&def_vec)
     }
 
-    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &partcache::PartCache ) -> Option<i64> {
+    fn add_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String, value: &partcache::PartTypeDef ) -> Option<i64> {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
 
-    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<partcache::PartCache> ) -> bool {
+    fn add_vec_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, items: &Vec<partcache::PartTypeDef> ) -> bool {
         /* Not a function that will do anything, since part types are created automatically by the server */
         panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
     }
@@ -145,7 +136,7 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
     }
 
     fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let all = match api::part::get_all_ptypes(client, config, token) {
+        let all = match api::part_type::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
@@ -153,9 +144,15 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
             }
         };
 
-        for item in all {
-            if !self.exists(&item) {
-                self.new_ptype(&item, None);
+        for pt in all {
+            let name = pt.name.clone();
+            if self.exists(&name) {
+                /* Update meta if server data changed */
+                if let Some(def) = self.get_mut_value(&name) {
+                    def.meta = pt;
+                }
+            } else {
+                self.new_ptype_with_meta(pt, None);
             }
         }
 
@@ -166,28 +163,23 @@ impl cache::RemoteConnection<String, partcache::PartCache> for PartTypes {
 impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
 
     fn init_remote_inner( self: &mut Self, upper: &String, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
-        let mut new_cache = partcache::PartCache::new(upper, Some(1));
-        new_cache.init_remote(client, config, token);
-        self.add(upper, &new_cache)
+        let mut new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+        new_def.init_remote(client, config, token);
+        self.add(upper, &new_def)
     }
 
     fn add_remote_inner(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, upper: &String, key: &i64, value: &parts::Part ) -> Option<i64> {
-
-        // let new_part = match api::part::new(config, value) {
-        //     Ok(v) => v,
-        //     Err(_) => return None
-        // };
 
         match self.get_mut_value(upper) {
             Some(v) => v.add_remote(client, config, token, key, value),
             None => {
                 /* Create new part type cache and add it to the local cache */
-                let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                let ipn = match new_cache.add_remote(client, config, token, key, value) {
+                let mut new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+                let ipn = match new_def.add_remote(client, config, token, key, value) {
                     Some(v) => v,
                     None => return None
                 };
-                if !self.add(upper, &new_cache) {
+                if !self.add(upper, &new_def) {
                     return None;
                 }
                 else {
@@ -220,11 +212,11 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
             }
             None => {
                 /* Create new part type since doesn't exist */
-                let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                if !new_cache.get_remote(client, config, token, key){
+                let mut new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+                if !new_def.get_remote(client, config, token, key){
                     return false;
                 }
-                self.add(upper, &new_cache)
+                self.add(upper, &new_def)
             }
         }
     }
@@ -248,11 +240,11 @@ impl cache::RemoteInner<String, i64, parts::Part> for PartTypes {
             }
             None => {
                 /* Create new part type since doesn't exist */
-                let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                if !new_cache.get_remote(client, config, token, key){
+                let mut new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+                if !new_def.get_remote(client, config, token, key){
                     return false;
                 }
-                self.edit(upper, &new_cache)
+                self.edit(upper, &new_def)
             }
         }
     }
@@ -291,11 +283,11 @@ impl cache::NestedCache<String, i64, parts::Part> for PartTypes {
             }
             None => {
                 /* Create new part type since doesn't exist */
-                let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                if !new_cache.add(key, value){
+                let mut new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+                if !new_def.add(key, value){
                     return false;
                 }
-                self.add(upper, &new_cache)
+                self.add(upper, &new_def)
             }
         }
     }
@@ -307,11 +299,11 @@ impl cache::NestedCache<String, i64, parts::Part> for PartTypes {
             }
             None => {
                 /* Create new part type since doesn't exist */
-                let mut new_cache = partcache::PartCache::new(upper, Some(1));
-                if !new_cache.add_item(item){
+                let mut new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+                if !new_def.add_item(item){
                     return false;
                 }
-                self.add(upper, &new_cache)
+                self.add(upper, &new_def)
             }
         }
     }
@@ -333,8 +325,8 @@ impl cache::NestedCache<String, i64, parts::Part> for PartTypes {
             Some(v) => v,
             None => {
                 /* Create new part type since doesn't exist */
-                let new_cache = partcache::PartCache::new(upper, Some(1));
-                if !self.add(upper, &new_cache) {
+                let new_def = partcache::PartTypeDef::new(upper, Vec::new(), Some(1));
+                if !self.add(upper, &new_def) {
                     return false;
                 }
                 self.get_mut_value(upper).unwrap()
@@ -497,11 +489,11 @@ impl cache::NestedCache<String, i64, parts::Part> for PartTypes {
     }
 }
 
-impl FuzzySearch<str, partcache::PartCache> for PartTypes {
-    fn search( self: &Self, query: &str ) -> Vec<partcache::PartCache> {
+impl FuzzySearch<str, partcache::PartTypeDef> for PartTypes {
+    fn search( self: &Self, query: &str ) -> Vec<partcache::PartTypeDef> {
         self.iter()
             .filter(|x| x.key.contains(query) )
             .map(|x| x.value.clone())
-            .collect::<Vec<partcache::PartCache>>()
+            .collect::<Vec<partcache::PartTypeDef>>()
     }
 }

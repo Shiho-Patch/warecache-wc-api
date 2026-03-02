@@ -478,7 +478,7 @@ uintptr_t cache_get_all_prj_names(struct DataCache **ptr, char ***names);
 
 uintptr_t cache_get_inv_names(struct DataCache **ptr, char ***names);
 
-bool cache_add_part_type(struct DataCache **ptr, const char *name, uintptr_t maxparts);
+bool cache_add_part_type(struct DataCache **ptr, const char *name, uintptr_t maxparts, const char *const *info_keys, uintptr_t num_info_keys);
 
 bool cache_rm_part_type(struct DataCache **ptr, const char *name);
 
@@ -486,7 +486,9 @@ uintptr_t cache_part_type_len(struct DataCache **ptr);
 
 uintptr_t cache_part_type_parts_len(struct DataCache **ptr, const char *name);
 
-uintptr_t cache_get_part_type_info_keys(struct DataCache **ptr, int32_t ptype_id, char ***keys);
+uintptr_t cache_get_part_type_info_keys(struct DataCache **ptr, const char *ptype_name, char ***keys);
+
+int32_t cache_get_part_type_id(struct DataCache **ptr, const char *name);
 
 uint64_t cache_add_part(struct DataCache **ptr, const char *ptype, struct Part **part);
 

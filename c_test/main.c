@@ -1165,12 +1165,12 @@ bool test_cache_part_type_management(void) {
     }
 
     /* Add part types */
-    if (!cache_add_part_type(cache, "opamp", 10)) {
+    if (!cache_add_part_type(cache, "opamp", 10, NULL, 0)) {
         printf("cache_add_part_type opamp failed\n");
         free_cache(cache);
         return false;
     }
-    if (!cache_add_part_type(cache, "resistor", 20)) {
+    if (!cache_add_part_type(cache, "resistor", 20, NULL, 0)) {
         printf("cache_add_part_type resistor failed\n");
         free_cache(cache);
         return false;
@@ -1222,8 +1222,8 @@ bool test_cache_selection_part_type(void) {
     DataCache **cache = make_local_cache();
     if (cache == NULL) return false;
 
-    cache_add_part_type(cache, "opamp", 10);
-    cache_add_part_type(cache, "resistor", 10);
+    cache_add_part_type(cache, "opamp", 10, NULL, 0);
+    cache_add_part_type(cache, "resistor", 10, NULL, 0);
 
     /* Nothing selected initially */
     if (cache_is_selected_part_type(cache, "opamp")) {
@@ -1330,7 +1330,7 @@ bool test_cache_unselect_all(void) {
     DataCache **cache = make_local_cache();
     if (cache == NULL) return false;
 
-    cache_add_part_type(cache, "opamp", 10);
+    cache_add_part_type(cache, "opamp", 10, NULL, 0);
     cache_select_part_type(cache, "opamp");
     cache_select_bom(cache, 1);
     cache_select_prj(cache, 1);
@@ -1375,9 +1375,9 @@ bool test_cache_search_ptype(void) {
     DataCache **cache = make_local_cache();
     if (cache == NULL) return false;
 
-    cache_add_part_type(cache, "opamp", 10);
-    cache_add_part_type(cache, "operational_amplifier", 10);
-    cache_add_part_type(cache, "resistor", 10);
+    cache_add_part_type(cache, "opamp", 10, NULL, 0);
+    cache_add_part_type(cache, "operational_amplifier", 10, NULL, 0);
+    cache_add_part_type(cache, "resistor", 10, NULL, 0);
 
     /* Search for "op" — should match "opamp" and "operational_amplifier" */
     char **ptypes = NULL;
@@ -1420,8 +1420,8 @@ bool test_cache_clear_operations(void) {
     if (cache == NULL) return false;
 
     /* Add some data */
-    cache_add_part_type(cache, "opamp", 10);
-    cache_add_part_type(cache, "resistor", 10);
+    cache_add_part_type(cache, "opamp", 10, NULL, 0);
+    cache_add_part_type(cache, "resistor", 10, NULL, 0);
 
     /* Verify data exists */
     size_t len = cache_part_type_len(cache);
@@ -1525,8 +1525,8 @@ bool test_cache_inv_names(void) {
     }
 
     /* Add part types */
-    cache_add_part_type(cache, "opamp", 10);
-    cache_add_part_type(cache, "resistor", 10);
+    cache_add_part_type(cache, "opamp", 10, NULL, 0);
+    cache_add_part_type(cache, "resistor", 10, NULL, 0);
 
     /* Now should return 2 */
     n = cache_get_inv_names(cache, &names);
@@ -1562,7 +1562,7 @@ bool test_cache_part_unselect(void) {
     DataCache **cache = make_local_cache();
     if (cache == NULL) return false;
 
-    cache_add_part_type(cache, "opamp", 10);
+    cache_add_part_type(cache, "opamp", 10, NULL, 0);
 
     /* Select part type first */
     cache_select_part_type(cache, "opamp");
@@ -5480,8 +5480,8 @@ bool test_integration_cache_file_ops(void) {
     DataCache **cache = make_local_cache();
     if (cache == NULL) return false;
 
-    cache_add_part_type(cache, "test_opamp", 10);
-    cache_add_part_type(cache, "test_resistor", 20);
+    cache_add_part_type(cache, "test_opamp", 10, NULL, 0);
+    cache_add_part_type(cache, "test_resistor", 20, NULL, 0);
 
     /* Dump to file */
     const char *filepath = "/tmp/wc_test_cache_dump.json";

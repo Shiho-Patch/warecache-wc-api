@@ -71,7 +71,7 @@ pub fn import_csv_parts(cache: &mut DataCache, ptype: &str, file: &str) -> Resul
     /* Check that part type exists */
     let ptype_string: String = ptype.to_string();
     if !cache.read().unwrap().part_type.exists(&ptype_string) {
-        let _ = cache.write().unwrap().part_type.new_ptype(ptype, None);
+        let _ = cache.write().unwrap().part_type.new_ptype(ptype, Vec::new(), None);
     }
 
     let lines = super::csv_to_hash(file)?;

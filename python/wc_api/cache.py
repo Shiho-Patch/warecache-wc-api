@@ -156,9 +156,15 @@ class DataCache(OpaquePointer):
         length = lib.cache_get_part_type_names(self._ptr, out)
         return string_vec_from_ffi(out, length)
 
-    def add_part_type(self, name: str, max_parts: int = 1024) -> None:
+    def add_part_type(self, name: str, max_parts: int = 1024, info_keys: list[str] | None = None) -> None:
         self._check_alive()
-        if not lib.cache_add_part_type(self._ptr, string_to_ffi(name), max_parts):
+        if info_keys:
+            c_keys = [string_to_ffi(k) for k in info_keys]
+            arr = ffi.new("const char*[]", c_keys)
+            ok = lib.cache_add_part_type(self._ptr, string_to_ffi(name), max_parts, arr, len(c_keys))
+        else:
+            ok = lib.cache_add_part_type(self._ptr, string_to_ffi(name), max_parts, ffi.NULL, 0)
+        if not ok:
             raise WarecacheAPIError(f"Failed to add part type '{name}'")
 
     def remove_part_type(self, name: str) -> None:
@@ -174,6 +180,16 @@ class DataCache(OpaquePointer):
     def part_type_parts_count(self, name: str) -> int:
         self._check_alive()
         return int(lib.cache_part_type_parts_len(self._ptr, string_to_ffi(name)))
+
+    def part_type_info_keys(self, name: str) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.cache_get_part_type_info_keys(self._ptr, string_to_ffi(name), out)
+        return string_vec_from_ffi(out, length)
+
+    def part_type_id(self, name: str) -> int:
+        self._check_alive()
+        return int(lib.cache_get_part_type_id(self._ptr, string_to_ffi(name)))
 
     # ========================================================================
     # Parts CRUD

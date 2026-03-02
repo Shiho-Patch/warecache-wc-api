@@ -555,8 +555,8 @@ pub extern "C" fn cache_get_inv_names( ptr: *mut *mut data::DataCache, names: *m
 
 
 #[no_mangle]
-pub extern "C" fn cache_add_part_type( ptr: *mut *mut data::DataCache, name: *const c_char, maxparts: usize ) -> bool {
-    if ptr.is_null() {
+pub extern "C" fn cache_add_part_type( ptr: *mut *mut data::DataCache, name: *const c_char, maxparts: usize, info_keys: *const *const c_char, num_info_keys: usize ) -> bool {
+    if ptr.is_null() || name.is_null() {
         return false;
     }
 
@@ -566,7 +566,43 @@ pub extern "C" fn cache_add_part_type( ptr: *mut *mut data::DataCache, name: *co
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
-    cache_ref.write().unwrap().part_type.new_ptype(&name_str, Some(maxparts));
+
+    /* Convert C string array to Vec<String> */
+    let keys: Vec<String> = if info_keys.is_null() || num_info_keys == 0 {
+        Vec::new()
+    } else {
+        (0..num_info_keys).map(|i| {
+            unsafe { ffi_string::const_cchar_to_string(*info_keys.add(i)) }
+        }).collect()
+    };
+
+    /* Writethrough: if logged in, push to server first */
+    if cache_ref.check_login() {
+        let client = cache_ref.client();
+        let config = cache_ref.read().unwrap().config.clone();
+        let token = match cache_ref.read().unwrap().token.clone() {
+            Some(t) => t,
+            None => return false
+        };
+
+        let new_pt = api::part_type::NewPartType {
+            name: name_str.clone(),
+            info_keys: keys,
+        };
+
+        match api::part_type::new(client, &config, &token, &new_pt) {
+            Ok(pt) => {
+                cache_ref.write().unwrap().part_type.new_ptype_with_meta(pt, Some(maxparts));
+            },
+            Err(e) => {
+                eprintln!("[wc-api] cache_add_part_type: server push failed: {}", e);
+                return false;
+            }
+        }
+    } else {
+        /* Local-only: create with id=-1 */
+        cache_ref.write().unwrap().part_type.new_ptype(&name_str, keys, Some(maxparts));
+    }
 
     return true;
 }
@@ -618,11 +654,11 @@ pub extern "C" fn cache_part_type_parts_len( ptr: *mut *mut data::DataCache, nam
 
 }
 
-/// Fetch info keys for a part type from the server via the DataCache.
+/// Get info keys for a part type from the local cache by name.
 /// Out-param pattern: writes string array to `keys`, returns count.
 #[no_mangle]
-pub extern "C" fn cache_get_part_type_info_keys( ptr: *mut *mut data::DataCache, ptype_id: i32, keys: *mut *mut *mut c_char ) -> usize {
-    if ptr.is_null() || keys.is_null() {
+pub extern "C" fn cache_get_part_type_info_keys( ptr: *mut *mut data::DataCache, ptype_name: *const c_char, keys: *mut *mut *mut c_char ) -> usize {
+    if ptr.is_null() || ptype_name.is_null() || keys.is_null() {
         return 0;
     }
 
@@ -634,23 +670,38 @@ pub extern "C" fn cache_get_part_type_info_keys( ptr: *mut *mut data::DataCache,
         cache_ref = &mut **ptr;
     }
 
-    let client = cache_ref.client();
-    let config = cache_ref.read().unwrap().config.clone();
-    let token = match cache_ref.read().unwrap().token.clone() {
-        Some(t) => t,
-        None => return 0
-    };
+    let name_str = ffi_string::const_cchar_to_string(ptype_name);
 
-    match api::part_type::get_info_keys(client, &config, &token, ptype_id) {
-        Ok(info_keys) => {
-            let retval = ffi_string::string_vec_to_cchar_ptr(info_keys);
+    match cache_ref.read().unwrap().part_type.get_info_keys(&name_str) {
+        Some(info_keys) => {
+            let retval = ffi_string::string_vec_to_cchar_ptr(info_keys.to_vec());
             unsafe {
                 *keys = retval.0;
             }
             retval.1
         },
-        Err(_) => 0
+        None => 0
     }
+}
+
+/// Get the server-assigned ID for a part type by name from the local cache.
+/// Returns -1 if the part type is not found or was created locally (unsynced).
+#[no_mangle]
+pub extern "C" fn cache_get_part_type_id( ptr: *mut *mut data::DataCache, name: *const c_char ) -> i32 {
+    if ptr.is_null() || name.is_null() {
+        return -1;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe {
+        if (*ptr).is_null() {
+            return -1;
+        }
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    cache_ref.read().unwrap().part_type.get_part_type_id(&name_str).unwrap_or(-1)
 }
 
 #[no_mangle]
@@ -4167,7 +4218,7 @@ mod tests{
 
         /* Add new part type and check it is present */
         let ptype_test_name = String::from("opamp");
-        dc.write().unwrap().part_type.new_ptype(&ptype_test_name, Some(maxparts));
+        dc.write().unwrap().part_type.new_ptype(&ptype_test_name, Vec::new(), Some(maxparts));
 
         /* Check that the part type exists, should not be any parts there */
         assert!( dc.read().unwrap().part_type.exists(&ptype_test_name) );
@@ -4630,7 +4681,7 @@ mod tests{
             let c = new_cache(&cfg as *const _, 10, 10, 10);
             assert!(!c.is_null());
             let ptype = std::ffi::CString::new(format!("type_{}", i)).unwrap();
-            cache_add_part_type(c, ptype.as_ptr(), 10);
+            cache_add_part_type(c, ptype.as_ptr(), 10, std::ptr::null(), 0);
             cache_select_part_type(c, ptype.as_ptr());
             cache_unselect_part_type(c);
             assert!(free_cache(c));
@@ -4648,8 +4699,8 @@ mod tests{
 
         let opamp = std::ffi::CString::new("test_opamp").unwrap();
         let resistor = std::ffi::CString::new("test_resistor").unwrap();
-        cache_add_part_type(cache, opamp.as_ptr(), 10);
-        cache_add_part_type(cache, resistor.as_ptr(), 20);
+        cache_add_part_type(cache, opamp.as_ptr(), 10, std::ptr::null(), 0);
+        cache_add_part_type(cache, resistor.as_ptr(), 20, std::ptr::null(), 0);
 
         let filepath = std::ffi::CString::new("/tmp/wc_ffi_test_cache_dump.json").unwrap();
         assert!(cache_dump_to_file(cache, filepath.as_ptr()));

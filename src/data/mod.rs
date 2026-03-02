@@ -841,7 +841,7 @@ mod tests{
 
         /* Add new part type and check it is present */
         let ptype_test_name = String::from("Opamps");
-        dc.write().unwrap().part_type.new_ptype(&ptype_test_name, Some(maxparts));
+        dc.write().unwrap().part_type.new_ptype(&ptype_test_name, Vec::new(), Some(maxparts));
 
         /* Check that the part type exists, should not be any parts there */
         assert!( dc.read().unwrap().part_type.exists(&ptype_test_name) );
@@ -950,8 +950,8 @@ mod tests{
         let dc = setup_cache();
         assert_eq!(dc.read().unwrap().part_type.len(), 0);
 
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
-        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Vec::new(), Some(10));
         assert_eq!(dc.read().unwrap().part_type.len(), 2);
         assert_eq!(dc.read().unwrap().part_type.len_inner(&"opamp".to_string()), 0);
 
@@ -965,8 +965,8 @@ mod tests{
     #[test]
     fn cache_selection_part_type() {
         let dc = setup_cache();
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
-        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Vec::new(), Some(10));
 
         assert!(!dc.read().unwrap().part_type.is_selected(&"opamp".to_string()));
 
@@ -999,7 +999,7 @@ mod tests{
     #[test]
     fn cache_unselect_all() {
         let dc = setup_cache();
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
         dc.write().unwrap().part_type.select(&"opamp".to_string());
         dc.write().unwrap().bom.select(&1);
         dc.write().unwrap().prj.select(&1);
@@ -1020,9 +1020,9 @@ mod tests{
     #[test]
     fn cache_search_ptype() {
         let dc = setup_cache();
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
-        dc.write().unwrap().part_type.new_ptype("operational_amplifier", Some(10));
-        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("operational_amplifier", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Vec::new(), Some(10));
 
         let read = dc.read().unwrap();
 
@@ -1039,8 +1039,8 @@ mod tests{
     #[test]
     fn cache_clear_operations() {
         let dc = setup_cache();
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
-        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Vec::new(), Some(10));
         assert_eq!(dc.read().unwrap().part_type.len(), 2);
 
         dc.clear();
@@ -1069,8 +1069,8 @@ mod tests{
         let dc = setup_cache();
         assert_eq!(dc.read().unwrap().part_type.keys().len(), 0);
 
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
-        dc.write().unwrap().part_type.new_ptype("resistor", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("resistor", Vec::new(), Some(10));
         assert_eq!(dc.read().unwrap().part_type.keys().len(), 2);
     }
 
@@ -1083,7 +1083,7 @@ mod tests{
     #[test]
     fn cache_part_unselect() {
         let dc = setup_cache();
-        dc.write().unwrap().part_type.new_ptype("opamp", Some(10));
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
         dc.write().unwrap().part_type.select(&"opamp".to_string());
         dc.write().unwrap().part_type.unselect_inner(&"opamp".to_string());
 
@@ -1102,8 +1102,8 @@ mod tests{
     #[test]
     fn cache_file_ops() {
         let dc = setup_cache();
-        dc.write().unwrap().part_type.new_ptype("test_opamp", Some(10));
-        dc.write().unwrap().part_type.new_ptype("test_resistor", Some(10));
+        dc.write().unwrap().part_type.new_ptype("test_opamp", Vec::new(), Some(10));
+        dc.write().unwrap().part_type.new_ptype("test_resistor", Vec::new(), Some(10));
 
         let path = "/tmp/wc_rust_test_cache_dump.json";
         assert!(dc.dump_to_file(path));
