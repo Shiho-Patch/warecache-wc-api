@@ -16,14 +16,14 @@ python:build:
       artifacts: true
     - job: "build:cross: [x86_64-pc-windows-gnu, wc_api.dll, windows-amd64]"
       artifacts: true
-    #- job: "build:cross: [aarch64-apple-darwin, libwc_api.dylib, macos-arm64]"
-    #  artifacts: true
+    - job: build:cross:macos
+      artifacts: true
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
   parallel:
     matrix:
-      - PLATFORM: [linux-x86_64, linux-arm64, windows-amd64]
+      - PLATFORM: [linux-x86_64, linux-arm64, windows-amd64, macos-arm64]
   script:
     - pip install --no-cache-dir build cffi wheel
     - |
@@ -40,10 +40,10 @@ python:build:
           export LIB_SRC=target/x86_64-pc-windows-gnu/release/wc_api.dll
           export WHEEL_PLAT=win_amd64
           ;;
-        #macos-arm64)
-        #  export LIB_SRC=target/aarch64-apple-darwin/release/libwc_api.dylib
-        #  export WHEEL_PLAT=macosx_11_0_arm64
-        #  ;;
+        macos-arm64)
+          export LIB_SRC=target/aarch64-apple-darwin/release/libwc_api.dylib
+          export WHEEL_PLAT=macosx_11_0_arm64
+          ;;
       esac
     # Copy only this platform's library
     - mkdir -p "python/wc_api/lib/$PLATFORM"
