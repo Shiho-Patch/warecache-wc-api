@@ -6,6 +6,7 @@ __version__ = "0.1.0"
 
 from ._types import ConfigFfi, Lifecycle
 from .bom import Bom
+from .bom_csv import BomCsvLine, parse_bom_csv
 from .cache import DataCache
 from .changelog import ChangeLogEntry
 from .container import Container
@@ -23,6 +24,9 @@ __all__ = [
     "DataCache",
     "ConfigFfi",
     "Lifecycle",
+    # Import
+    "BomCsvLine",
+    "parse_bom_csv",
     # Domain types
     "Part",
     "PartValidationResult",

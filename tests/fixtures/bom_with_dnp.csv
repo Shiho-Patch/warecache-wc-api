@@ -1,0 +1,4 @@
+MFG,MPN,Type,Quantity,DNP
+Acme,R100K,resistor,10,
+SkipCo,X1,cap,1,DNP
+Texas Instruments,LM358,opamp,5,

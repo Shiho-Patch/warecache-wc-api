@@ -2329,6 +2329,13 @@ bool test_prj_null_safety(void) {
     uint64_t *bom_ipns = NULL;
     if (prj_get_version_boms(NULL, "v1", &bom_ipns) != 0) return false;
 
+    /* prj_get_output_ptype with NULL */
+    char *ptype = NULL;
+    if (prj_get_output_ptype(NULL, &ptype) != 0) return false;
+
+    /* prj_set_output_ptype with NULL */
+    if (prj_set_output_ptype(NULL, "X")) return false;
+
     return true;
 }
 
@@ -2403,6 +2410,67 @@ bool test_prj_subprj_edit(void) {
     size_t sub_len = prj_get_version_subprjs_len(prj, "v1");
     if (sub_len != 1) {
         printf("Expected 1 subprj after edit, got %zu\n", sub_len);
+        free_prj(prj);
+        return false;
+    }
+
+    free_prj(prj);
+    return true;
+}
+
+bool test_prj_output_ptype(void) {
+    Prj **prj = new_prj("PtypeTest", "PN-012");
+    if (prj == NULL) return false;
+
+    /* Initially None — getter should return 0 */
+    char *ptype = NULL;
+    if (prj_get_output_ptype(prj, &ptype) != 0) {
+        printf("expected 0 for None output_ptype\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Set to "PCB" */
+    if (!prj_set_output_ptype(prj, "PCB")) {
+        printf("prj_set_output_ptype failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Get it back */
+    ptype = NULL;
+    size_t len = prj_get_output_ptype(prj, &ptype);
+    if (len != 3 || strcmp(ptype, "PCB") != 0) {
+        printf("output_ptype mismatch: expected 'PCB', got '%s'\n", ptype ? ptype : "(null)");
+        if (ptype) free_cstring(ptype);
+        free_prj(prj);
+        return false;
+    }
+    free_cstring(ptype);
+
+    /* Set to None */
+    if (!prj_set_output_ptype(prj, NULL)) {
+        printf("prj_set_output_ptype(NULL) failed\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Verify None */
+    ptype = NULL;
+    if (prj_get_output_ptype(prj, &ptype) != 0) {
+        printf("expected 0 after clearing output_ptype\n");
+        free_prj(prj);
+        return false;
+    }
+
+    /* Null safety */
+    if (prj_get_output_ptype(NULL, &ptype) != 0) {
+        printf("prj_get_output_ptype(NULL) should return 0\n");
+        free_prj(prj);
+        return false;
+    }
+    if (prj_set_output_ptype(NULL, "X")) {
+        printf("prj_set_output_ptype(NULL) should return false\n");
         free_prj(prj);
         return false;
     }
@@ -6386,6 +6454,233 @@ bool test_import_null_safety(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  BOM CSV Parse (parse-only, no cache interaction)
+ *  Fixture files live in tests/fixtures/ alongside the Rust tests.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_bom_csv_parse_basic(void) {
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    size_t n = parse_bom_csv_file("tests/fixtures/bom_basic.csv", &lines, &err);
+
+    if (n != 2) {
+        printf("expected 2 lines, got %zu\n", n);
+        if (err) { printf("err: %s\n", err); free(err); }
+        if (lines) free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+
+    /* Line 0: Acme R100K */
+    char **mfg0 = bom_csv_line_get_mfg(lines[0]);
+    char **mpn0 = bom_csv_line_get_mpn(lines[0]);
+    char **pt0  = bom_csv_line_get_ptype(lines[0]);
+    int64_t q0  = bom_csv_line_get_quantity(lines[0]);
+    int64_t ln0 = bom_csv_line_get_line_number(lines[0]);
+
+    if (!mfg0 || strcmp(*mfg0, "Acme") != 0) {
+        printf("mfg[0] mismatch\n");
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (!mpn0 || strcmp(*mpn0, "R100K") != 0) {
+        printf("mpn[0] mismatch\n");
+        free_string(mfg0);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (!pt0 || strcmp(*pt0, "resistor") != 0) {
+        printf("ptype[0] mismatch\n");
+        free_string(mfg0); free_string(mpn0);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (q0 != 10) {
+        printf("quantity[0] expected 10, got %ld\n", (long)q0);
+        free_string(mfg0); free_string(mpn0); free_string(pt0);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (ln0 != 1) {
+        printf("line_number[0] expected 1, got %ld\n", (long)ln0);
+        free_string(mfg0); free_string(mpn0); free_string(pt0);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    free_string(mfg0);
+    free_string(mpn0);
+    free_string(pt0);
+
+    /* Line 1: Texas Instruments LM358 */
+    char **mpn1 = bom_csv_line_get_mpn(lines[1]);
+    int64_t ln1 = bom_csv_line_get_line_number(lines[1]);
+    if (!mpn1 || strcmp(*mpn1, "LM358") != 0) {
+        printf("mpn[1] mismatch\n");
+        if (mpn1) free_string(mpn1);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (ln1 != 2) {
+        printf("line_number[1] expected 2, got %ld\n", (long)ln1);
+        free_string(mpn1);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    free_string(mpn1);
+
+    free_bom_csv_line_vec(lines, n);
+    return true;
+}
+
+bool test_bom_csv_parse_skips_dnp(void) {
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    size_t n = parse_bom_csv_file("tests/fixtures/bom_with_dnp.csv", &lines, &err);
+
+    if (n != 2) {
+        printf("expected 2 lines (DNP skipped), got %zu\n", n);
+        if (err) { printf("err: %s\n", err); free(err); }
+        if (lines) free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+
+    char **mpn0 = bom_csv_line_get_mpn(lines[0]);
+    char **mpn1 = bom_csv_line_get_mpn(lines[1]);
+    int64_t ln0 = bom_csv_line_get_line_number(lines[0]);
+    int64_t ln1 = bom_csv_line_get_line_number(lines[1]);
+
+    if (!mpn0 || strcmp(*mpn0, "R100K") != 0) {
+        printf("mpn[0] expected R100K\n");
+        if (mpn0) free_string(mpn0);
+        if (mpn1) free_string(mpn1);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (!mpn1 || strcmp(*mpn1, "LM358") != 0) {
+        printf("mpn[1] expected LM358\n");
+        free_string(mpn0);
+        if (mpn1) free_string(mpn1);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    /* Line numbers should reflect original CSV position with gap */
+    if (ln0 != 1 || ln1 != 3) {
+        printf("line_number expected 1,3 got %ld,%ld\n", (long)ln0, (long)ln1);
+        free_string(mpn0); free_string(mpn1);
+        free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    free_string(mpn0);
+    free_string(mpn1);
+
+    free_bom_csv_line_vec(lines, n);
+    return true;
+}
+
+bool test_bom_csv_parse_missing_fields(void) {
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    size_t n = parse_bom_csv_file("tests/fixtures/bom_missing_type.csv", &lines, &err);
+
+    if (n != 0) {
+        printf("expected 0 for missing fields, got %zu\n", n);
+        if (lines) free_bom_csv_line_vec(lines, n);
+        if (err) free(err);
+        return false;
+    }
+    if (err == NULL) {
+        printf("expected error message for missing fields\n");
+        return false;
+    }
+    if (strstr(err, "Missing Part Type") == NULL) {
+        printf("expected 'Missing Part Type' in error, got: %s\n", err);
+        free(err);
+        return false;
+    }
+    free(err);
+    return true;
+}
+
+bool test_bom_csv_parse_bad_quantity(void) {
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    size_t n = parse_bom_csv_file("tests/fixtures/bom_bad_quantity.csv", &lines, &err);
+
+    if (n != 0) {
+        printf("expected 0 for bad quantity, got %zu\n", n);
+        if (lines) free_bom_csv_line_vec(lines, n);
+        if (err) free(err);
+        return false;
+    }
+    if (err == NULL) {
+        printf("expected error message for bad quantity\n");
+        return false;
+    }
+    if (strstr(err, "bad quantity") == NULL) {
+        printf("expected 'bad quantity' in error, got: %s\n", err);
+        free(err);
+        return false;
+    }
+    free(err);
+    return true;
+}
+
+bool test_bom_csv_parse_null_safety(void) {
+    /* NULL file */
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    if (parse_bom_csv_file(NULL, &lines, &err) != 0) return false;
+
+    /* NULL lines_out */
+    if (parse_bom_csv_file("dummy.csv", NULL, &err) != 0) return false;
+
+    /* Getter null safety */
+    if (bom_csv_line_get_mfg(NULL) != NULL) return false;
+    if (bom_csv_line_get_mpn(NULL) != NULL) return false;
+    if (bom_csv_line_get_ptype(NULL) != NULL) return false;
+    if (bom_csv_line_get_quantity(NULL) != 0) return false;
+    if (bom_csv_line_get_line_number(NULL) != 0) return false;
+
+    /* Free null safety */
+    if (free_bom_csv_line_vec(NULL, 0)) return false;
+
+    return true;
+}
+
+bool test_bom_csv_parse_empty(void) {
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    size_t n = parse_bom_csv_file("tests/fixtures/bom_empty.csv", &lines, &err);
+
+    if (n != 0) {
+        printf("expected 0 lines, got %zu\n", n);
+        if (lines) free_bom_csv_line_vec(lines, n);
+        return false;
+    }
+    if (err) { free(err); }
+    return true;
+}
+
+bool test_bom_csv_parse_bad_file(void) {
+    BomCsvLine ***lines = NULL;
+    char *err = NULL;
+    size_t n = parse_bom_csv_file("/nonexistent/bom.csv", &lines, &err);
+
+    if (n != 0) {
+        printf("expected 0 for nonexistent file\n");
+        if (lines) free_bom_csv_line_vec(lines, n);
+        if (err) free(err);
+        return false;
+    }
+    /* Should have an error message */
+    if (err == NULL) {
+        printf("expected error message for nonexistent file\n");
+        return false;
+    }
+    free(err);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Analytics/cost — integration with real data (server required)
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -7160,6 +7455,7 @@ int main(void) {
     RUN_TEST(test_prj_bom_edit_and_remove);
     RUN_TEST(test_prj_subprj_edit);
     RUN_TEST(test_prj_subprj_versions_getter);
+    RUN_TEST(test_prj_output_ptype);
 
     printf("\n=== Sensor FFI Tests ===\n");
     RUN_TEST(test_sensor_creation);
@@ -7293,6 +7589,15 @@ int main(void) {
 
     printf("\n=== Import Tests ===\n");
     RUN_TEST(test_import_null_safety);
+
+    printf("\n=== BOM CSV Parse Tests ===\n");
+    RUN_TEST(test_bom_csv_parse_basic);
+    RUN_TEST(test_bom_csv_parse_skips_dnp);
+    RUN_TEST(test_bom_csv_parse_missing_fields);
+    RUN_TEST(test_bom_csv_parse_bad_quantity);
+    RUN_TEST(test_bom_csv_parse_null_safety);
+    RUN_TEST(test_bom_csv_parse_empty);
+    RUN_TEST(test_bom_csv_parse_bad_file);
 
     printf("\n=== Integration Tests (server required) ===\n");
     RUN_TEST(test_integration_cache_init);

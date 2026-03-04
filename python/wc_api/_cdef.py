@@ -13,6 +13,8 @@ typedef struct ApiTokenInfo ApiTokenInfo;
 
 typedef struct Bom Bom;
 
+typedef struct BomCsvLine BomCsvLine;
+
 typedef struct BomVersion BomVersion;
 
 typedef struct ChangeLogEntry ChangeLogEntry;
@@ -189,6 +191,10 @@ uintptr_t prj_get_name(struct Prj **ptr, char **name);
 uintptr_t prj_get_pn(struct Prj **ptr, char **pn);
 
 uint64_t prj_get_ipn(struct Prj **ptr);
+
+uintptr_t prj_get_output_ptype(struct Prj **ptr, char **ptype);
+
+bool prj_set_output_ptype(struct Prj **ptr, const char *ptype);
 
 uint64_t prj_get_time_created(struct Prj **ptr);
 
@@ -478,7 +484,11 @@ uintptr_t cache_get_all_prj_names(struct DataCache **ptr, char ***names);
 
 uintptr_t cache_get_inv_names(struct DataCache **ptr, char ***names);
 
-bool cache_add_part_type(struct DataCache **ptr, const char *name, uintptr_t maxparts, const char *const *info_keys, uintptr_t num_info_keys);
+bool cache_add_part_type(struct DataCache **ptr,
+                         const char *name,
+                         uintptr_t maxparts,
+                         const char *const *info_keys,
+                         uintptr_t num_info_keys);
 
 bool cache_rm_part_type(struct DataCache **ptr, const char *name);
 
@@ -486,7 +496,9 @@ uintptr_t cache_part_type_len(struct DataCache **ptr);
 
 uintptr_t cache_part_type_parts_len(struct DataCache **ptr, const char *name);
 
-uintptr_t cache_get_part_type_info_keys(struct DataCache **ptr, const char *ptype_name, char ***keys);
+uintptr_t cache_get_part_type_info_keys(struct DataCache **ptr,
+                                        const char *ptype_name,
+                                        char ***keys);
 
 int32_t cache_get_part_type_id(struct DataCache **ptr, const char *name);
 
@@ -868,6 +880,20 @@ uint64_t import_bom_csv(struct DataCache **ptr,
                         char *file,
                         int32_t project_ipn,
                         char **err_out);
+
+uintptr_t parse_bom_csv_file(char *file, struct BomCsvLine ****lines_out, char **err_out);
+
+char **bom_csv_line_get_mfg(struct BomCsvLine **ptr);
+
+char **bom_csv_line_get_mpn(struct BomCsvLine **ptr);
+
+char **bom_csv_line_get_ptype(struct BomCsvLine **ptr);
+
+int64_t bom_csv_line_get_quantity(struct BomCsvLine **ptr);
+
+int64_t bom_csv_line_get_line_number(struct BomCsvLine **ptr);
+
+bool free_bom_csv_line_vec(struct BomCsvLine ***ptr, uintptr_t len);
 
 uintptr_t get_all_parts_for_prjver(struct DataCache **ptr,
                                    struct Prj **prj,

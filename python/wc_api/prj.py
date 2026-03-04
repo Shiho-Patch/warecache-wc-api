@@ -40,6 +40,22 @@ class Prj(OpaquePointer):
         return string_from_ffi(out, outparam=True)
 
     @property
+    def output_ptype(self) -> str | None:
+        self._check_alive()
+        out = ffi.new("char**")
+        if lib.prj_get_output_ptype(self._ptr, out) == 0:
+            return None
+        return string_from_ffi(out, outparam=True)
+
+    @output_ptype.setter
+    def output_ptype(self, value: str | None) -> None:
+        self._check_alive()
+        if value is None:
+            lib.prj_set_output_ptype(self._ptr, ffi.NULL)
+        else:
+            lib.prj_set_output_ptype(self._ptr, value.encode("utf-8"))
+
+    @property
     def ipn(self) -> int:
         self._check_alive()
         return int(lib.prj_get_ipn(self._ptr))

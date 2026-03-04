@@ -169,6 +169,53 @@ pub extern "C" fn prj_get_pn( ptr: *mut *mut prjs::Prj, pn: *mut *mut c_char ) -
 }
 
 #[no_mangle]
+pub extern "C" fn prj_get_output_ptype( ptr: *mut *mut prjs::Prj, ptype: *mut *mut c_char ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || ptype.is_null() {
+            return 0;
+        }
+    }
+
+    let prj_ref: &prjs::Prj;
+    unsafe{
+        prj_ref = & **ptr;
+    }
+
+    match &prj_ref.output_ptype {
+        Some(s) => {
+            let len = s.len();
+            unsafe {
+                *ptype = ffi_string::string_to_cchar(s.clone());
+            }
+            return len;
+        },
+        None => return 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn prj_set_output_ptype( ptr: *mut *mut prjs::Prj, ptype: *const c_char ) -> bool {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() {
+            return false;
+        }
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **ptr;
+    }
+
+    if ptype.is_null() {
+        prj_ref.output_ptype = None;
+    } else {
+        prj_ref.output_ptype = Some(ffi_string::const_cchar_to_string(ptype));
+    }
+
+    return true;
+}
+
+#[no_mangle]
 pub extern "C" fn prj_get_ipn( ptr: *mut *mut prjs::Prj) -> u64 {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
@@ -754,6 +801,57 @@ mod tests {
 
         let names_out: *mut *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
         assert_eq!(prj_get_version_names(ptr::null_mut(), names_out), 0);
+    }
+
+    #[test]
+    fn ffi_prj_output_ptype_null_safety() {
+        let ptype_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_output_ptype(ptr::null_mut(), ptype_out), 0);
+        assert!(!prj_set_output_ptype(ptr::null_mut(), ptr::null()));
+        unsafe { let _ = Box::from_raw(ptype_out); }
+    }
+
+    #[test]
+    fn ffi_prj_output_ptype_get_none() {
+        let prj = prjs::Prj::new(1, "PtypeNone", "PN", None);
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(prj))));
+
+        let ptype_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_output_ptype(dptr, ptype_out), 0);
+
+        unsafe { let _ = Box::from_raw(ptype_out); }
+        free_prj(dptr);
+    }
+
+    #[test]
+    fn ffi_prj_output_ptype_set_and_get() {
+        let prj = prjs::Prj::new(1, "PtypeTest", "PN", None);
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(prj))));
+
+        /* Set to Some("PCB") */
+        let ptype_str = std::ffi::CString::new("PCB").unwrap().into_raw();
+        assert!(prj_set_output_ptype(dptr, ptype_str));
+
+        /* Get it back */
+        let ptype_out: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        let len = prj_get_output_ptype(dptr, ptype_out);
+        assert_eq!(len, 3);
+        unsafe {
+            let s = std::ffi::CStr::from_ptr(*ptype_out).to_str().unwrap();
+            assert_eq!(s, "PCB");
+            let _ = std::ffi::CString::from_raw(*ptype_out);
+            let _ = Box::from_raw(ptype_out);
+        }
+
+        /* Set to None */
+        assert!(prj_set_output_ptype(dptr, ptr::null()));
+
+        /* Get should return 0 */
+        let ptype_out2: *mut *mut c_char = Box::into_raw(Box::new(ptr::null_mut()));
+        assert_eq!(prj_get_output_ptype(dptr, ptype_out2), 0);
+        unsafe { let _ = Box::from_raw(ptype_out2); }
+
+        free_prj(dptr);
     }
 
     #[test]
