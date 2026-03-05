@@ -65,6 +65,12 @@ class TestPrjSubprojects:
         versions = sample_prj.subproject_versions("1.0")
         assert "sub_v1" in versions
 
+    def test_subproject_quantities(self, sample_prj):
+        sample_prj.add_subproject("1.0", "sub_v1", 100, 3)
+        sample_prj.add_subproject("1.0", "sub_v2", 200, 7)
+        qtys = sample_prj.subproject_quantities("1.0")
+        assert qtys == [3, 7]
+
 
 class TestPrjBoms:
     def test_add_bom(self, sample_prj):

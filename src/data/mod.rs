@@ -346,7 +346,9 @@ impl DataCache {
             }
 
             if !all_ok {
+                std::mem::drop(write_lock);
                 eprintln!("[wc-api] init: one or more cache types failed to initialize");
+                self.invalidate_login();
                 return false;
             }
 

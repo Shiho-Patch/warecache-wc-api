@@ -3,7 +3,7 @@
 use super::*;
 use crate::{sensors, containers, parts, prjs, boms};
 use rust_decimal::prelude::*;
-use std::{collections::BTreeSet, iter::FromIterator};
+use std::{collections::{BTreeSet, HashSet}, iter::FromIterator};
 
 pub mod ffi;
 pub mod data_conversion;
@@ -23,20 +23,11 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
             }
         };
 
-        if p.subprjs.len() > 0 {
-            total_items.extend(get_all_parts_for_prjver(cache, &p));
+        let mut sub_items = get_all_parts_for_prjver(cache, &p);
+        for item in sub_items.iter_mut() {
+            item.q *= subprj_q as i64;
         }
-
-        /* Get boms from subproject */
-        let sp_bvec = boms::BomVersion::from_cache_vec(&p.boms, cache);
-        for b in sp_bvec.iter() {
-            let mut adjusted_bom = b.clone();
-            for item in adjusted_bom.items.iter_mut() {
-                item.q *= subprj_q as i64;
-            }
-            // boms.push(adjusted_bom);
-            total_items.extend(adjusted_bom.items);
-        }
+        total_items.extend(sub_items);
     }
 
     /* Add BOMs from this project too */
@@ -45,8 +36,29 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
         total_items.extend(b.items);
     }
 
+    /* Filter out BOM items that duplicate a subproject (project-linked part
+     * whose prj_ipn matches an existing subproject IPN) */
+    let subprj_ipns: HashSet<i64> = prj.subprjs.iter()
+        .map(|s| s.ipn as i64).collect();
+
+    if !subprj_ipns.is_empty() {
+        total_items.retain(|item| {
+            if let Some(part) = parts::Part::from_cache(item, cache) {
+                if let Some(pipn) = part.prj_ipn {
+                    if subprj_ipns.contains(&pipn) {
+                        eprintln!("[wc-api] analytics: skipping BOM item {}:{} — already included as subproject (prj_ipn={})",
+                            item.type_field, item.ipn, pipn);
+                        return false;
+                    }
+                }
+            }
+            true
+        });
+    }
+
     /* Combine duplicates */
     let mut items: Vec<boms::Item> = total_items.clone();
+    items.sort_by(|a, b| (&a.type_field, &a.ipn).cmp(&(&b.type_field, &b.ipn)));
     items.dedup_by(|a, b| (a.type_field == b.type_field) && (a.ipn == b.ipn) );
 
     /* Make sure that the quantities are updated for each item */
@@ -64,6 +76,17 @@ pub fn get_all_parts_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> Ve
 
 
     return items;
+}
+
+/// Build a composite Bom that flattens all subproject BOMs into a single BomVersion.
+/// Items are deduplicated and quantities scaled by subproject multipliers.
+pub fn get_composite_bom_for_prjver(cache: &DataCache, prj: &prjs::PrjVersion) -> boms::Bom {
+    let items = get_all_parts_for_prjver(cache, prj);
+    let mut ver = boms::BomVersion::new("composite");
+    for item in items {
+        ver.add_item(item);
+    }
+    boms::Bom::new("Composite", 0, Some(vec![ver]))
 }
 
 /// Returns a vector of parts that have insufficient quantities, with the difference in amount that is required to fulfil the amount to make
@@ -393,29 +416,323 @@ pub fn get_all_prj_for_part(cache: &DataCache, part: &parts::Part ) -> Vec<prjs:
 }
 
 
-// #[cfg(test)]
-// mod tests{
-//     use super::*;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api;
 
-//     fn setup_cache() -> DataCache {
-//         let mock_config = api::config::mock_config();
-//         let maxprjs = 10;
-//         let maxboms = 10;
-//         let maxptypes = 10;
-//         return DataCache::new(mock_config, maxprjs, maxboms, maxptypes);
-//     }
+    fn setup_cache() -> DataCache {
+        let mock_config = api::config::mock_config();
+        return DataCache::new(&mock_config, 10, 10, 10);
+    }
 
+    /// Helper: create a boms::Item referencing a part
+    fn make_item(ptype: &str, ipn: i64, q: i64, line: i64) -> boms::Item {
+        boms::Item {
+            type_field: ptype.to_string(),
+            ipn,
+            q,
+            line_number: line,
+        }
+    }
 
-//     #[test]
-//     fn test_get_all_parts_for_prj(){
+    /// Helper: create a Bom with one version containing the given items
+    fn make_bom(ipn: i64, name: &str, project_ipn: i64, ver: &str, items: Vec<boms::Item>) -> boms::Bom {
+        let mut bv = boms::BomVersion::new(ver);
+        for item in items {
+            bv.add_item(item);
+        }
+        let mut bom = boms::Bom::new(name, project_ipn, Some(vec![bv]));
+        bom.ipn = ipn;
+        bom
+    }
 
-//         /* Setup data cache */
-//         let mut dc = setup_cache();
+    /// Helper: create a Prj with one version
+    fn make_prj(ipn: i64, name: &str, ver: &str, bom_refs: Vec<prjs::PrjBom>, subprjs: Vec<prjs::Subprj>) -> prjs::Prj {
+        let pv = prjs::PrjVersion::new(ver, "test", Some(bom_refs), Some(subprjs));
+        prjs::Prj::new(ipn, name, "PN", Some(vec![pv]))
+    }
 
+    #[test]
+    fn test_get_all_parts_flat() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
 
-//         /* Create mock parts */
-//         let part = parts::mock_part();
+        let bom = make_bom(10, "bom1", 1, "1.0", vec![
+            make_item("opamp", 100, 5, 1),
+            make_item("opamp", 100, 3, 2),
+        ]);
+        dc.write().unwrap().bom.add(&10_i64, &bom);
 
-//     }
+        let prj = make_prj(1, "flat_prj", "1.0",
+            vec![prjs::PrjBom { ipn: 10, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj);
 
-// }
+        let ver = prj.get_ver("1.0").unwrap();
+        let items = get_all_parts_for_prjver(&dc, &ver);
+
+        assert_eq!(items.len(), 1, "duplicate items should be merged");
+        assert_eq!(items[0].q, 8, "quantities should be summed: 5 + 3 = 8");
+    }
+
+    #[test]
+    fn test_get_all_parts_with_subproject() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        /* Subproject B has a BOM with item X (q=5) */
+        let bom_b = make_bom(20, "bom_b", 2, "1.0", vec![
+            make_item("opamp", 100, 5, 1),
+        ]);
+        dc.write().unwrap().bom.add(&20_i64, &bom_b);
+
+        let prj_b = make_prj(2, "prj_b", "1.0",
+            vec![prjs::PrjBom { ipn: 20, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&2_i64, &prj_b);
+
+        /* Project A references B as subproject with q=2 */
+        let prj_a = make_prj(1, "prj_a", "1.0",
+            vec![],
+            vec![prjs::Subprj { ipn: 2, version: "1.0".to_string(), q: 2 }],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj_a);
+
+        let ver = prj_a.get_ver("1.0").unwrap();
+        let items = get_all_parts_for_prjver(&dc, &ver);
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].q, 10, "5 * 2 = 10");
+    }
+
+    #[test]
+    fn test_get_all_parts_nested_subprojects() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        /* B has a BOM with item X (q=5) */
+        let bom_b = make_bom(30, "bom_b", 3, "1.0", vec![
+            make_item("opamp", 100, 5, 1),
+        ]);
+        dc.write().unwrap().bom.add(&30_i64, &bom_b);
+
+        let prj_b = make_prj(3, "prj_b", "1.0",
+            vec![prjs::PrjBom { ipn: 30, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&3_i64, &prj_b);
+
+        /* A references B (q=3) */
+        let prj_a = make_prj(2, "prj_a", "1.0",
+            vec![],
+            vec![prjs::Subprj { ipn: 3, version: "1.0".to_string(), q: 3 }],
+        );
+        dc.write().unwrap().prj.add(&2_i64, &prj_a);
+
+        /* Top references A (q=2) */
+        let prj_top = make_prj(1, "prj_top", "1.0",
+            vec![],
+            vec![prjs::Subprj { ipn: 2, version: "1.0".to_string(), q: 2 }],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj_top);
+
+        let ver = prj_top.get_ver("1.0").unwrap();
+        let items = get_all_parts_for_prjver(&dc, &ver);
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].q, 30, "5 * 3 * 2 = 30");
+    }
+
+    #[test]
+    fn test_get_all_parts_dedup() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        /* Two separate BOMs both containing opamp:100 */
+        let bom1 = make_bom(10, "bom1", 1, "1.0", vec![
+            make_item("opamp", 100, 4, 1),
+        ]);
+        let bom2 = make_bom(11, "bom2", 1, "1.0", vec![
+            make_item("opamp", 100, 6, 1),
+        ]);
+        dc.write().unwrap().bom.add(&10_i64, &bom1);
+        dc.write().unwrap().bom.add(&11_i64, &bom2);
+
+        let prj = make_prj(1, "dedup_prj", "1.0",
+            vec![
+                prjs::PrjBom { ipn: 10, version: "1.0".to_string(), quantity: 1 },
+                prjs::PrjBom { ipn: 11, version: "1.0".to_string(), quantity: 1 },
+            ],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj);
+
+        let ver = prj.get_ver("1.0").unwrap();
+        let items = get_all_parts_for_prjver(&dc, &ver);
+
+        assert_eq!(items.len(), 1, "same part from two BOMs should be deduped");
+        assert_eq!(items[0].q, 10, "4 + 6 = 10");
+    }
+
+    #[test]
+    fn test_get_all_parts_subproject_and_own_bom() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        /* Subproject B has item X (q=3) */
+        let bom_b = make_bom(20, "bom_b", 2, "1.0", vec![
+            make_item("opamp", 100, 3, 1),
+        ]);
+        dc.write().unwrap().bom.add(&20_i64, &bom_b);
+
+        let prj_b = make_prj(2, "prj_b", "1.0",
+            vec![prjs::PrjBom { ipn: 20, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&2_i64, &prj_b);
+
+        /* Top project has own BOM with item X (q=1) AND subproject B (q=2) */
+        let bom_top = make_bom(10, "bom_top", 1, "1.0", vec![
+            make_item("opamp", 100, 1, 1),
+        ]);
+        dc.write().unwrap().bom.add(&10_i64, &bom_top);
+
+        let prj_top = make_prj(1, "prj_top", "1.0",
+            vec![prjs::PrjBom { ipn: 10, version: "1.0".to_string(), quantity: 1 }],
+            vec![prjs::Subprj { ipn: 2, version: "1.0".to_string(), q: 2 }],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj_top);
+
+        let ver = prj_top.get_ver("1.0").unwrap();
+        let items = get_all_parts_for_prjver(&dc, &ver);
+
+        assert_eq!(items.len(), 1, "same part should be deduped across own BOM and subproject");
+        assert_eq!(items[0].q, 7, "1 + (3 * 2) = 7");
+    }
+
+    #[test]
+    fn test_get_prj_cost_with_subproject() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        /* Subproject B has item (q=5) */
+        let bom_b = make_bom(20, "bom_b", 2, "1.0", vec![
+            make_item("opamp", 100, 5, 1),
+        ]);
+        dc.write().unwrap().bom.add(&20_i64, &bom_b);
+
+        let prj_b = make_prj(2, "prj_b", "1.0",
+            vec![prjs::PrjBom { ipn: 20, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&2_i64, &prj_b);
+
+        /* Top references B (q=2) → total item q = 10 */
+        let prj_top = make_prj(1, "prj_top", "1.0",
+            vec![],
+            vec![prjs::Subprj { ipn: 2, version: "1.0".to_string(), q: 2 }],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj_top);
+
+        let ver = prj_top.get_ver("1.0").unwrap();
+
+        /* get_prj_cost with q=1: total_q = 10 * 1 = 10.
+         * mock_part DigiKey price break at qty 10 = $0.263/ea.
+         * calc_price_break(10) = 10 * 0.263 = 2.63 */
+        let cost = get_prj_cost(&dc, &ver, 1).unwrap();
+        assert!((cost - 2.63).abs() < 0.01, "cost should be ~2.63, got {}", cost);
+
+        let opt_cost = get_prj_optimal_cost(&dc, &ver, 1).unwrap();
+        assert!(opt_cost > 0.0, "optimal cost should be positive, got {}", opt_cost);
+    }
+
+    #[test]
+    fn test_get_all_parts_filters_subproject_linked_bom_item() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        /* Subproject B has a BOM with part (q=3) */
+        let bom_b = make_bom(20, "bom_b", 2, "1.0", vec![
+            make_item("opamp", 100, 3, 1),
+        ]);
+        dc.write().unwrap().bom.add(&20_i64, &bom_b);
+
+        let prj_b = make_prj(2, "prj_b", "1.0",
+            vec![prjs::PrjBom { ipn: 20, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&2_i64, &prj_b);
+
+        /* Auto-created part for project B (prj_ipn = 2) */
+        let mut prj_part = parts::Part::new(500, 0, crate::lifecycle::Lifecycle::Production, "assembly".to_string(), "Acme".to_string(), "PRJ-B".to_string());
+        prj_part.prj_ipn = Some(2);
+        prj_part.prj_version = Some("1.0".to_string());
+        dc.write().unwrap().part_type.add_inner(&"assembly".to_string(), &500, &prj_part);
+
+        /* Top project has subprj B (q=2) AND a BOM item for B's auto-created part (q=1) */
+        let bom_top = make_bom(10, "bom_top", 1, "1.0", vec![
+            make_item("assembly", 500, 1, 1),
+        ]);
+        dc.write().unwrap().bom.add(&10_i64, &bom_top);
+
+        let prj_top = make_prj(1, "prj_top", "1.0",
+            vec![prjs::PrjBom { ipn: 10, version: "1.0".to_string(), quantity: 1 }],
+            vec![prjs::Subprj { ipn: 2, version: "1.0".to_string(), q: 2 }],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj_top);
+
+        let ver = prj_top.get_ver("1.0").unwrap();
+        let items = get_all_parts_for_prjver(&dc, &ver);
+
+        /* The auto-created part (assembly:500) should be filtered out.
+         * Only the expanded subproject items should remain: opamp:100 with q = 3 * 2 = 6 */
+        assert_eq!(items.len(), 1, "only the expanded subproject part should remain");
+        assert_eq!(items[0].type_field, "opamp");
+        assert_eq!(items[0].ipn, 100);
+        assert_eq!(items[0].q, 6, "3 * 2 = 6 from subproject expansion");
+    }
+
+    #[test]
+    fn test_get_composite_bom_for_prjver() {
+        let dc = setup_cache();
+        let part = parts::mock_part();
+        dc.write().unwrap().part_type.add_inner(&"opamp".to_string(), &100, &part);
+
+        let bom_b = make_bom(20, "bom_b", 2, "1.0", vec![
+            make_item("opamp", 100, 5, 1),
+        ]);
+        dc.write().unwrap().bom.add(&20_i64, &bom_b);
+
+        let prj_b = make_prj(2, "prj_b", "1.0",
+            vec![prjs::PrjBom { ipn: 20, version: "1.0".to_string(), quantity: 1 }],
+            vec![],
+        );
+        dc.write().unwrap().prj.add(&2_i64, &prj_b);
+
+        let prj_top = make_prj(1, "prj_top", "1.0",
+            vec![],
+            vec![prjs::Subprj { ipn: 2, version: "1.0".to_string(), q: 2 }],
+        );
+        dc.write().unwrap().prj.add(&1_i64, &prj_top);
+
+        let ver = prj_top.get_ver("1.0").unwrap();
+        let composite = get_composite_bom_for_prjver(&dc, &ver);
+
+        assert_eq!(composite.name, "Composite");
+        assert_eq!(composite.versions.len(), 1);
+        assert_eq!(composite.versions[0].version, "composite");
+        assert_eq!(composite.versions[0].items.len(), 1);
+        assert_eq!(composite.versions[0].items[0].ipn, 100);
+        assert_eq!(composite.versions[0].items[0].q, 10, "5 * 2 = 10");
+    }
+}

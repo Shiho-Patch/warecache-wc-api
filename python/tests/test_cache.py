@@ -58,7 +58,10 @@ class TestCachePartCrud:
     """Part CRUD requires authentication (server token)."""
 
     def test_add_get_part(self, auth_cache):
-        auth_cache.add_part_type("cap", 256)
+        try:
+            auth_cache.add_part_type("cap", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=10, ptype="cap", mpn="CAP-001", mfg="TDK")
         ipn = auth_cache.add_part("cap", p)
         assert ipn > 0
@@ -68,7 +71,10 @@ class TestCachePartCrud:
         p.close()
 
     def test_get_part_from_mpn(self, auth_cache):
-        auth_cache.add_part_type("res", 256)
+        try:
+            auth_cache.add_part_type("res", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=5, ptype="res", mpn="RES-UNIQUE", mfg="Vishay")
         auth_cache.add_part("res", p)
 
@@ -77,7 +83,10 @@ class TestCachePartCrud:
         p.close()
 
     def test_remove_part(self, auth_cache):
-        auth_cache.add_part_type("ind", 256)
+        try:
+            auth_cache.add_part_type("ind", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="ind", mpn="IND-RM", mfg="Wurth")
         ipn = auth_cache.add_part("ind", p)
         auth_cache.remove_part("ind", ipn)
@@ -299,7 +308,10 @@ class TestCacheApiTokenCrud:
 @pytest.mark.integration
 class TestCachePartEdit:
     def test_edit_part_status(self, auth_cache):
-        auth_cache.add_part_type("edit_test", 256)
+        try:
+            auth_cache.add_part_type("edit_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=10, ptype="edit_test", mpn="EDIT-001", mfg="TestMfg", status=Lifecycle.Production)
         ipn = auth_cache.add_part("edit_test", p)
         if ipn == 0:
@@ -321,7 +333,10 @@ class TestCachePartEdit:
 @pytest.mark.integration
 class TestCachePartLookup:
     def test_get_part_from_mpn(self, auth_cache):
-        auth_cache.add_part_type("lookup_test", 256)
+        try:
+            auth_cache.add_part_type("lookup_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=5, ptype="lookup_test", mpn="LOOKUP-001", mfg="TestMfg")
         ipn = auth_cache.add_part("lookup_test", p)
         if ipn == 0:
@@ -333,7 +348,10 @@ class TestCachePartLookup:
         p.close()
 
     def test_get_part_from_mpn_nonexistent(self, auth_cache):
-        auth_cache.add_part_type("lookup_test2", 256)
+        try:
+            auth_cache.add_part_type("lookup_test2", 256)
+        except WarecacheAPIError:
+            pass
         with pytest.raises(WarecacheNotFoundError):
             auth_cache.get_part_from_mpn("lookup_test2", "DOES_NOT_EXIST_XYZ")
 
@@ -346,7 +364,10 @@ class TestCacheListingOps:
         assert len(names) >= 0
 
     def test_get_part_ipns(self, auth_cache):
-        auth_cache.add_part_type("list_ipn_test", 256)
+        try:
+            auth_cache.add_part_type("list_ipn_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="list_ipn_test", mpn="LIST-IPN-001", mfg="TestMfg")
         ipn = auth_cache.add_part("list_ipn_test", p)
         if ipn > 0:
@@ -355,7 +376,10 @@ class TestCacheListingOps:
         p.close()
 
     def test_get_all_parts(self, auth_cache):
-        auth_cache.add_part_type("list_all_test", 256)
+        try:
+            auth_cache.add_part_type("list_all_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="list_all_test", mpn="LIST-ALL-001", mfg="TestMfg")
         auth_cache.add_part("list_all_test", p)
         all_parts = auth_cache.get_all_parts("list_all_test")
@@ -363,7 +387,10 @@ class TestCacheListingOps:
         p.close()
 
     def test_get_part_mpns(self, auth_cache):
-        auth_cache.add_part_type("list_mpn_test", 256)
+        try:
+            auth_cache.add_part_type("list_mpn_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="list_mpn_test", mpn="LIST-MPN-001", mfg="TestMfg")
         auth_cache.add_part("list_mpn_test", p)
         mpns = auth_cache.get_part_mpns("list_mpn_test")
@@ -447,7 +474,10 @@ class TestCacheBomCrud:
 @pytest.mark.integration
 class TestCacheSelectionIntegration:
     def test_select_part(self, auth_cache):
-        auth_cache.add_part_type("sel_part_test", 256)
+        try:
+            auth_cache.add_part_type("sel_part_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="sel_part_test", mpn="SEL-PART-001", mfg="TestMfg")
         ipn = auth_cache.add_part("sel_part_test", p)
         if ipn == 0:
@@ -512,7 +542,10 @@ class TestCacheSelectionIntegration:
 @pytest.mark.integration
 class TestCacheSearchIntegration:
     def test_search_part_mpn(self, auth_cache):
-        auth_cache.add_part_type("search_mpn_test", 256)
+        try:
+            auth_cache.add_part_type("search_mpn_test", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="search_mpn_test", mpn="SRCH-MPN-001", mfg="TestMfg")
         auth_cache.add_part("search_mpn_test", p)
 
@@ -748,7 +781,10 @@ class TestBatchGetMany:
     """Batch 'get many' integration tests (server required)."""
 
     def test_batch_parts(self, auth_cache):
-        auth_cache.add_part_type("opamp", 256)
+        try:
+            auth_cache.add_part_type("opamp", 256)
+        except WarecacheAPIError:
+            pass
         p = Part(q=1, ptype="opamp", mpn="BATCH-OP-001", mfg="TI")
         ipn = auth_cache.add_part("opamp", p)
         if ipn == 0:
@@ -816,3 +852,139 @@ class TestBatchGetMany:
         # Just test with bogus IDs — creating orders requires more setup
         found, missing = auth_cache.get_many_production_orders([999999])
         assert len(missing) >= 1
+
+
+def _ensure_prj(cache, name: str, pn: str, version: str) -> Prj:
+    """Add-or-get a project with a version, mirroring C's ensure_project_with_version."""
+    prj = Prj(name=name, pn=pn)
+    prj.add_version(version, "test")
+    try:
+        cache.add_prj(prj)
+        return prj
+    except WarecacheAPIError:
+        prj.close()
+    # Project already exists — look it up from the cache
+    ipn = cache.get_prj_ipn_from_name(name)
+    return cache.get_prj(ipn)
+
+
+class TestCacheAnalytics:
+    """Integration tests for analytics functions (server required)."""
+
+    def test_nested_subproject_quantities(self, auth_cache):
+        """Three-level nesting: Top → A (q=2) → B (q=3), B has item (q=5).
+        Expected total quantity = 5 * 3 * 2 = 30."""
+        # Ensure a part exists (type/part may already exist on server)
+        try:
+            auth_cache.add_part_type("opamp", 256)
+        except WarecacheAPIError:
+            pass
+        part = Part(q=100, ptype="opamp", mpn="OP07CDR", mfg="Texas Instruments",
+                    status=Lifecycle.Production)
+        part_ipn = auth_cache.add_part("opamp", part)
+        if part_ipn == 0:
+            # Part already exists — look it up
+            existing = auth_cache.get_part_from_mpn("opamp", "OP07CDR")
+            part_ipn = existing.ipn
+            existing.close()
+
+        # Create leaf project B with BOM containing the part (q=5)
+        prj_b = _ensure_prj(auth_cache, "PyNestedB", "PY-NEST-B", "1.0")
+        prj_b_ipn = prj_b.ipn
+
+        bom_b = Bom(name="PyNestedBomB", prj_ipn=prj_b_ipn)
+        bom_b.add_version("1.0")
+        bom_b.add_item("1.0", "opamp", part_ipn, 5)
+        bom_b_ipn = auth_cache.add_bom(bom_b)
+
+        prj_b.add_bom("1.0", "1.0", bom_b_ipn)
+        auth_cache.edit_prj(prj_b)
+
+        # Create middle project A with subprj B (q=3)
+        prj_a = _ensure_prj(auth_cache, "PyNestedA", "PY-NEST-A", "1.0")
+        prj_a.add_subproject("1.0", "1.0", prj_b_ipn, 3)
+        auth_cache.edit_prj(prj_a)
+        prj_a_ipn = prj_a.ipn
+
+        # Create top project with subprj A (q=2)
+        prj_top = _ensure_prj(auth_cache, "PyNestedTop", "PY-NEST-TOP", "1.0")
+        prj_top.add_subproject("1.0", "1.0", prj_a_ipn, 2)
+        auth_cache.edit_prj(prj_top)
+
+        # Verify analytics
+        items = auth_cache.get_all_parts_for_prj_version(prj_top, "1.0")
+        assert len(items) >= 1, f"Expected at least 1 item, got {len(items)}"
+
+        found = False
+        for item in items:
+            if item.ipn == part_ipn:
+                assert item.quantity == 30, f"Expected q=30, got {item.quantity}"
+                found = True
+                break
+        assert found, f"Part ipn={part_ipn} not found in items"
+
+        # Cleanup
+        if bom_b_ipn > 0:
+            auth_cache.remove_bom(bom_b_ipn)
+        bom_b.close()
+        part.close()
+        prj_top.close()
+        prj_a.close()
+        prj_b.close()
+
+    def test_composite_bom(self, auth_cache):
+        """Top → B (q=3), B has item (q=5).
+        Composite BOM should have one version 'composite' with q = 15."""
+        try:
+            auth_cache.add_part_type("opamp", 256)
+        except WarecacheAPIError:
+            pass
+        part = Part(q=100, ptype="opamp", mpn="OP07CDR", mfg="Texas Instruments",
+                    status=Lifecycle.Production)
+        part_ipn = auth_cache.add_part("opamp", part)
+        if part_ipn == 0:
+            existing = auth_cache.get_part_from_mpn("opamp", "OP07CDR")
+            part_ipn = existing.ipn
+            existing.close()
+
+        # Leaf project B with BOM (item q=5)
+        prj_b = _ensure_prj(auth_cache, "PyCompBomB", "PY-CBOM-B", "1.0")
+        prj_b_ipn = prj_b.ipn
+
+        bom_b = Bom(name="PyCompBomBomB", prj_ipn=prj_b_ipn)
+        bom_b.add_version("1.0")
+        bom_b.add_item("1.0", "opamp", part_ipn, 5)
+        bom_b_ipn = auth_cache.add_bom(bom_b)
+
+        prj_b.add_bom("1.0", "1.0", bom_b_ipn)
+        auth_cache.edit_prj(prj_b)
+
+        # Top project with subprj B (q=3)
+        prj_top = _ensure_prj(auth_cache, "PyCompBomTop", "PY-CBOM-TOP", "1.0")
+        prj_top.add_subproject("1.0", "1.0", prj_b_ipn, 3)
+        auth_cache.edit_prj(prj_top)
+
+        # Get composite BOM
+        composite = auth_cache.get_composite_bom(prj_top, "1.0")
+        assert composite.name == "Composite"
+        assert composite.version_count >= 1
+
+        nitem = composite.version_item_count("composite")
+        assert nitem >= 1
+        found = False
+        for i in range(nitem):
+            item = composite.get_item("composite", i)
+            if item.ipn == part_ipn:
+                assert item.quantity == 15, f"Expected q=15, got {item.quantity}"
+                found = True
+                break
+        assert found, f"Part ipn={part_ipn} not found in composite BOM"
+
+        # Cleanup
+        composite.close()
+        if bom_b_ipn > 0:
+            auth_cache.remove_bom(bom_b_ipn)
+        bom_b.close()
+        part.close()
+        prj_top.close()
+        prj_b.close()

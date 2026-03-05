@@ -38,6 +38,33 @@ pub extern "C" fn get_all_parts_for_prjver( ptr: *mut *mut data::DataCache, prj:
 }
 
 #[no_mangle]
+pub extern "C" fn get_composite_bom_for_prjver( ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char) -> *mut *mut boms::Bom {
+    if ptr.is_null() || prj.is_null() || version.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let ver_string = ffi_string::const_cchar_to_string(version);
+
+    let cache_ref: &mut data::DataCache;
+    unsafe{
+        cache_ref = &mut **ptr;
+    }
+
+    let prj_ref: &mut prjs::Prj;
+    unsafe{
+        prj_ref = &mut **prj;
+    }
+
+    let prj_version = match prj_ref.get_ver(&ver_string) {
+        Some(v) => v,
+        None => return std::ptr::null_mut()
+    };
+
+    let bom = super::get_composite_bom_for_prjver(cache_ref, &prj_version);
+    Box::into_raw(Box::new(Box::into_raw(Box::new(bom))))
+}
+
+#[no_mangle]
 pub extern "C" fn cache_prj_get_optimal_cost(ptr: *mut *mut data::DataCache, prj: *mut *mut prjs::Prj, version: *const c_char, q: u64) -> f64{
     if ptr.is_null() || prj.is_null() || version.is_null() || q == 0 {
         return 0.0;

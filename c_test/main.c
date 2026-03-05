@@ -772,6 +772,22 @@ bool test_prj_subprj_management(void) {
     }
     free_u64_vec(sub_ipns, ipns_len);
 
+    /* Get subprj quantities */
+    uint64_t *sub_qtys;
+    size_t qtys_len = prj_get_version_subprjs_quantities(prj, "v1", &sub_qtys);
+    if (qtys_len != 1) {
+        printf("Expected 1 subprj qty, got %zu\n", qtys_len);
+        free_prj(prj);
+        return false;
+    }
+    if (sub_qtys[0] != 2) {
+        printf("Expected subprj qty 2, got %lu\n", (unsigned long)sub_qtys[0]);
+        free_u64_vec(sub_qtys, qtys_len);
+        free_prj(prj);
+        return false;
+    }
+    free_u64_vec(sub_qtys, qtys_len);
+
     /* Remove subproject */
     if (!prj_version_rm_subprj(prj, "v1", "sub_v1", 300)) {
         printf("prj_version_rm_subprj failed\n");
@@ -2299,6 +2315,10 @@ bool test_prj_null_safety(void) {
     /* prj_get_version_subprjs_ipns with NULL */
     uint64_t *sub_ipns = NULL;
     if (prj_get_version_subprjs_ipns(NULL, "v1", &sub_ipns) != 0) return false;
+
+    /* prj_get_version_subprjs_quantities with NULL */
+    uint64_t *sub_qtys = NULL;
+    if (prj_get_version_subprjs_quantities(NULL, "v1", &sub_qtys) != 0) return false;
 
     /* prj_version_add_subprj with NULL */
     if (prj_version_add_subprj(NULL, "v1", "sv1", 1, 1)) return false;
@@ -6798,6 +6818,225 @@ bool test_integration_analytics_cost(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Analytics nested subproject — integration (server required)
+ *  Three levels: Top → A (q=2) → B (q=3), B has item X (q=5).
+ *  Expected: X appears with q = 5 * 3 * 2 = 30.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_integration_analytics_nested_subprj(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Ensure a part exists */
+    bool created_part = false;
+    uint64_t part_ipn = 0;
+    Part **part = ensure_mock_part(cache, &part_ipn, &created_part);
+    if (part == NULL) {
+        free_cache(cache);
+        return false;
+    }
+    char **pt = part_get_ptype(part);
+    if (pt == NULL) {
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Create leaf project B with a BOM containing item (q=5) */
+    Prj **prj_b = ensure_project_with_version(cache, "NestedAnalB", "NEST-B-001", "1.0");
+    if (prj_b == NULL) {
+        free_string(pt); free_part(part); free_cache(cache);
+        return false;
+    }
+    uint64_t prj_b_ipn = prj_get_ipn(prj_b);
+
+    Bom **bom_b = new_bom("NestedBomB", (int32_t)prj_b_ipn);
+    if (bom_b == NULL) {
+        free_string(pt); free_part(part); free_prj(prj_b); free_cache(cache);
+        return false;
+    }
+    bom_new_version(bom_b, "1.0");
+    bom_version_add_item(bom_b, "1.0", *pt, part_ipn, 5);
+    uint64_t bom_b_ipn = cache_add_bom(cache, bom_b);
+
+    prj_version_add_bom(prj_b, "1.0", "1.0", bom_b_ipn);
+    cache_edit_prj(cache, prj_b);
+
+    /* Create middle project A with subprj B (q=3) */
+    Prj **prj_a = ensure_project_with_version(cache, "NestedAnalA", "NEST-A-001", "1.0");
+    if (prj_a == NULL) {
+        if (bom_b_ipn > 0) cache_rm_bom(cache, bom_b_ipn);
+        free_bom(bom_b); free_string(pt); free_part(part); free_prj(prj_b); free_cache(cache);
+        return false;
+    }
+
+    prj_version_add_subprj(prj_a, "1.0", "1.0", (int32_t)prj_b_ipn, 3);
+    cache_edit_prj(cache, prj_a);
+
+    /* Create top project with subprj A (q=2) */
+    uint64_t prj_a_ipn = prj_get_ipn(prj_a);
+    Prj **prj_top = ensure_project_with_version(cache, "NestedAnalTop", "NEST-TOP-001", "1.0");
+    if (prj_top == NULL) {
+        if (bom_b_ipn > 0) cache_rm_bom(cache, bom_b_ipn);
+        free_bom(bom_b); free_string(pt); free_part(part);
+        free_prj(prj_a); free_prj(prj_b); free_cache(cache);
+        return false;
+    }
+
+    prj_version_add_subprj(prj_top, "1.0", "1.0", (int32_t)prj_a_ipn, 2);
+    cache_edit_prj(cache, prj_top);
+
+    /* Call get_all_parts_for_prjver on top project */
+    Item ***items = NULL;
+    uintptr_t item_count = get_all_parts_for_prjver(cache, prj_top, "1.0", &items);
+    printf("(items=%zu) ", item_count);
+
+    bool pass = true;
+    if (item_count == 0 || items == NULL) {
+        printf("expected items, got none\n");
+        pass = false;
+    } else {
+        /* Find the mock part item and check its quantity */
+        bool found = false;
+        for (uintptr_t i = 0; i < item_count; i++) {
+            uint64_t iipn = bom_item_get_ipn(items[i]);
+            if (iipn == part_ipn) {
+                uint64_t q = bom_item_get_q(items[i]);
+                printf("(q=%lu, expected 30) ", (unsigned long)q);
+                if (q != 30) {
+                    printf("WRONG quantity: expected 30, got %lu\n", (unsigned long)q);
+                    pass = false;
+                }
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            printf("mock part not found in items\n");
+            pass = false;
+        }
+        free_item_vec(items, item_count);
+    }
+
+    /* Clean up */
+    if (bom_b_ipn > 0) cache_rm_bom(cache, bom_b_ipn);
+    free_bom(bom_b);
+    free_string(pt);
+    free_part(part);
+    free_prj(prj_top);
+    free_prj(prj_a);
+    free_prj(prj_b);
+    free_cache(cache);
+    return pass;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Composite BOM — integration (server required)
+ *  Reuses the nested subproject setup: Top → A(q=2) → B(q=3), B has item(q=5).
+ *  Composite BOM should have one version "composite" with one item (q=30).
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_integration_composite_bom(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Ensure a part exists */
+    bool created_part = false;
+    uint64_t part_ipn = 0;
+    Part **part = ensure_mock_part(cache, &part_ipn, &created_part);
+    if (part == NULL) {
+        free_cache(cache);
+        return false;
+    }
+    char **pt = part_get_ptype(part);
+    if (pt == NULL) {
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Create leaf project B with a BOM containing item (q=5) */
+    Prj **prj_b = ensure_project_with_version(cache, "CompBomB", "CBOM-B-001", "1.0");
+    if (prj_b == NULL) {
+        free_string(pt); free_part(part); free_cache(cache);
+        return false;
+    }
+    uint64_t prj_b_ipn = prj_get_ipn(prj_b);
+
+    Bom **bom_b = new_bom("CompBomBomB", (int32_t)prj_b_ipn);
+    if (bom_b == NULL) {
+        free_string(pt); free_part(part); free_prj(prj_b); free_cache(cache);
+        return false;
+    }
+    bom_new_version(bom_b, "1.0");
+    bom_version_add_item(bom_b, "1.0", *pt, part_ipn, 5);
+    uint64_t bom_b_ipn = cache_add_bom(cache, bom_b);
+
+    prj_version_add_bom(prj_b, "1.0", "1.0", bom_b_ipn);
+    cache_edit_prj(cache, prj_b);
+
+    /* Create top project with subprj B (q=3) */
+    Prj **prj_top = ensure_project_with_version(cache, "CompBomTop", "CBOM-TOP-001", "1.0");
+    if (prj_top == NULL) {
+        if (bom_b_ipn > 0) cache_rm_bom(cache, bom_b_ipn);
+        free_bom(bom_b); free_string(pt); free_part(part); free_prj(prj_b); free_cache(cache);
+        return false;
+    }
+
+    prj_version_add_subprj(prj_top, "1.0", "1.0", (int32_t)prj_b_ipn, 3);
+    cache_edit_prj(cache, prj_top);
+
+    /* Get composite BOM — expected: 1 item with q = 5 * 3 = 15 */
+    Bom **composite = get_composite_bom_for_prjver(cache, prj_top, "1.0");
+    bool pass = true;
+    if (composite == NULL) {
+        printf("get_composite_bom_for_prjver returned NULL\n");
+        pass = false;
+    } else {
+        char *cname = NULL;
+        bom_get_name(composite, &cname);
+        if (cname != NULL) {
+            printf("(name=%s) ", cname);
+        }
+
+        size_t nvers = bom_get_version_len(composite);
+        printf("(versions=%zu) ", nvers);
+        if (nvers != 1) { pass = false; }
+
+        size_t nitems = bom_version_item_len(composite, "composite");
+        printf("(items=%zu) ", nitems);
+        if (nitems != 1) { pass = false; }
+
+        if (nitems > 0) {
+            Item **item0 = bom_version_get_item(composite, "composite", 0);
+            if (item0 != NULL) {
+                uint64_t item_q = bom_item_get_q(item0);
+                printf("(q=%lu, expected 15) ", (unsigned long)item_q);
+                if (item_q != 15) { pass = false; }
+            } else {
+                printf("(item0=NULL) ");
+                pass = false;
+            }
+        }
+
+        free_bom(composite);
+    }
+
+    /* Null safety */
+    if (get_composite_bom_for_prjver(NULL, prj_top, "1.0") != NULL) { pass = false; }
+    if (get_composite_bom_for_prjver(cache, NULL, "1.0") != NULL) { pass = false; }
+
+    if (bom_b_ipn > 0) cache_rm_bom(cache, bom_b_ipn);
+    free_bom(bom_b);
+    free_string(pt);
+    free_part(part);
+    free_prj(prj_top);
+    free_prj(prj_b);
+    free_cache(cache);
+    return pass;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Distributor parts — integration (server required)
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -7649,6 +7888,8 @@ int main(void) {
 
     printf("\n=== Integration: Analytics & Cost ===\n");
     RUN_TEST(test_integration_analytics_cost);
+    RUN_TEST(test_integration_analytics_nested_subprj);
+    RUN_TEST(test_integration_composite_bom);
 
     printf("\n=== Integration: Distributor Parts ===\n");
     RUN_TEST(test_integration_parts_from_dist);

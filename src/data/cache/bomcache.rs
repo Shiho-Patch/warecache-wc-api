@@ -102,6 +102,14 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
             /* Bom already in local cache (e.g. from init_remote); update and return IPN */
             self.edit(&new_bom.ipn, &new_bom);
         }
+
+        /* If the caller attached versions, add them now that the BOM exists on the server */
+        for ver in value.versions.iter() {
+            if let Err(e) = self.add_version_remote(client, config, token, &new_bom.ipn, ver) {
+                eprintln!("[wc-api] bomcache add_remote: failed to add version {}: {}", ver.version, e);
+            }
+        }
+
         return Some(new_bom.ipn);
     }
 

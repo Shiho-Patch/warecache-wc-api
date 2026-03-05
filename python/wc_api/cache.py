@@ -788,11 +788,19 @@ class DataCache(OpaquePointer):
 
     def get_all_parts_for_prj_version(self, prj: Prj, version: str) -> list[Item]:
         self._check_alive()
-        items = ffi.new("struct Item***")
+        items = ffi.new("struct Item****")
         length = lib.get_all_parts_for_prjver(self._ptr, prj.raw, string_to_ffi(version), items)
         if length == 0:
             return []
         return [Item(items[0][i], owned=False) for i in range(length)]
+
+    def get_composite_bom(self, prj: Prj, version: str) -> Bom:
+        """Return a composite Bom flattening all subproject BOMs into one."""
+        self._check_alive()
+        ptr = lib.get_composite_bom_for_prjver(self._ptr, prj.raw, string_to_ffi(version))
+        if ptr == ffi.NULL:
+            raise WarecacheAPIError("Failed to build composite BOM")
+        return Bom(ptr, owned=True)
 
     def prj_get_optimal_cost(self, prj: Prj, version: str, quantity: int) -> float:
         self._check_alive()

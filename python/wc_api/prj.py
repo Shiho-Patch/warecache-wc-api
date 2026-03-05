@@ -125,6 +125,13 @@ class Prj(OpaquePointer):
         length = lib.prj_get_version_subprjs_versions(self._ptr, string_to_ffi(version), out)
         return string_vec_from_ffi(out, length)
 
+    def subproject_quantities(self, version: str) -> list[int]:
+        """Return the quantities for each subproject in a project version."""
+        self._check_alive()
+        qtys = ffi.new("uint64_t**")
+        length = lib.prj_get_version_subprjs_quantities(self._ptr, string_to_ffi(version), qtys)
+        return u64_vec_from_ffi(qtys[0], length)
+
     def add_subproject(self, prj_version: str, sub_version: str, ipn: int, quantity: int) -> None:
         self._check_alive()
         if not lib.prj_version_add_subprj(

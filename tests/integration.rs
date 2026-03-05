@@ -6,9 +6,10 @@ mod common;
 
 use wc_api::data::DataCache;
 use wc_api::data::cache::{RemoteConnection, NestedCache, RemoteInner};
+use wc_api::data::analytics;
 use wc_api::parts::{Part, mock_part};
-use wc_api::prjs::{Prj, PrjVersion};
-use wc_api::boms::Bom;
+use wc_api::prjs::{Prj, PrjVersion, Subprj, PrjBom};
+use wc_api::boms::{Bom, BomVersion, Item};
 use wc_api::production;
 use wc_api::lifecycle::Lifecycle;
 
@@ -938,4 +939,136 @@ fn test_integration_batch_bom_versions() {
 
     cache.write().unwrap().bom.rm_remote(client, &config, &token, &bom_ipn);
     cache.write().unwrap().prj.rm_remote(client, &config, &token, &prj_ipn);
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Helper: create-or-get a project, ensuring version 1.0 exists locally.
+ *  Mirrors C's ensure_project_with_version.
+ * ──────────────────────────────────────────────────────────────────────────── */
+fn ensure_project_with_version(cache: &DataCache, name: &str, pn: &str) -> i64 {
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    let prj = Prj::new(0, name, pn, Some(vec![PrjVersion::new("1.0", "test", None, None)]));
+    let ipn = match cache.write().unwrap().prj.add_remote(client, &config, &token, &0i64, &prj) {
+        Some(v) => v,
+        None => {
+            cache.read().unwrap().prj.iter()
+                .find(|item| item.value.name == name).unwrap().key
+        }
+    };
+    /* Ensure version 1.0 exists on the server (ignored if already exists) */
+    let _ = wc_api::api::prj::new_version(client, &config, &token,
+        &PrjVersion::new("1.0", "test", None, None), ipn);
+
+    /* Ensure local cache has version 1.0 */
+    {
+        let mut write = cache.write().unwrap();
+        let mut local = write.prj.get_value(&ipn).unwrap().clone();
+        if local.get_ver("1.0").is_none() {
+            local.versions.push(PrjVersion::new("1.0", "test", None, None));
+            write.prj.edit(&ipn, &local);
+        }
+    }
+    ipn
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Analytics: nested subproject quantity scaling
+ *  Three levels: Top → A (q=2) → B (q=3), B has BOM with item (q=5).
+ *  Expected: item quantity = 5 * 3 * 2 = 30.
+ * ──────────────────────────────────────────────────────────────────────────── */
+#[test]
+fn test_integration_analytics_nested_subprj() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Ensure a mock part exists */
+    let (part, part_ipn, created_part) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    /* Create leaf project B with version 1.0 */
+    let prj_b_ipn = ensure_project_with_version(&cache, "RustNestedAnalB", "RNEST-B-001");
+
+    /* Create BOM with version containing the part (q=5) */
+    let mut bom_ver = BomVersion::new("1.0");
+    bom_ver.add_item(Item {
+        type_field: ptype.clone(),
+        ipn: part_ipn,
+        q: 5,
+        line_number: 1,
+    });
+    let bom_b = Bom::new("RustNestedBomB", prj_b_ipn, Some(vec![bom_ver]));
+    let bom_b_ipn = match cache.write().unwrap().bom.add_remote(client, &config, &token, &0i64, &bom_b) {
+        Some(v) => v,
+        None => {
+            cache.read().unwrap().bom.iter()
+                .find(|item| item.value.name == "RustNestedBomB").unwrap().key
+        }
+    };
+
+    /* Link BOM to project B and push to server */
+    {
+        let mut write = cache.write().unwrap();
+        let mut prj_b_local = write.prj.get_value(&prj_b_ipn).unwrap().clone();
+        if let Some(ver) = prj_b_local.get_ver_mut("1.0") {
+            if !ver.boms.iter().any(|b| b.ipn == bom_b_ipn) {
+                ver.boms.push(PrjBom { ipn: bom_b_ipn, version: "1.0".to_string(), quantity: 1 });
+            }
+        }
+        write.prj.edit(&prj_b_ipn, &prj_b_local);
+        write.prj.edit_remote(client, &config, &token, &prj_b_ipn);
+    }
+
+    /* Create middle project A with subprj B (q=3) */
+    let prj_a_ipn = ensure_project_with_version(&cache, "RustNestedAnalA", "RNEST-A-001");
+    {
+        let mut write = cache.write().unwrap();
+        let mut prj_a_local = write.prj.get_value(&prj_a_ipn).unwrap().clone();
+        if let Some(ver) = prj_a_local.get_ver_mut("1.0") {
+            if !ver.subprjs.iter().any(|s| s.ipn == prj_b_ipn as i32) {
+                ver.subprjs.push(Subprj { ipn: prj_b_ipn as i32, version: "1.0".to_string(), q: 3 });
+            }
+        }
+        write.prj.edit(&prj_a_ipn, &prj_a_local);
+        write.prj.edit_remote(client, &config, &token, &prj_a_ipn);
+    }
+
+    /* Create top project with subprj A (q=2) */
+    let prj_top_ipn = ensure_project_with_version(&cache, "RustNestedAnalTop", "RNEST-TOP-001");
+    {
+        let mut write = cache.write().unwrap();
+        let mut prj_top_local = write.prj.get_value(&prj_top_ipn).unwrap().clone();
+        if let Some(ver) = prj_top_local.get_ver_mut("1.0") {
+            if !ver.subprjs.iter().any(|s| s.ipn == prj_a_ipn as i32) {
+                ver.subprjs.push(Subprj { ipn: prj_a_ipn as i32, version: "1.0".to_string(), q: 2 });
+            }
+        }
+        write.prj.edit(&prj_top_ipn, &prj_top_local);
+        write.prj.edit_remote(client, &config, &token, &prj_top_ipn);
+    }
+
+    /* Call get_all_parts_for_prjver on top project */
+    let top_ver = {
+        let read = cache.read().unwrap();
+        let top = read.prj.get_value(&prj_top_ipn).unwrap();
+        top.get_ver("1.0").expect("top project should have version 1.0").clone()
+    };
+
+    let items = analytics::get_all_parts_for_prjver(&cache, &top_ver);
+    println!("(items={}) ", items.len());
+    assert!(!items.is_empty(), "expected items, got none");
+
+    let found = items.iter().find(|i| i.ipn == part_ipn);
+    assert!(found.is_some(), "part ipn={} not found in items", part_ipn);
+    assert_eq!(found.unwrap().q, 30, "expected q=30, got q={}", found.unwrap().q);
+
+    /* Cleanup */
+    cache.write().unwrap().bom.rm_remote(client, &config, &token, &bom_b_ipn);
+    if created_part {
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &part_ipn);
+    }
 }

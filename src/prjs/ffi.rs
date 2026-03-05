@@ -469,6 +469,36 @@ pub extern "C" fn prj_get_version_subprjs_versions( ptr: *mut *mut prjs::Prj, ve
 }
 
 #[no_mangle]
+pub extern "C" fn prj_get_version_subprjs_quantities( ptr: *mut *mut prjs::Prj, version: *const c_char, quantities: *mut *mut u64 ) -> usize {
+    unsafe {
+        if ptr.is_null() || (*ptr).is_null() || version.is_null() || quantities.is_null() {
+            return 0;
+        }
+    }
+
+    let prj_ref: &prjs::Prj;
+    unsafe{
+        prj_ref = &**ptr;
+    }
+
+    let version_string = ffi_string::const_cchar_to_string(version);
+
+    let qty_vec: Vec<u64> = match prj_ref.get_all_subprj_quantities(&version_string) {
+        Some(v) => v.into_iter().map(|x| x as u64).collect(),
+        None => {
+            return 0;
+        }
+    };
+
+    let retval = ffi_string::vec_to_ptr(qty_vec);
+    unsafe {
+        *quantities = retval.0;
+    }
+
+    return retval.1;
+}
+
+#[no_mangle]
 pub extern "C" fn prj_version_add_subprj(ptr: *mut *mut prjs::Prj, prj_version: *const c_char, sub_version: *const c_char, ipn: u64, q: u64) -> bool {
     unsafe {
         if ptr.is_null() || (*ptr).is_null() {
@@ -898,6 +928,37 @@ mod tests {
 
         /* Should still have 1 subproject (not doubled) */
         assert_eq!(prj_get_version_subprjs_len(dptr, v1), 1);
+
+        free_prj(dptr);
+    }
+
+    #[test]
+    fn ffi_prj_subprj_quantities() {
+        let prj = prjs::Prj::new(1, "QtyTest", "PN", Some(vec![
+            prjs::PrjVersion::new("v1", "Author", None, None),
+        ]));
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(prj))));
+
+        let v1 = std::ffi::CString::new("v1").unwrap().into_raw();
+        let sv1 = std::ffi::CString::new("s1").unwrap().into_raw();
+        let sv2 = std::ffi::CString::new("s2").unwrap().into_raw();
+
+        assert!(prj_version_add_subprj(dptr, v1, sv1, 100, 3));
+        assert!(prj_version_add_subprj(dptr, v1, sv2, 200, 7));
+
+        let mut qtys: *mut u64 = ptr::null_mut();
+        let len = prj_get_version_subprjs_quantities(dptr, v1, &mut qtys);
+        assert_eq!(len, 2);
+        assert!(!qtys.is_null());
+
+        unsafe {
+            let slice = std::slice::from_raw_parts(qtys, len);
+            assert_eq!(slice[0], 3);
+            assert_eq!(slice[1], 7);
+        }
+
+        /* Null safety */
+        assert_eq!(prj_get_version_subprjs_quantities(ptr::null_mut(), v1, &mut qtys), 0);
 
         free_prj(dptr);
     }

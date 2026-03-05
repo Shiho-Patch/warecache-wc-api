@@ -118,6 +118,10 @@ impl PrjVersion {
         self.subprjs.iter().map(|x| x.version.clone() ).collect()
     }
 
+    pub fn get_all_subprj_quantities( &self ) -> Vec<i32> {
+        self.subprjs.iter().map(|x| x.q ).collect()
+    }
+
     pub fn get_subprj_from_idx( &self, idx: usize) -> Subprj {
         return self.subprjs[idx].clone();
     }
@@ -287,6 +291,13 @@ impl Prj {
     pub fn get_all_subprj_versions( &self, ver: &str) -> Option<Vec<String>> {
         match self.get_ver(ver) {
             Some(v) => Some(v.get_all_subprj_versions()),
+            None => None
+        }
+    }
+
+    pub fn get_all_subprj_quantities( &self, ver: &str) -> Option<Vec<i32>> {
+        match self.get_ver(ver) {
+            Some(v) => Some(v.get_all_subprj_quantities()),
             None => None
         }
     }
@@ -606,6 +617,29 @@ mod tests {
 
         pv.rm_subprj(200, "s1");
         assert_eq!(pv.get_total_subprjs(), 0);
+    }
+
+    #[test]
+    fn test_prj_version_subprj_quantities() {
+        let mut pv = PrjVersion::new("1.0", "A", None, None);
+        pv.add_subprj(Subprj { ipn: 100, version: "s1".into(), q: 3 });
+        pv.add_subprj(Subprj { ipn: 200, version: "s2".into(), q: 7 });
+
+        let qtys = pv.get_all_subprj_quantities();
+        assert_eq!(qtys, vec![3, 7]);
+    }
+
+    #[test]
+    fn test_prj_get_all_subprj_quantities() {
+        let sub1 = Subprj { ipn: 10, version: "v1".into(), q: 2 };
+        let sub2 = Subprj { ipn: 20, version: "v1".into(), q: 5 };
+        let prj = Prj::new(1, "P", "PN", Some(vec![
+            PrjVersion::new("v1", "A", None, Some(vec![sub1, sub2])),
+        ]));
+
+        let qtys = prj.get_all_subprj_quantities("v1").unwrap();
+        assert_eq!(qtys, vec![2, 5]);
+        assert!(prj.get_all_subprj_quantities("nonexistent").is_none());
     }
 
     // -- Prj wrapper methods --

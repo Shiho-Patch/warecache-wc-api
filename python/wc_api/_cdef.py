@@ -218,6 +218,10 @@ uintptr_t prj_get_version_subprjs_versions(struct Prj **ptr,
                                            const char *version,
                                            char ***versions_out);
 
+uintptr_t prj_get_version_subprjs_quantities(struct Prj **ptr,
+                                              const char *version,
+                                              uint64_t **quantities);
+
 bool prj_version_add_subprj(struct Prj **ptr,
                             const char *prj_version,
                             const char *sub_version,
@@ -899,6 +903,10 @@ uintptr_t get_all_parts_for_prjver(struct DataCache **ptr,
                                    struct Prj **prj,
                                    const char *version,
                                    struct Item ****items);
+
+struct Bom** get_composite_bom_for_prjver(struct DataCache **ptr,
+                                          struct Prj **prj,
+                                          const char *version);
 
 double cache_prj_get_optimal_cost(struct DataCache **ptr,
                                   struct Prj **prj,

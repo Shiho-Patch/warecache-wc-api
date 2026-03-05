@@ -26,7 +26,10 @@ impl DataCache {
         // Read lock released before network call
         match api::changelog::get_since(&self.client, &config, &token, since) {
             Ok(entries) => !entries.is_empty(),
-            Err(_) => false
+            Err(_) => {
+                self.invalidate_login();
+                false
+            }
         }
     }
 
@@ -54,7 +57,10 @@ impl DataCache {
 
         let entries = match api::changelog::get_since(&self.client, &config, &token, since) {
             Ok(v) => v,
-            Err(_) => return false
+            Err(_) => {
+                self.invalidate_login();
+                return false;
+            }
         };
 
         if entries.is_empty() {
