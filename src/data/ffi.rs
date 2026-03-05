@@ -3354,6 +3354,8 @@ pub extern "C" fn cache_add_distributor(
         id: 0,
         name: name_str.clone(),
         plugin: plugin_str,
+        plugin_enabled: false,
+        last_synced: None,
     };
 
     let client = cache_ref.client();
@@ -3394,6 +3396,360 @@ pub extern "C" fn cache_rm_distributor(
     };
 
     cache_ref.write().unwrap().distributors.rm_remote(client, &config, &token, &name_str)
+}
+
+/// Read all distributors from the local cache.
+#[no_mangle]
+pub extern "C" fn cache_get_all_distributors(
+    ptr: *mut *mut data::DataCache,
+    dists_out: *mut *mut *mut *mut api::distributor::Distributor,
+) -> usize {
+    if ptr.is_null() || dists_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let dists = cache_ref.read().unwrap().distributors.values();
+    let retval = ffi_string::vec_to_tptr::<api::distributor::Distributor>(dists);
+    unsafe {
+        *dists_out = retval.0;
+    }
+    retval.1
+}
+
+/// Read a single distributor from the local cache by name.
+#[no_mangle]
+pub extern "C" fn cache_get_distributor(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+) -> *mut *mut api::distributor::Distributor {
+    if ptr.is_null() || name.is_null() {
+        return ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+
+    if let Some(dist) = cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        return Box::into_raw(Box::new(Box::into_raw(Box::new(dist.clone()))));
+    }
+
+    ptr::null_mut()
+}
+
+/// Get field mappings for a distributor (looks up id from cache, calls API).
+#[no_mangle]
+pub extern "C" fn cache_get_field_mappings(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    out: *mut *mut *mut *mut api::distributor::FieldMap,
+) -> usize {
+    if ptr.is_null() || dist_name.is_null() || out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return 0,
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0,
+    };
+
+    match api::distributor::get_field_mappings(client, &config, &token, dist_id) {
+        Ok(mappings) => {
+            let retval = ffi_string::vec_to_tptr::<api::distributor::FieldMap>(mappings);
+            unsafe { *out = retval.0; }
+            retval.1
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Get field mappings for a distributor filtered by part type id.
+#[no_mangle]
+pub extern "C" fn cache_get_field_mappings_by_ptype(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    ptype_id: i32,
+    out: *mut *mut *mut *mut api::distributor::FieldMap,
+) -> usize {
+    if ptr.is_null() || dist_name.is_null() || out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return 0,
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0,
+    };
+
+    match api::distributor::get_field_mappings_by_ptype(client, &config, &token, dist_id, ptype_id) {
+        Ok(mappings) => {
+            let retval = ffi_string::vec_to_tptr::<api::distributor::FieldMap>(mappings);
+            unsafe { *out = retval.0; }
+            retval.1
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Create a single field mapping for a distributor.
+#[no_mangle]
+pub extern "C" fn cache_create_field_mapping(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    ptype: *const c_char,
+    dist_field: *const c_char,
+    wc_field: *const c_char,
+) -> bool {
+    if ptr.is_null() || dist_name.is_null() || ptype.is_null() || dist_field.is_null() || wc_field.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return false,
+    };
+
+    let mapping = api::distributor::NewFieldMap {
+        ptype: ffi_string::const_cchar_to_string(ptype),
+        dist_field_name: ffi_string::const_cchar_to_string(dist_field),
+        wc_field_name: ffi_string::const_cchar_to_string(wc_field),
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false,
+    };
+
+    api::distributor::create_field_mappings(client, &config, &token, dist_id, &vec![mapping]).is_ok()
+}
+
+/// Create multiple field mappings for a distributor (parallel arrays).
+#[no_mangle]
+pub extern "C" fn cache_create_field_mappings(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    ptypes: *const *const c_char,
+    dist_fields: *const *const c_char,
+    wc_fields: *const *const c_char,
+    count: usize,
+    out: *mut *mut *mut *mut api::distributor::FieldMap,
+) -> usize {
+    if ptr.is_null() || dist_name.is_null() || ptypes.is_null() || dist_fields.is_null() || wc_fields.is_null() || out.is_null() || count == 0 {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return 0,
+    };
+
+    let mut mappings = Vec::with_capacity(count);
+    for i in 0..count {
+        unsafe {
+            mappings.push(api::distributor::NewFieldMap {
+                ptype: ffi_string::const_cchar_to_string(*ptypes.add(i)),
+                dist_field_name: ffi_string::const_cchar_to_string(*dist_fields.add(i)),
+                wc_field_name: ffi_string::const_cchar_to_string(*wc_fields.add(i)),
+            });
+        }
+    }
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0,
+    };
+
+    match api::distributor::create_field_mappings(client, &config, &token, dist_id, &mappings) {
+        Ok(created) => {
+            let retval = ffi_string::vec_to_tptr::<api::distributor::FieldMap>(created);
+            unsafe { *out = retval.0; }
+            retval.1
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Delete a field mapping for a distributor.
+#[no_mangle]
+pub extern "C" fn cache_delete_field_mapping(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    ptype: *const c_char,
+    dist_field: *const c_char,
+) -> bool {
+    if ptr.is_null() || dist_name.is_null() || ptype.is_null() || dist_field.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return false,
+    };
+
+    let ptype_str = ffi_string::const_cchar_to_string(ptype);
+    let dist_field_str = ffi_string::const_cchar_to_string(dist_field);
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false,
+    };
+
+    api::distributor::delete_field_mapping(client, &config, &token, dist_id, &ptype_str, &dist_field_str).is_ok()
+}
+
+/// Discover fields for a distributor.
+#[no_mangle]
+pub extern "C" fn cache_discover_fields(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    out: *mut *mut *mut *mut api::distributor::DiscoveryResult,
+) -> usize {
+    if ptr.is_null() || dist_name.is_null() || out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return 0,
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0,
+    };
+
+    match api::distributor::discover_fields(client, &config, &token, dist_id) {
+        Ok(results) => {
+            let retval = ffi_string::vec_to_tptr::<api::distributor::DiscoveryResult>(results);
+            unsafe { *out = retval.0; }
+            retval.1
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Trigger sync for a distributor.
+#[no_mangle]
+pub extern "C" fn cache_trigger_sync(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+) -> bool {
+    if ptr.is_null() || dist_name.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return false,
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false,
+    };
+
+    api::distributor::trigger_sync(client, &config, &token, dist_id).is_ok()
 }
 
 // ─── Production Orders ──────────────────────────────────────

@@ -560,6 +560,8 @@ fn test_integration_sync_distributors() {
         id: 0,
         name: "RustSyncDist".to_string(),
         plugin: "none".to_string(),
+        plugin_enabled: false,
+        last_synced: None,
     };
     let created = cache_a.write().unwrap().distributors
         .add_remote(client, &config, &token, &dist.name.clone(), &dist).is_some();
@@ -589,6 +591,8 @@ fn test_integration_distributor_crud() {
         id: 0,
         name: "RustCrudDist".to_string(),
         plugin: "none".to_string(),
+        plugin_enabled: false,
+        last_synced: None,
     };
     let result = cache.write().unwrap().distributors
         .add_remote(client, &config, &token, &dist.name.clone(), &dist);

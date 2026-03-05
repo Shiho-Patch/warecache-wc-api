@@ -9,6 +9,7 @@ pub mod sensor;
 pub mod container;
 pub mod auth;
 pub mod distributor;
+pub mod distributor_ffi;
 pub mod production;
 pub mod changelog;
 pub mod part_type;

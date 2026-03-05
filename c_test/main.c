@@ -7657,6 +7657,205 @@ bool test_integration_batch_production_sources(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Distributor Type Tests (no server required)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_distributor_null_safety(void) {
+    /* All Distributor getters with NULL */
+    if (distributor_get_id(NULL) != -1) return false;
+    if (distributor_get_name(NULL) != NULL) return false;
+    if (distributor_get_plugin(NULL) != NULL) return false;
+    if (distributor_get_plugin_enabled(NULL) != false) return false;
+    if (distributor_get_last_synced(NULL) != NULL) return false;
+    if (free_distributor(NULL) != false) return false;
+    if (free_distributor_vec(NULL, 0) != false) return false;
+    return true;
+}
+
+bool test_field_map_null_safety(void) {
+    if (field_map_get_dist_id(NULL) != -1) return false;
+    if (field_map_get_dist_name(NULL) != NULL) return false;
+    if (field_map_get_ptype_id(NULL) != -1) return false;
+    if (field_map_get_ptype_name(NULL) != NULL) return false;
+    if (field_map_get_dist_field_name(NULL) != NULL) return false;
+    if (field_map_get_wc_field_name(NULL) != NULL) return false;
+    if (free_field_map(NULL) != false) return false;
+    if (free_field_map_vec(NULL, 0) != false) return false;
+    return true;
+}
+
+bool test_discovery_result_null_safety(void) {
+    if (discovery_result_get_ptype_name(NULL) != NULL) return false;
+    if (discovery_result_get_ptype_id(NULL) != -1) return false;
+    char **out = NULL;
+    if (discovery_result_get_dist_fields(NULL, &out) != 0) return false;
+    if (discovery_result_get_wc_fields(NULL, &out) != 0) return false;
+    if (discovery_result_get_mapping(NULL, NULL) != NULL) return false;
+    if (discovery_result_get_mapping_count(NULL) != 0) return false;
+    if (free_discovery_result(NULL) != false) return false;
+    if (free_discovery_result_vec(NULL, 0) != false) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Distributor Integration Tests (server required)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_integration_distributor_getters(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Add a test distributor */
+    if (!cache_add_distributor(cache, "TestDistGetters", "none")) {
+        /* May already exist — check */
+        char **names = NULL;
+        size_t n = cache_get_distributor_names(cache, &names);
+        bool found = false;
+        for (size_t i = 0; i < n; i++) {
+            if (strcmp(names[i], "TestDistGetters") == 0) found = true;
+        }
+        if (n > 0) free_string_vec(names, n);
+        if (!found) {
+            printf("cache_add_distributor failed\n");
+            free_cache(cache);
+            return false;
+        }
+    }
+
+    /* Get all distributors via new function */
+    Distributor ***dists = NULL;
+    size_t ndists = cache_get_all_distributors(cache, &dists);
+    if (ndists == 0 || dists == NULL) {
+        printf("cache_get_all_distributors returned 0\n");
+        cache_rm_distributor(cache, "TestDistGetters");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Find our test distributor and verify getters */
+    bool found = false;
+    for (size_t i = 0; i < ndists; i++) {
+        char **name = distributor_get_name(dists[i]);
+        if (name != NULL && strcmp(*name, "TestDistGetters") == 0) {
+            found = true;
+            free_string(name);
+
+            int32_t id = distributor_get_id(dists[i]);
+            if (id <= 0) {
+                printf("distributor_get_id returned %d\n", id);
+                free_distributor_vec(dists, ndists);
+                cache_rm_distributor(cache, "TestDistGetters");
+                free_cache(cache);
+                return false;
+            }
+
+            char **plugin = distributor_get_plugin(dists[i]);
+            if (plugin == NULL) {
+                printf("distributor_get_plugin returned NULL\n");
+                free_distributor_vec(dists, ndists);
+                cache_rm_distributor(cache, "TestDistGetters");
+                free_cache(cache);
+                return false;
+            }
+            printf("(id=%d plugin=%s enabled=%d) ", id, *plugin,
+                   distributor_get_plugin_enabled(dists[i]));
+            free_string(plugin);
+
+            /* last_synced may be NULL for a new distributor */
+            char **synced = distributor_get_last_synced(dists[i]);
+            if (synced != NULL) free_string(synced);
+
+            break;
+        } else if (name != NULL) {
+            free_string(name);
+        }
+    }
+    free_distributor_vec(dists, ndists);
+
+    if (!found) {
+        printf("TestDistGetters not found in get_all_distributors\n");
+        cache_rm_distributor(cache, "TestDistGetters");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Also test cache_get_distributor by name */
+    Distributor **single = cache_get_distributor(cache, "TestDistGetters");
+    if (single == NULL) {
+        printf("cache_get_distributor returned NULL\n");
+        cache_rm_distributor(cache, "TestDistGetters");
+        free_cache(cache);
+        return false;
+    }
+    char **single_name = distributor_get_name(single);
+    if (single_name == NULL || strcmp(*single_name, "TestDistGetters") != 0) {
+        printf("cache_get_distributor name mismatch\n");
+        if (single_name) free_string(single_name);
+        free_distributor(single);
+        cache_rm_distributor(cache, "TestDistGetters");
+        free_cache(cache);
+        return false;
+    }
+    free_string(single_name);
+    free_distributor(single);
+
+    /* Clean up */
+    cache_rm_distributor(cache, "TestDistGetters");
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_distributor_field_ops(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create test distributor */
+    if (!cache_add_distributor(cache, "TestDistFieldOps", "none")) {
+        char **names = NULL;
+        size_t n = cache_get_distributor_names(cache, &names);
+        bool found = false;
+        for (size_t i = 0; i < n; i++) {
+            if (strcmp(names[i], "TestDistFieldOps") == 0) found = true;
+        }
+        if (n > 0) free_string_vec(names, n);
+        if (!found) {
+            printf("cache_add_distributor failed\n");
+            free_cache(cache);
+            return false;
+        }
+    }
+
+    /* Discover fields — may return 0 if server has no plugin, that's OK */
+    DiscoveryResult ***disc = NULL;
+    size_t ndisc = cache_discover_fields(cache, "TestDistFieldOps", &disc);
+    printf("(discovered=%zu) ", ndisc);
+    if (ndisc > 0 && disc != NULL) {
+        /* Verify DiscoveryResult getters */
+        char **ptype_name = discovery_result_get_ptype_name(disc[0]);
+        if (ptype_name != NULL) {
+            printf("(ptype=%s) ", *ptype_name);
+            free_string(ptype_name);
+        }
+        int32_t ptype_id = discovery_result_get_ptype_id(disc[0]);
+        printf("(ptype_id=%d) ", ptype_id);
+
+        size_t mc = discovery_result_get_mapping_count(disc[0]);
+        printf("(mappings=%zu) ", mc);
+
+        free_discovery_result_vec(disc, ndisc);
+    }
+
+    /* Trigger sync — may fail if plugin is "none", that's expected */
+    bool sync_ok = cache_trigger_sync(cache, "TestDistFieldOps");
+    printf("(sync=%s) ", sync_ok ? "ok" : "skip");
+
+    /* Clean up */
+    cache_rm_distributor(cache, "TestDistFieldOps");
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Main — run all tests
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -7890,6 +8089,15 @@ int main(void) {
     RUN_TEST(test_integration_analytics_cost);
     RUN_TEST(test_integration_analytics_nested_subprj);
     RUN_TEST(test_integration_composite_bom);
+
+    printf("\n=== Distributor Type Tests ===\n");
+    RUN_TEST(test_distributor_null_safety);
+    RUN_TEST(test_field_map_null_safety);
+    RUN_TEST(test_discovery_result_null_safety);
+
+    printf("\n=== Integration: Distributor Getters & Field Ops ===\n");
+    RUN_TEST(test_integration_distributor_getters);
+    RUN_TEST(test_integration_distributor_field_ops);
 
     printf("\n=== Integration: Distributor Parts ===\n");
     RUN_TEST(test_integration_parts_from_dist);

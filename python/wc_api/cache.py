@@ -16,6 +16,7 @@ from .exceptions import WarecacheAPIError, WarecacheAuthError, WarecacheNotFound
 from .item import Item
 from .part import Part
 from .prj import Prj
+from .distributor import Distributor, DiscoveryResult, FieldMap
 from .production import OrderSource, ProducedProject, ProductionOrder
 from .sensor import Sensor
 from .api_token import ApiTokenRequest, ApiTokenResponse, ApiTokenInfo
@@ -891,6 +892,122 @@ class DataCache(OpaquePointer):
         self._check_alive()
         if not lib.cache_delete_order_source(self._ptr, string_to_ffi(name)):
             raise WarecacheAPIError(f"Failed to delete order source '{name}'")
+
+    # ========================================================================
+    # Distributors
+    # ========================================================================
+
+    def get_all_distributors(self) -> list[Distributor]:
+        self._check_alive()
+        out = ffi.new("struct Distributor ****")
+        length = lib.cache_get_all_distributors(self._ptr, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(Distributor(out[0][i], owned=True))
+        return result
+
+    def get_distributor(self, name: str) -> Distributor:
+        self._check_alive()
+        ptr = lib.cache_get_distributor(self._ptr, string_to_ffi(name))
+        if ptr == ffi.NULL:
+            raise WarecacheNotFoundError(f"Distributor '{name}' not found")
+        return Distributor(ptr, owned=True)
+
+    def add_distributor(self, name: str, plugin: str) -> None:
+        self._check_alive()
+        if not lib.cache_add_distributor(self._ptr, string_to_ffi(name), string_to_ffi(plugin)):
+            raise WarecacheAPIError(f"Failed to add distributor '{name}'")
+
+    def remove_distributor(self, name: str) -> None:
+        self._check_alive()
+        if not lib.cache_rm_distributor(self._ptr, string_to_ffi(name)):
+            raise WarecacheAPIError(f"Failed to remove distributor '{name}'")
+
+    def get_field_mappings(self, dist_name: str) -> list[FieldMap]:
+        self._check_alive()
+        out = ffi.new("struct FieldMap ****")
+        length = lib.cache_get_field_mappings(self._ptr, string_to_ffi(dist_name), out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(FieldMap(out[0][i], owned=True))
+        return result
+
+    def get_field_mappings_by_ptype(self, dist_name: str, ptype_id: int) -> list[FieldMap]:
+        self._check_alive()
+        out = ffi.new("struct FieldMap ****")
+        length = lib.cache_get_field_mappings_by_ptype(self._ptr, string_to_ffi(dist_name), ptype_id, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(FieldMap(out[0][i], owned=True))
+        return result
+
+    def create_field_mapping(self, dist_name: str, ptype: str, dist_field: str, wc_field: str) -> None:
+        self._check_alive()
+        if not lib.cache_create_field_mapping(
+            self._ptr,
+            string_to_ffi(dist_name),
+            string_to_ffi(ptype),
+            string_to_ffi(dist_field),
+            string_to_ffi(wc_field),
+        ):
+            raise WarecacheAPIError(f"Failed to create field mapping for '{dist_name}'")
+
+    def create_field_mappings(self, dist_name: str, mappings: list[tuple[str, str, str]]) -> list[FieldMap]:
+        """Create multiple field mappings. Each mapping is (ptype, dist_field, wc_field)."""
+        self._check_alive()
+        n = len(mappings)
+        if n == 0:
+            return []
+        _refs: list[object] = []
+        ptypes_arr = ffi.new("const char*[]", n)
+        dist_fields_arr = ffi.new("const char*[]", n)
+        wc_fields_arr = ffi.new("const char*[]", n)
+        for i, (ptype, df, wf) in enumerate(mappings):
+            p = string_to_ffi(ptype); _refs.append(p); ptypes_arr[i] = p
+            d = string_to_ffi(df); _refs.append(d); dist_fields_arr[i] = d
+            w = string_to_ffi(wf); _refs.append(w); wc_fields_arr[i] = w
+        out = ffi.new("struct FieldMap ****")
+        length = lib.cache_create_field_mappings(
+            self._ptr, string_to_ffi(dist_name),
+            ptypes_arr, dist_fields_arr, wc_fields_arr, n, out,
+        )
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(FieldMap(out[0][i], owned=True))
+        return result
+
+    def delete_field_mapping(self, dist_name: str, ptype: str, dist_field: str) -> None:
+        self._check_alive()
+        if not lib.cache_delete_field_mapping(
+            self._ptr,
+            string_to_ffi(dist_name),
+            string_to_ffi(ptype),
+            string_to_ffi(dist_field),
+        ):
+            raise WarecacheAPIError(f"Failed to delete field mapping for '{dist_name}'")
+
+    def discover_fields(self, dist_name: str) -> list[DiscoveryResult]:
+        self._check_alive()
+        out = ffi.new("struct DiscoveryResult ****")
+        length = lib.cache_discover_fields(self._ptr, string_to_ffi(dist_name), out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(DiscoveryResult(out[0][i], owned=True))
+        return result
+
+    def trigger_sync(self, dist_name: str) -> bool:
+        self._check_alive()
+        return bool(lib.cache_trigger_sync(self._ptr, string_to_ffi(dist_name)))
 
     # ========================================================================
     # Production — Orders

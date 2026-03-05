@@ -14,6 +14,7 @@ from .exceptions import WarecacheAPIError, WarecacheAuthError, WarecacheNotFound
 from .item import Item
 from .part import Part, PartValidationResult, sort_parts_by_ipn, sort_parts_by_mfg, sort_parts_by_mpn, sort_parts_by_status
 from .prj import Prj
+from .distributor import Distributor, FieldMap, DiscoveryResult
 from .production import OrderSource, ProducedProject, ProductionOrder, StatusUpdate
 from .sensor import Sensor
 from .stock_history import PartStockHistory, PartStockHistoryEntry
@@ -35,6 +36,10 @@ __all__ = [
     "Item",
     "Sensor",
     "Container",
+    # Distributors
+    "Distributor",
+    "FieldMap",
+    "DiscoveryResult",
     # Production
     "OrderSource",
     "ProductionOrder",

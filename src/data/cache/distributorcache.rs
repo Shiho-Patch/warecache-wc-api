@@ -110,7 +110,11 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
     }
 
     fn get_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String) -> bool {
-        match distributor::get(client, config, token, key) {
+        let id = match self.get_value(key) {
+            Some(d) => d.id,
+            None => return false,
+        };
+        match distributor::get(client, config, token, id) {
             Ok(v) => self.add(&v.name, &v),
             Err(_) => false
         }
@@ -122,7 +126,11 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
     }
 
     fn update_local(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
-        let remote = match distributor::get(client, config, token, key) {
+        let id = match self.get_value(key) {
+            Some(d) => d.id,
+            None => return false,
+        };
+        let remote = match distributor::get(client, config, token, id) {
             Ok(v) => v,
             Err(_) => return false
         };
@@ -131,7 +139,11 @@ impl cache::RemoteConnection<String, Distributor> for DistributorCache {
     }
 
     fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
-        match distributor::rm(client, config, token, key) {
+        let id = match self.get_value(key) {
+            Some(d) => d.id,
+            None => return false,
+        };
+        match distributor::rm(client, config, token, id) {
             Ok(_) => {
                 self.rm(key);
                 return true;

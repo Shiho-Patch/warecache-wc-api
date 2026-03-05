@@ -737,33 +737,28 @@ class TestCacheProductionCrud:
 @pytest.mark.integration
 class TestCacheDistributorCrud:
     def test_add_and_remove_distributor(self, auth_cache):
-        from wc_api._ffi import lib
-        from wc_api._memory import string_to_ffi, string_vec_from_ffi
-        from wc_api._ffi import ffi
-
-        # Use FFI directly since cache.py may not expose distributor methods
-        if not lib.cache_add_distributor(auth_cache.raw, string_to_ffi("PyTestDist"), string_to_ffi("none")):
-            # May already exist, check
-            out = ffi.new("char***")
-            n = lib.cache_get_distributor_names(auth_cache.raw, out)
-            names = string_vec_from_ffi(out, n)
-            if "PyTestDist" not in names:
-                pytest.skip("cache_add_distributor failed")
+        name = "PyTestDist"
+        try:
+            auth_cache.add_distributor(name, "none")
+        except WarecacheAPIError:
+            pass  # may already exist
 
         # Verify exists
-        out = ffi.new("char***")
-        n = lib.cache_get_distributor_names(auth_cache.raw, out)
-        names = string_vec_from_ffi(out, n)
-        assert "PyTestDist" in names
+        dists = auth_cache.get_all_distributors()
+        names = [d.name for d in dists]
+        for d in dists:
+            d.close()
+        assert name in names
 
         # Remove
-        assert lib.cache_rm_distributor(auth_cache.raw, string_to_ffi("PyTestDist"))
+        auth_cache.remove_distributor(name)
 
         # Verify gone
-        out2 = ffi.new("char***")
-        n2 = lib.cache_get_distributor_names(auth_cache.raw, out2)
-        names2 = string_vec_from_ffi(out2, n2)
-        assert "PyTestDist" not in names2
+        dists2 = auth_cache.get_all_distributors()
+        names2 = [d.name for d in dists2]
+        for d in dists2:
+            d.close()
+        assert name not in names2
 
 
 class TestRetrySmoke:
