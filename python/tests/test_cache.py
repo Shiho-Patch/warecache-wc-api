@@ -1041,6 +1041,7 @@ def _ensure_prj(cache, name: str, pn: str, version: str) -> Prj:
     return cache.get_prj(ipn)
 
 
+@pytest.mark.integration
 class TestCacheAnalytics:
     """Integration tests for analytics functions (server required)."""
 

@@ -112,6 +112,7 @@ python:test:
     - pip install python/dist/*.whl
     - cp -r python/tests /tmp/wc_api_tests
     - cp python/pyproject.toml /tmp/wc_api_tests/
+    - mkdir -p /tmp/tests/fixtures && cp tests/fixtures/* /tmp/tests/fixtures/
     - python -m pytest /tmp/wc_api_tests/ -v -m "not integration" --junitxml=$CI_PROJECT_DIR/tests/python-tests.xml || true
     - test -s $CI_PROJECT_DIR/tests/python-tests.xml && grep -q 'failures="0"' $CI_PROJECT_DIR/tests/python-tests.xml && grep -q 'errors="0"' $CI_PROJECT_DIR/tests/python-tests.xml
   artifacts:
@@ -153,6 +154,7 @@ python:test:integration:
     - pip install python/dist/*.whl
     - cp -r python/tests /tmp/wc_api_tests
     - cp python/pyproject.toml /tmp/wc_api_tests/
+    - mkdir -p /tmp/tests/fixtures && cp tests/fixtures/* /tmp/tests/fixtures/
     - python -m pytest /tmp/wc_api_tests/ -v -m "integration" --junitxml=$CI_PROJECT_DIR/tests/python-integration-tests.xml || true
     - test -s $CI_PROJECT_DIR/tests/python-integration-tests.xml && grep -q 'failures="0"' $CI_PROJECT_DIR/tests/python-integration-tests.xml && grep -q 'errors="0"' $CI_PROJECT_DIR/tests/python-integration-tests.xml
   artifacts:
