@@ -221,6 +221,7 @@ impl PartTypeDef {
                 id: -1,
                 name: name.to_string(),
                 total: 0,
+                parent_id: None,
                 info_keys,
             },
             parts: PartCache::new(name, nitems),
@@ -239,6 +240,10 @@ impl PartTypeDef {
 
     pub fn part_type_id(&self) -> i32 {
         self.meta.id
+    }
+
+    pub fn parent_id(&self) -> Option<i32> {
+        self.meta.parent_id
     }
 }
 

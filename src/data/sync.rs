@@ -106,6 +106,7 @@ impl DataCache {
             EntityType::Producedprojects => Self::apply_produced_project(inner, entry),
             EntityType::Sensorpos => Self::apply_sensor_pos(inner, client, config, token, entry),
             EntityType::Distributorparts => Self::apply_distributor_part(inner, client, config, token, entry),
+            _ => { /* New entity types not yet handled by incremental sync */ }
         }
     }
 

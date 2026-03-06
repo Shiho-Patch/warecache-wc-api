@@ -619,8 +619,21 @@ pub extern "C" fn cache_rm_part_type( ptr: *mut *mut data::DataCache, name: *con
     }
 
     let name_str = ffi_string::const_cchar_to_string(name);
-    cache_ref.write().unwrap().part_type.rm(&name_str);
 
+    if cache_ref.check_login() {
+        let client = cache_ref.client();
+        let config = cache_ref.get_config();
+        let token = match cache_ref.get_token() {
+            Some(t) => t,
+            None => {
+                cache_ref.write().unwrap().part_type.rm(&name_str);
+                return true;
+            }
+        };
+        return cache_ref.write().unwrap().part_type.rm_remote(client, &config, &token, &name_str);
+    }
+
+    cache_ref.write().unwrap().part_type.rm(&name_str);
     return true;
 }
 
@@ -702,6 +715,26 @@ pub extern "C" fn cache_get_part_type_id( ptr: *mut *mut data::DataCache, name: 
 
     let name_str = ffi_string::const_cchar_to_string(name);
     cache_ref.read().unwrap().part_type.get_part_type_id(&name_str).unwrap_or(-1)
+}
+
+/// Get the parent_id for a part type by name from the local cache.
+/// Returns -1 if the part type is not found or has no parent.
+#[no_mangle]
+pub extern "C" fn cache_get_part_type_parent_id( ptr: *mut *mut data::DataCache, name: *const c_char ) -> i32 {
+    if ptr.is_null() || name.is_null() {
+        return -1;
+    }
+
+    let cache_ref: &mut data::DataCache;
+    unsafe {
+        if (*ptr).is_null() {
+            return -1;
+        }
+        cache_ref = &mut **ptr;
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    cache_ref.read().unwrap().part_type.get_parent_id(&name_str).unwrap_or(-1)
 }
 
 #[no_mangle]
@@ -2699,6 +2732,84 @@ pub extern "C" fn cache_setup_container(
     }
 }
 
+/// Delete a container by serial number via the cache layer.
+#[no_mangle]
+pub extern "C" fn cache_delete_container(
+    ptr: *mut *mut data::DataCache,
+    sn: *const c_char,
+) -> bool {
+    if ptr.is_null() || sn.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        if (*ptr).is_null() { return false; }
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let sn_str = ffi_string::const_cchar_to_string(sn);
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    cache_ref.write().unwrap().container.delete_by_sn(client, &config, &token, &sn_str)
+}
+
+/// Edit a container's location by serial number via the cache layer.
+/// Returns the updated Container or null on failure.
+#[no_mangle]
+pub extern "C" fn cache_edit_container(
+    ptr: *mut *mut data::DataCache,
+    sn: *const c_char,
+    location: *const c_char,
+) -> *mut *mut containers::Container {
+    if ptr.is_null() || sn.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        if (*ptr).is_null() { return std::ptr::null_mut(); }
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return std::ptr::null_mut();
+    }
+
+    let sn_str = ffi_string::const_cchar_to_string(sn);
+    let loc = if !location.is_null() {
+        Some(ffi_string::const_cchar_to_string(location))
+    } else {
+        None
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return std::ptr::null_mut(),
+    };
+
+    match cache_ref.write().unwrap().container.edit_location(client, &config, &token, &sn_str, loc.as_deref()) {
+        Ok(updated) => {
+            Box::into_raw(Box::new(Box::into_raw(Box::new(updated))))
+        },
+        Err(e) => {
+            eprintln!("[wc-api] cache_edit_container: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn cache_dump_to_file( ptr: *mut *mut data::DataCache, filepath: *const c_char ) -> bool {
     if ptr.is_null() || filepath.is_null() {
@@ -3325,6 +3436,64 @@ pub extern "C" fn cache_delete_order_source(
     cache_ref.write().unwrap().production_sources.rm_remote(client, &config, &token, &name_str)
 }
 
+/// Edit an order source via the server API and update local cache.
+/// Returns the updated OrderSource or null on failure.
+#[no_mangle]
+pub extern "C" fn cache_edit_order_source(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+    new_name: *const c_char,
+    contact_info: *const c_char,
+) -> *mut *mut production::OrderSource {
+    if ptr.is_null() || name.is_null() || new_name.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        if (*ptr).is_null() { return std::ptr::null_mut(); }
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return std::ptr::null_mut();
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let new_name_str = ffi_string::const_cchar_to_string(new_name);
+    let ci = if !contact_info.is_null() {
+        Some(serde_json::Value::String(ffi_string::const_cchar_to_string(contact_info)))
+    } else {
+        None
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return std::ptr::null_mut(),
+    };
+
+    let edit = production::NewOrderSource { name: new_name_str.clone(), contact_info: ci };
+    match api::production::edit_source(client, &config, &token, &name_str, &edit) {
+        Ok(updated) => {
+            let mut cache = cache_ref.write().unwrap();
+            if name_str != new_name_str {
+                cache.production_sources.rm(&name_str);
+                cache.production_sources.add(&new_name_str, &updated);
+            } else {
+                cache.production_sources.edit(&name_str, &updated);
+            }
+            drop(cache);
+            Box::into_raw(Box::new(Box::into_raw(Box::new(updated))))
+        },
+        Err(e) => {
+            eprintln!("[wc-api] cache_edit_order_source: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 // ─── Distributors ───────────────────────────────────────────
 
 /// Create a new distributor via the cache layer (updates local cache + remote).
@@ -3356,6 +3525,7 @@ pub extern "C" fn cache_add_distributor(
         plugin: plugin_str,
         plugin_enabled: false,
         last_synced: None,
+        part_types: Vec::new(),
     };
 
     let client = cache_ref.client();
@@ -3396,6 +3566,78 @@ pub extern "C" fn cache_rm_distributor(
     };
 
     cache_ref.write().unwrap().distributors.rm_remote(client, &config, &token, &name_str)
+}
+
+/// Edit a distributor via the server API and update local cache.
+/// part_types: array of C strings (nullable if nptypes==0), nptypes: length.
+/// plugin: nullable C string (NULL = don't change). plugin_enabled: -1 = don't change, 0 = false, 1 = true.
+/// Returns the updated Distributor or null on failure.
+#[no_mangle]
+pub extern "C" fn cache_edit_distributor(
+    ptr: *mut *mut data::DataCache,
+    name: *const c_char,
+    part_types: *const *const c_char,
+    nptypes: usize,
+    plugin: *const c_char,
+    plugin_enabled: i32,
+) -> *mut *mut api::distributor::Distributor {
+    if ptr.is_null() || name.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        if (*ptr).is_null() { return std::ptr::null_mut(); }
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return std::ptr::null_mut();
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(name);
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return std::ptr::null_mut()
+    };
+
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return std::ptr::null_mut()
+    };
+
+    let pt = if nptypes > 0 && !part_types.is_null() {
+        let mut v = Vec::with_capacity(nptypes);
+        for i in 0..nptypes {
+            unsafe {
+                let s = *part_types.add(i);
+                if s.is_null() { return std::ptr::null_mut(); }
+                v.push(ffi_string::const_cchar_to_string(s));
+            }
+        }
+        Some(v)
+    } else if nptypes == 0 && !part_types.is_null() {
+        Some(vec![])
+    } else {
+        None
+    };
+
+    let pl = if !plugin.is_null() { Some(ffi_string::const_cchar_to_string(plugin)) } else { None };
+    let pe = match plugin_enabled { 0 => Some(false), 1 => Some(true), _ => None };
+
+    let edit = api::distributor::EditDistributor { part_types: pt, plugin: pl, plugin_enabled: pe };
+    match api::distributor::edit(client, &config, &token, dist_id, &edit) {
+        Ok(updated) => {
+            cache_ref.write().unwrap().distributors.edit(&name_str, &updated);
+            Box::into_raw(Box::new(Box::into_raw(Box::new(updated))))
+        },
+        Err(e) => {
+            eprintln!("[wc-api] cache_edit_distributor: {}", e);
+            std::ptr::null_mut()
+        }
+    }
 }
 
 /// Read all distributors from the local cache.
@@ -3674,6 +3916,58 @@ pub extern "C" fn cache_delete_field_mapping(
     api::distributor::delete_field_mapping(client, &config, &token, dist_id, &ptype_str, &dist_field_str).is_ok()
 }
 
+/// Edit a field mapping for a distributor.
+/// Returns the updated FieldMap or null on failure.
+#[no_mangle]
+pub extern "C" fn cache_edit_field_mapping(
+    ptr: *mut *mut data::DataCache,
+    dist_name: *const c_char,
+    ptype: *const c_char,
+    dist_field: *const c_char,
+    wc_field: *const c_char,
+) -> *mut *mut api::distributor::FieldMap {
+    if ptr.is_null() || dist_name.is_null() || ptype.is_null() || dist_field.is_null() || wc_field.is_null() {
+        return std::ptr::null_mut();
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        if (*ptr).is_null() { return std::ptr::null_mut(); }
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return std::ptr::null_mut();
+    }
+
+    let name_str = ffi_string::const_cchar_to_string(dist_name);
+    let dist_id = match cache_ref.read().unwrap().distributors.get_value(&name_str) {
+        Some(d) => d.id,
+        None => return std::ptr::null_mut(),
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return std::ptr::null_mut(),
+    };
+
+    let edit = api::distributor::EditFieldMappingRequest {
+        ptype: ffi_string::const_cchar_to_string(ptype),
+        dist_field_name: ffi_string::const_cchar_to_string(dist_field),
+        wc_field_name: ffi_string::const_cchar_to_string(wc_field),
+    };
+
+    match api::distributor::edit_field_mapping(client, &config, &token, dist_id, &edit) {
+        Ok(fm) => Box::into_raw(Box::new(Box::into_raw(Box::new(fm)))),
+        Err(e) => {
+            eprintln!("[wc-api] cache_edit_field_mapping: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 /// Discover fields for a distributor.
 #[no_mangle]
 pub extern "C" fn cache_discover_fields(
@@ -3826,7 +4120,10 @@ pub extern "C" fn cache_create_order(
     quantities: *const i32,
     nlines: usize,
 ) -> bool {
-    if ptr.is_null() || requestor.is_null() || mpns.is_null() || versions.is_null() || quantities.is_null() {
+    if ptr.is_null() || requestor.is_null() {
+        return false;
+    }
+    if nlines > 0 && (mpns.is_null() || versions.is_null() || quantities.is_null()) {
         return false;
     }
 
@@ -4075,6 +4372,213 @@ pub extern "C" fn cache_produced_complete(
         cache_ref.write().unwrap().produced_projects.update_local(client, &config, &token, &id);
     }
     result
+}
+
+/// Search parts by MPN across all part types.
+/// Returns a vector of matching parts via out-param, count as return value.
+#[no_mangle]
+pub extern "C" fn cache_search_parts_by_mpn(
+    ptr: *mut *mut data::DataCache,
+    mpn: *const c_char,
+    parts_out: *mut *mut *mut *mut parts::Part,
+) -> usize {
+    if ptr.is_null() || mpn.is_null() || parts_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let mpn_str = ffi_string::const_cchar_to_string(mpn);
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    match api::part::search_by_mpn(client, &config, &token, &mpn_str) {
+        Ok(found) => {
+            let retval = ffi_string::vec_to_tptr::<parts::Part>(found);
+            unsafe {
+                *parts_out = retval.0;
+            }
+            retval.1
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Get the status of a production order.
+/// Returns the status as an i32 (0=Draft..5=Cancelled), -1 on error.
+#[no_mangle]
+pub extern "C" fn cache_get_order_status(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+) -> i32 {
+    if ptr.is_null() {
+        return -1;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return -1;
+    }
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return -1
+    };
+
+    match api::production::get_order_status(client, &config, &token, id) {
+        Ok(resp) => match resp.status {
+            production::ProductionStatus::Draft => 0,
+            production::ProductionStatus::Pending => 1,
+            production::ProductionStatus::Confirmed => 2,
+            production::ProductionStatus::InProgress => 3,
+            production::ProductionStatus::Completed => 4,
+            production::ProductionStatus::Cancelled => 5,
+        },
+        Err(_) => -1,
+    }
+}
+
+/// Get orphaned produced projects (completed items on cancelled orders).
+/// Returns a vector via out-param, count as return value.
+#[no_mangle]
+pub extern "C" fn cache_get_orphaned_produced(
+    ptr: *mut *mut data::DataCache,
+    produced_out: *mut *mut *mut *mut production::ProducedProject,
+) -> usize {
+    if ptr.is_null() || produced_out.is_null() {
+        return 0;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return 0;
+    }
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return 0
+    };
+
+    match api::production::get_orphaned_produced(client, &config, &token) {
+        Ok(orphaned) => {
+            let retval = ffi_string::vec_to_tptr::<production::ProducedProject>(orphaned);
+            unsafe {
+                *produced_out = retval.0;
+            }
+            retval.1
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Reassign a completed produced project to a different order.
+/// Returns true on success, false on failure.
+#[no_mangle]
+pub extern "C" fn cache_reassign_produced(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+    new_order_id: i32,
+) -> bool {
+    if ptr.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::production::reassign_produced(client, &config, &token, id, new_order_id) {
+        Ok(updated) => {
+            // Update both the old and new order caches, plus the produced item
+            let old_order_id = cache_ref.read().unwrap().produced_projects.get_value(&id)
+                .map(|p| p.order_id);
+            cache_ref.write().unwrap().produced_projects.add(&updated.id, &updated);
+            if let Some(oid) = old_order_id {
+                cache_ref.write().unwrap().production_orders.update_local(client, &config, &token, &oid);
+            }
+            cache_ref.write().unwrap().production_orders.update_local(client, &config, &token, &new_order_id);
+            true
+        },
+        Err(_) => false,
+    }
+}
+
+/// Update production order lines (Draft orders only).
+/// Returns true on success, false on failure.
+#[no_mangle]
+pub extern "C" fn cache_update_order_lines(
+    ptr: *mut *mut data::DataCache,
+    id: i32,
+    lines_json: *const c_char,
+) -> bool {
+    if ptr.is_null() || lines_json.is_null() {
+        return false;
+    }
+
+    let cache_ref: &data::DataCache;
+    unsafe {
+        cache_ref = & **ptr;
+    }
+
+    if !cache_ref.check_login() {
+        return false;
+    }
+
+    let json_str = ffi_string::const_cchar_to_string(lines_json);
+    let update: production::LinesUpdate = match serde_json::from_str(&json_str) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+
+    let client = cache_ref.client();
+    let config = cache_ref.read().unwrap().config.clone();
+    let token = match cache_ref.read().unwrap().token.clone() {
+        Some(t) => t,
+        None => return false
+    };
+
+    match api::production::update_order_lines(client, &config, &token, id, &update) {
+        Ok(updated_order) => {
+            cache_ref.write().unwrap().production_orders.add(&updated_order.id, &updated_order);
+            true
+        },
+        Err(_) => false,
+    }
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -5078,6 +5582,209 @@ mod tests{
         assert!(free_cache(cache2));
         assert!(free_cache(cache));
         let _ = std::fs::remove_file("/tmp/wc_ffi_test_cache_dump.json");
+    }
+
+    /* ── cache_get_part_type_parent_id ─────────────────────────── */
+
+    #[test]
+    fn cache_get_part_type_parent_id_null_safety(){
+        assert_eq!(cache_get_part_type_parent_id(std::ptr::null_mut(), std::ptr::null()), -1);
+    }
+
+    #[test]
+    fn cache_get_part_type_parent_id_not_found(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let name = std::ffi::CString::new("nonexistent").unwrap();
+        assert_eq!(cache_get_part_type_parent_id(dc_ptr, name.as_ptr()), -1);
+    }
+
+    #[test]
+    fn cache_get_part_type_parent_id_no_parent(){
+        let dc = setup_cache();
+        dc.write().unwrap().part_type.new_ptype("opamp", Vec::new(), Some(10));
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let name = std::ffi::CString::new("opamp").unwrap();
+        assert_eq!(cache_get_part_type_parent_id(dc_ptr, name.as_ptr()), -1);
+    }
+
+    #[test]
+    fn cache_get_part_type_parent_id_with_parent(){
+        let dc = setup_cache();
+        {
+            let mut w = dc.write().unwrap();
+            w.part_type.new_ptype("opamp", Vec::new(), Some(10));
+            /* Set parent_id on the meta */
+            let ptd = w.part_type.get_mut_value(&"opamp".to_string()).unwrap();
+            ptd.meta.parent_id = Some(42);
+        }
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let name = std::ffi::CString::new("opamp").unwrap();
+        assert_eq!(cache_get_part_type_parent_id(dc_ptr, name.as_ptr()), 42);
+    }
+
+    /* ── cache_search_parts_by_mpn ─────────────────────────────── */
+
+    #[test]
+    fn cache_search_parts_by_mpn_null_safety(){
+        let mut out: *mut *mut *mut parts::Part = std::ptr::null_mut();
+        assert_eq!(cache_search_parts_by_mpn(std::ptr::null_mut(), std::ptr::null(), &mut out), 0);
+    }
+
+    #[test]
+    fn cache_search_parts_by_mpn_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mpn = std::ffi::CString::new("LM358").unwrap();
+        let mut out: *mut *mut *mut parts::Part = std::ptr::null_mut();
+        assert_eq!(cache_search_parts_by_mpn(dc_ptr, mpn.as_ptr(), &mut out), 0);
+    }
+
+    /* ── cache_get_order_status ─────────────────────────────────── */
+
+    #[test]
+    fn cache_get_order_status_null_safety(){
+        assert_eq!(cache_get_order_status(std::ptr::null_mut(), 1), -1);
+    }
+
+    #[test]
+    fn cache_get_order_status_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        assert_eq!(cache_get_order_status(dc_ptr, 1), -1);
+    }
+
+    /* ── cache_get_orphaned_produced ────────────────────────────── */
+
+    #[test]
+    fn cache_get_orphaned_produced_null_safety(){
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        assert_eq!(cache_get_orphaned_produced(std::ptr::null_mut(), &mut out), 0);
+    }
+
+    #[test]
+    fn cache_get_orphaned_produced_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let mut out: *mut *mut *mut production::ProducedProject = std::ptr::null_mut();
+        assert_eq!(cache_get_orphaned_produced(dc_ptr, &mut out), 0);
+    }
+
+    /* ── cache_reassign_produced ────────────────────────────────── */
+
+    #[test]
+    fn cache_reassign_produced_null_safety(){
+        assert!(!cache_reassign_produced(std::ptr::null_mut(), 1, 2));
+    }
+
+    #[test]
+    fn cache_reassign_produced_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        assert!(!cache_reassign_produced(dc_ptr, 1, 2));
+    }
+
+    /* ── cache_update_order_lines ───────────────────────────────── */
+
+    #[test]
+    fn cache_update_order_lines_null_safety(){
+        assert!(!cache_update_order_lines(std::ptr::null_mut(), 1, std::ptr::null()));
+    }
+
+    #[test]
+    fn cache_update_order_lines_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let json = std::ffi::CString::new(r#"{"lines":[]}"#).unwrap();
+        assert!(!cache_update_order_lines(dc_ptr, 1, json.as_ptr()));
+    }
+
+    #[test]
+    fn cache_update_order_lines_bad_json(){
+        let dc = setup_cache_logged_in();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let json = std::ffi::CString::new("not json").unwrap();
+        assert!(!cache_update_order_lines(dc_ptr, 1, json.as_ptr()));
+    }
+
+    /* ── cache_edit_distributor ──────────────────────────────── */
+
+    #[test]
+    fn cache_edit_distributor_null_safety(){
+        assert!(cache_edit_distributor(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 0, std::ptr::null(), -1).is_null());
+    }
+
+    #[test]
+    fn cache_edit_distributor_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let name = std::ffi::CString::new("TestDist").unwrap();
+        assert!(cache_edit_distributor(dc_ptr, name.as_ptr(), std::ptr::null(), 0, std::ptr::null(), -1).is_null());
+    }
+
+    /* ── cache_edit_field_mapping ─────────────────────────────── */
+
+    #[test]
+    fn cache_edit_field_mapping_null_safety(){
+        assert!(cache_edit_field_mapping(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null()).is_null());
+    }
+
+    #[test]
+    fn cache_edit_field_mapping_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let name = std::ffi::CString::new("TestDist").unwrap();
+        let ptype = std::ffi::CString::new("resistor").unwrap();
+        let df = std::ffi::CString::new("Resistance").unwrap();
+        let wf = std::ffi::CString::new("resistance").unwrap();
+        assert!(cache_edit_field_mapping(dc_ptr, name.as_ptr(), ptype.as_ptr(), df.as_ptr(), wf.as_ptr()).is_null());
+    }
+
+    /* ── cache_edit_order_source ──────────────────────────────── */
+
+    #[test]
+    fn cache_edit_order_source_null_safety(){
+        assert!(cache_edit_order_source(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null()).is_null());
+    }
+
+    #[test]
+    fn cache_edit_order_source_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let name = std::ffi::CString::new("TestSrc").unwrap();
+        let new_name = std::ffi::CString::new("NewSrc").unwrap();
+        assert!(cache_edit_order_source(dc_ptr, name.as_ptr(), new_name.as_ptr(), std::ptr::null()).is_null());
+    }
+
+    /* ── cache_delete_container ──────────────────────────────── */
+
+    #[test]
+    fn cache_delete_container_null_safety(){
+        assert!(!cache_delete_container(std::ptr::null_mut(), std::ptr::null()));
+    }
+
+    #[test]
+    fn cache_delete_container_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let sn = std::ffi::CString::new("0123456789abcdef0123456789abcdef").unwrap();
+        assert!(!cache_delete_container(dc_ptr, sn.as_ptr()));
+    }
+
+    /* ── cache_edit_container ──────────────────────────────── */
+
+    #[test]
+    fn cache_edit_container_null_safety(){
+        assert!(cache_edit_container(std::ptr::null_mut(), std::ptr::null(), std::ptr::null()).is_null());
+    }
+
+    #[test]
+    fn cache_edit_container_no_login(){
+        let dc = setup_cache();
+        let dc_ptr = Box::into_raw(Box::new(Box::into_raw(Box::new(dc))));
+        let sn = std::ffi::CString::new("0123456789abcdef0123456789abcdef").unwrap();
+        let loc = std::ffi::CString::new("Shelf B").unwrap();
+        assert!(cache_edit_container(dc_ptr, sn.as_ptr(), loc.as_ptr()).is_null());
     }
 
     /* ── cache_login_token null safety ─────────────────────────── */

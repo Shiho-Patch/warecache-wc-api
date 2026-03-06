@@ -21,6 +21,17 @@ pub enum EntityType {
     Sensorpos,
     Distributors,
     Distributorparts,
+    Distributorpricebreaks,
+    Productionorderlines,
+    Bomversionparts,
+    Prjversionboms,
+    Prjsubprjs,
+    Partalternates,
+    Partinfofields,
+    Partinfotitles,
+    Containertype,
+    Sensortypes,
+    Distfieldmap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

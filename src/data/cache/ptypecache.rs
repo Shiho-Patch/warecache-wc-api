@@ -52,6 +52,10 @@ impl PartTypes {
         self.get_value(&name.to_string()).map(|def| def.part_type_id())
     }
 
+    pub fn get_parent_id(&self, name: &str) -> Option<i32> {
+        self.get_value(&name.to_string()).and_then(|def| def.parent_id())
+    }
+
     pub fn unselect_all( self: &mut Self ) {
         self.unselect();
         for ptype in self.iter_mut() {
@@ -91,7 +95,8 @@ impl cache::RemoteConnection<String, partcache::PartTypeDef> for PartTypes {
             }
         };
 
-        /* Create PartTypeDef for each and initialize inner parts */
+        /* Create PartTypeDef for each and initialize inner parts.
+         * Server now includes info_keys in the PartType response. */
         let mut def_vec: Vec<partcache::PartTypeDef> = Vec::new();
         for pt in ptype_vec {
             let mut def = partcache::PartTypeDef::from_server(pt, Some(10));
@@ -131,8 +136,17 @@ impl cache::RemoteConnection<String, partcache::PartTypeDef> for PartTypes {
     }
 
     fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &String ) -> bool {
-        /* Not a function that will do anything, since part types are created automatically by the server */
-        panic!("Function should not be used as part types are handled automatically; should not be handled by the client");
+        let id = match self.get_value(key) {
+            Some(def) => def.part_type_id(),
+            None => return false,
+        };
+        match api::part_type::rm(client, config, token, id) {
+            Ok(_) => { self.rm(key); true }
+            Err(e) => {
+                eprintln!("[wc-api] ptypecache rm_remote '{}' (id={}): {}", key, id, e);
+                false
+            }
+        }
     }
 
     fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {

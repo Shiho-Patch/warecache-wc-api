@@ -20,7 +20,7 @@ pub extern "C" fn free_changelog_entry(ptr: *mut *mut changelog::ChangeLogEntry)
     true
 }
 
-/// Get entity_type as i32 (0=Parts..13=Distributorparts), -1 on null
+/// Get entity_type as i32 (0=Parts..24=Distfieldmap), -1 on null
 #[no_mangle]
 pub extern "C" fn changelog_entry_get_entity_type(ptr: *mut *mut changelog::ChangeLogEntry) -> i32 {
     if ptr.is_null() {
@@ -43,6 +43,17 @@ pub extern "C" fn changelog_entry_get_entity_type(ptr: *mut *mut changelog::Chan
         changelog::EntityType::Sensorpos => 11,
         changelog::EntityType::Distributors => 12,
         changelog::EntityType::Distributorparts => 13,
+        changelog::EntityType::Distributorpricebreaks => 14,
+        changelog::EntityType::Productionorderlines => 15,
+        changelog::EntityType::Bomversionparts => 16,
+        changelog::EntityType::Prjversionboms => 17,
+        changelog::EntityType::Prjsubprjs => 18,
+        changelog::EntityType::Partalternates => 19,
+        changelog::EntityType::Partinfofields => 20,
+        changelog::EntityType::Partinfotitles => 21,
+        changelog::EntityType::Containertype => 22,
+        changelog::EntityType::Sensortypes => 23,
+        changelog::EntityType::Distfieldmap => 24,
     }
 }
 

@@ -124,6 +124,24 @@ pub struct StatusUpdate {
     pub status: ProductionStatus,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusResponse {
+    pub id: i32,
+    pub status: ProductionStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReassignRequest {
+    pub order_id: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinesUpdate {
+    pub lines: Vec<OrderLine>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +255,44 @@ mod tests {
         assert_eq!(vec[0].id, 1);
         assert_eq!(vec[1].id, 2);
         assert_eq!(vec[2].id, 3);
+    }
+
+    #[test]
+    fn test_status_response_serde() {
+        let sr = StatusResponse { id: 10, status: ProductionStatus::InProgress };
+        let json = serde_json::to_string(&sr).unwrap();
+        assert!(json.contains("\"id\":10"));
+        assert!(json.contains("\"status\":\"inProgress\""));
+        let back: StatusResponse = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, sr);
+    }
+
+    #[test]
+    fn test_reassign_request_serde() {
+        let rr = ReassignRequest { order_id: 42 };
+        let json = serde_json::to_string(&rr).unwrap();
+        assert_eq!(json, "{\"order_id\":42}");
+        let back: ReassignRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, rr);
+    }
+
+    #[test]
+    fn test_lines_update_serde() {
+        let lu = LinesUpdate {
+            lines: vec![
+                OrderLine {
+                    project_mpn: "PRJ-001".to_string(),
+                    project_version: "1.0".to_string(),
+                    q_ordered: 50,
+                    q_completed: 10,
+                },
+            ],
+        };
+        let json = serde_json::to_string(&lu).unwrap();
+        assert!(json.contains("\"lines\""));
+        assert!(json.contains("\"projectMpn\":\"PRJ-001\""));
+        let back: LinesUpdate = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, lu);
     }
 
     #[test]

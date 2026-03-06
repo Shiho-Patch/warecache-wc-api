@@ -12,6 +12,8 @@ pub struct PartType {
     pub name: String,
     pub total: i32,
     #[serde(default)]
+    pub parent_id: Option<i32>,
+    #[serde(default)]
     pub info_keys: Vec<String>,
 }
 

@@ -128,6 +128,65 @@ pub fn get_many( client: &reqwest::blocking::Client, config: &config::Config, to
     }
 }
 
+pub fn delete( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sn: &str ) -> Result<String, String> {
+    let api_call = format!("containers/{}", sn);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client
+            .delete(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<String>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Client sent incorrect data")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to delete container")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Container not found")),
+                e => Err(format!("Unexpected error response from the server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn edit( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, sn: &str, location: Option<&str> ) -> Result<crate::containers::Container, String> {
+    let api_call = format!("containers/{}", sn);
+    let uri = config.get_uri(&api_call);
+    let mut body = serde_json::Map::new();
+    if let Some(loc) = location {
+        body.insert("location".to_string(), serde_json::Value::String(loc.to_string()));
+    }
+    match http_client::with_retry(|| {
+        client
+            .put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json(&body)
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<crate::containers::Container>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Client sent incorrect data")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to edit container")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Container not found")),
+                e => Err(format!("Unexpected error response from the server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ipn: i64 ) -> bool {
     match get(client, config, token, ipn) {
         Ok(_) => {

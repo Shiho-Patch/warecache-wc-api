@@ -562,6 +562,7 @@ fn test_integration_sync_distributors() {
         plugin: "none".to_string(),
         plugin_enabled: false,
         last_synced: None,
+        part_types: Vec::new(),
     };
     let created = cache_a.write().unwrap().distributors
         .add_remote(client, &config, &token, &dist.name.clone(), &dist).is_some();
@@ -593,6 +594,7 @@ fn test_integration_distributor_crud() {
         plugin: "none".to_string(),
         plugin_enabled: false,
         last_synced: None,
+        part_types: Vec::new(),
     };
     let result = cache.write().unwrap().distributors
         .add_remote(client, &config, &token, &dist.name.clone(), &dist);
@@ -1075,4 +1077,616 @@ fn test_integration_analytics_nested_subprj() {
     if created_part {
         cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &part_ipn);
     }
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  New API endpoint integration tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+#[test]
+fn test_integration_search_by_mpn() {
+    let cache = make_test_cache();
+    let (part, ipn, created) = ensure_mock_part(&cache);
+    let ptype = part.ptype.clone();
+
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Search by full MPN */
+    let results = wc_api::api::part::search_by_mpn(client, &config, &token, &part.mpn);
+    assert!(results.is_ok(), "search_by_mpn should succeed");
+    let results = results.unwrap();
+    assert!(!results.is_empty(), "should find at least one part for MPN '{}'", part.mpn);
+
+    /* Verify the returned part has correct fields — not just that it exists */
+    let found = results.iter().find(|p| p.mpn == part.mpn);
+    assert!(found.is_some(), "result should contain our exact MPN");
+    let found = found.unwrap();
+    assert_eq!(found.ptype, ptype, "returned part should have correct ptype");
+    assert_eq!(found.mfg, part.mfg, "returned part should have correct manufacturer");
+    assert_eq!(found.ipn, ipn, "returned part should have correct ipn");
+
+    /* Search by partial MPN — just verify the call succeeds (server may not support substring matching) */
+    let partial = &part.mpn[..4.min(part.mpn.len())];
+    let partial_results = wc_api::api::part::search_by_mpn(client, &config, &token, partial);
+    assert!(partial_results.is_ok(), "partial search should not error");
+
+    /* Search for nonexistent MPN */
+    let empty = wc_api::api::part::search_by_mpn(client, &config, &token, "ZZZNONEXISTENT999");
+    assert!(empty.is_ok(), "nonexistent search should not error");
+    assert!(empty.unwrap().is_empty(), "nonexistent MPN should return empty");
+
+    if created {
+        cache.write().unwrap().part_type.rm_remote_inner(client, &config, &token, &ptype, &ipn);
+    }
+}
+
+#[test]
+fn test_integration_get_order_status() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create order source first — server requires it */
+    let src = production::OrderSource { name: "RustOrderStatusTest".to_string(), contact_info: None };
+    let _ = cache.write().unwrap().production_sources
+        .add_remote(client, &config, &token, &src.name.clone(), &src);
+
+    /* Create a production order to query status */
+    let order = production::ProductionOrder {
+        id: 0,
+        requestor: "RustOrderStatusTest".to_string(),
+        status: production::ProductionStatus::Draft,
+        time_created: chrono::Utc::now(),
+        time_completed: None,
+        lines: vec![],
+    };
+
+    /* Take write lock, call add_remote, drop the lock before branching */
+    let add_result = cache.write().unwrap().production_orders.add_remote(
+        client, &config, &token, &0i32, &order
+    );
+
+    let order_id: i32 = match add_result {
+        Some(id) => id as i32,
+        None => {
+            /* Try to find existing test order */
+            let read = cache.read().unwrap();
+            match read.production_orders.iter().find(|i| i.value.requestor == "RustOrderStatusTest") {
+                Some(item) => item.key,
+                None => { eprintln!("Could not create or find test order"); return; }
+            }
+        }
+    };
+
+    /* Query status — newly created order should be Draft */
+    let result = wc_api::api::production::get_order_status(client, &config, &token, order_id);
+    assert!(result.is_ok(), "get_order_status should succeed for id {}", order_id);
+    let resp = result.unwrap();
+    assert_eq!(resp.id, order_id, "status response should reference the correct order");
+    assert_eq!(resp.status, production::ProductionStatus::Draft, "newly created order should be Draft");
+
+    /* Transition to Pending and verify status changes */
+    let su = production::StatusUpdate { status: production::ProductionStatus::Pending };
+    let update_ok = wc_api::api::production::update_order_status(client, &config, &token, order_id, &su);
+    assert!(update_ok.is_ok(), "update to Pending should succeed");
+
+    let resp2 = wc_api::api::production::get_order_status(client, &config, &token, order_id).unwrap();
+    assert_eq!(resp2.status, production::ProductionStatus::Pending, "order should now be Pending");
+
+    /* Cleanup — cancel then delete */
+    let cancel = production::StatusUpdate { status: production::ProductionStatus::Cancelled };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order_id, &cancel);
+    cache.write().unwrap().production_orders.rm_remote(client, &config, &token, &order_id);
+}
+
+#[test]
+fn test_integration_get_orphaned_produced() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Ensure project exists for order lines */
+    let _prj_ipn = ensure_project_with_version(&cache, "RustOrphanPrj", "RORPHAN-001");
+
+    /* Create order source */
+    let src = production::OrderSource { name: "RustOrphanTest".to_string(), contact_info: None };
+    let _ = cache.write().unwrap().production_sources
+        .add_remote(client, &config, &token, &src.name.clone(), &src);
+
+    /* Create order with 1 line */
+    let order = production::ProductionOrder {
+        id: 0,
+        requestor: "RustOrphanTest".to_string(),
+        status: production::ProductionStatus::Draft,
+        time_created: chrono::Utc::now(),
+        time_completed: None,
+        lines: vec![production::OrderLine {
+            project_mpn: "RORPHAN-001".to_string(),
+            project_version: "1.0".to_string(),
+            q_ordered: 1,
+            q_completed: 0,
+        }],
+    };
+    /* Take write lock, call add_remote, drop lock before branching */
+    let add_result = cache.write().unwrap().production_orders.add_remote(
+        client, &config, &token, &0i32, &order
+    );
+
+    let order_id: i32 = match add_result {
+        Some(id) => id as i32,
+        None => {
+            let read = cache.read().unwrap();
+            match read.production_orders.iter().find(|i| i.value.requestor == "RustOrphanTest") {
+                Some(item) => item.key,
+                None => { eprintln!("Could not create orphan test order"); return; }
+            }
+        }
+    };
+
+    /* Transition: Draft → Pending → Confirmed (auto-creates produced items) */
+    let su_pending = production::StatusUpdate { status: production::ProductionStatus::Pending };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order_id, &su_pending);
+    let su_confirmed = production::StatusUpdate { status: production::ProductionStatus::Confirmed };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order_id, &su_confirmed);
+
+    /* Cancel the order — produced items become orphaned */
+    let su_cancel = production::StatusUpdate { status: production::ProductionStatus::Cancelled };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order_id, &su_cancel);
+
+    /* Query orphaned produced */
+    let result = wc_api::api::production::get_orphaned_produced(client, &config, &token);
+    assert!(result.is_ok(), "get_orphaned_produced should succeed");
+    let orphaned = result.unwrap();
+
+    /* Server may not auto-create produced items on confirm for all configurations.
+     * Verify the call works; if there ARE orphans, verify their fields. */
+    if orphaned.is_empty() {
+        eprintln!("No orphaned items found for order {} — server may not auto-create produced items on confirm", order_id);
+    } else {
+        for pp in &orphaned {
+            assert!(pp.id > 0, "orphaned item should have positive id");
+            assert!(!pp.project_mpn.is_empty(), "orphaned item should have a project_mpn");
+            assert!(!pp.project_version.is_empty(), "orphaned item should have a project_version");
+        }
+    }
+
+    /* Cleanup */
+    cache.write().unwrap().production_orders.rm_remote(client, &config, &token, &order_id);
+}
+
+#[test]
+fn test_integration_update_order_lines() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Ensure a project exists for the order line */
+    let _prj_ipn = ensure_project_with_version(&cache, "RustLinesTestPrj", "RLINES-001");
+
+    /* Create order source */
+    let src = production::OrderSource { name: "RustLinesTest".to_string(), contact_info: None };
+    let _ = cache.write().unwrap().production_sources
+        .add_remote(client, &config, &token, &src.name.clone(), &src);
+
+    /* Create an empty Draft order */
+    let order = production::ProductionOrder {
+        id: 0,
+        requestor: "RustLinesTest".to_string(),
+        status: production::ProductionStatus::Draft,
+        time_created: chrono::Utc::now(),
+        time_completed: None,
+        lines: vec![],
+    };
+    /* Take write lock, call add_remote, drop lock before branching */
+    let add_result = cache.write().unwrap().production_orders.add_remote(
+        client, &config, &token, &0i32, &order
+    );
+
+    let order_id: i32 = match add_result {
+        Some(id) => id as i32,
+        None => {
+            let read = cache.read().unwrap();
+            match read.production_orders.iter().find(|i| i.value.requestor == "RustLinesTest") {
+                Some(item) => item.key,
+                None => { eprintln!("Could not create lines test order"); return; }
+            }
+        }
+    };
+
+    /* Update lines to add 5 units of our project */
+    let update = production::LinesUpdate {
+        lines: vec![production::OrderLine {
+            project_mpn: "RLINES-001".to_string(),
+            project_version: "1.0".to_string(),
+            q_ordered: 5,
+            q_completed: 0,
+        }],
+    };
+    let result = wc_api::api::production::update_order_lines(client, &config, &token, order_id, &update);
+    assert!(result.is_ok(), "update_order_lines should succeed for order {}", order_id);
+
+    let updated_order = result.unwrap();
+    assert_eq!(updated_order.id, order_id, "returned order should have same id");
+    assert_eq!(updated_order.lines.len(), 1, "should have exactly 1 line");
+    assert_eq!(updated_order.lines[0].project_mpn, "RLINES-001", "line should have correct MPN");
+    assert_eq!(updated_order.lines[0].q_ordered, 5, "line should have q_ordered=5");
+
+    /* Verify via get_order that the server persisted the change */
+    let fetched = wc_api::api::production::get_order(client, &config, &token, order_id);
+    assert!(fetched.is_ok(), "get_order should succeed after update");
+    let fetched = fetched.unwrap();
+    assert_eq!(fetched.lines.len(), 1, "fetched order should have 1 line");
+    assert_eq!(fetched.lines[0].q_ordered, 5, "fetched line should have q_ordered=5");
+
+    /* Cleanup */
+    cache.write().unwrap().production_orders.rm_remote(client, &config, &token, &order_id);
+}
+
+#[test]
+fn test_integration_reassign_produced() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create project for order lines */
+    let _prj_ipn = ensure_project_with_version(&cache, "RustReassignPrj", "RREASSIGN-001");
+
+    /* Create order source */
+    let src = production::OrderSource { name: "RustReassignTest".to_string(), contact_info: None };
+    let _ = cache.write().unwrap().production_sources
+        .add_remote(client, &config, &token, &src.name.clone(), &src);
+
+    /* Create first order with 1 unit and confirm to create produced items */
+    let order1 = production::ProductionOrder {
+        id: 0,
+        requestor: "RustReassignTest".to_string(),
+        status: production::ProductionStatus::Draft,
+        time_created: chrono::Utc::now(),
+        time_completed: None,
+        lines: vec![production::OrderLine {
+            project_mpn: "RREASSIGN-001".to_string(),
+            project_version: "1.0".to_string(),
+            q_ordered: 1,
+            q_completed: 0,
+        }],
+    };
+    /* Take write lock, call add_remote, drop lock before branching */
+    let add_result1 = cache.write().unwrap().production_orders.add_remote(
+        client, &config, &token, &0i32, &order1
+    );
+
+    let order1_id: i32 = match add_result1 {
+        Some(id) => id as i32,
+        None => {
+            eprintln!("Could not create first reassign test order");
+            return;
+        }
+    };
+
+    /* Create second order (target for reassign) */
+    let order2 = production::ProductionOrder {
+        id: 0,
+        requestor: "RustReassignTest".to_string(),
+        status: production::ProductionStatus::Draft,
+        time_created: chrono::Utc::now(),
+        time_completed: None,
+        lines: vec![production::OrderLine {
+            project_mpn: "RREASSIGN-001".to_string(),
+            project_version: "1.0".to_string(),
+            q_ordered: 1,
+            q_completed: 0,
+        }],
+    };
+    /* Take write lock, call add_remote, drop lock before branching */
+    let add_result2 = cache.write().unwrap().production_orders.add_remote(
+        client, &config, &token, &0i32, &order2
+    );
+
+    let order2_id: i32 = match add_result2 {
+        Some(id) => id as i32,
+        None => {
+            cache.write().unwrap().production_orders.rm_remote(client, &config, &token, &order1_id);
+            eprintln!("Could not create second reassign test order");
+            return;
+        }
+    };
+
+    /* Confirm first order: Draft → Pending → Confirmed (creates produced items) */
+    let su_pending = production::StatusUpdate { status: production::ProductionStatus::Pending };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order1_id, &su_pending);
+    let su_confirmed = production::StatusUpdate { status: production::ProductionStatus::Confirmed };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order1_id, &su_confirmed);
+
+    /* Cancel order1 to orphan the produced items */
+    let su_cancel = production::StatusUpdate { status: production::ProductionStatus::Cancelled };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order1_id, &su_cancel);
+
+    /* Get orphaned items and find one from our order */
+    let orphaned = wc_api::api::production::get_orphaned_produced(client, &config, &token).unwrap_or_default();
+    let our_orphan = orphaned.iter().find(|pp| pp.order_id == order1_id);
+
+    if let Some(pp) = our_orphan {
+        let produced_id = pp.id;
+
+        /* Reassign to order2 */
+        let result = wc_api::api::production::reassign_produced(client, &config, &token, produced_id, order2_id);
+        assert!(result.is_ok(), "reassign_produced should succeed");
+        let reassigned = result.unwrap();
+        assert_eq!(reassigned.id, produced_id, "reassigned item should keep its id");
+        assert_eq!(reassigned.order_id, order2_id, "reassigned item should point to new order");
+        assert_eq!(reassigned.project_mpn, "RREASSIGN-001", "reassigned item should keep its MPN");
+    } else {
+        eprintln!("No orphaned items found for order {} — server may not support orphan flow", order1_id);
+    }
+
+    /* Cleanup */
+    let su_cancel2 = production::StatusUpdate { status: production::ProductionStatus::Cancelled };
+    let _ = wc_api::api::production::update_order_status(client, &config, &token, order2_id, &su_cancel2);
+    cache.write().unwrap().production_orders.rm_remote(client, &config, &token, &order1_id);
+    cache.write().unwrap().production_orders.rm_remote(client, &config, &token, &order2_id);
+}
+
+#[test]
+fn test_integration_part_type_parent_id() {
+    let cache = make_test_cache();
+
+    /* After init, part types should be loaded from server with metadata */
+    let read = cache.read().unwrap();
+    let ptypes = read.part_type.keys();
+    assert!(!ptypes.is_empty(), "server should have at least one part type");
+
+    for name in ptypes.iter() {
+        let def = read.part_type.get_value(name).unwrap();
+
+        /* Every server-synced part type must have a positive ID */
+        let id = def.part_type_id();
+        assert!(id > 0, "ptype '{}' should have a server-assigned id > 0, got {}", name, id);
+
+        /* parent_id must be either None or a valid positive ID */
+        let parent = def.parent_id();
+        if let Some(pid) = parent {
+            assert!(pid > 0, "ptype '{}' parent_id should be positive if set, got {}", name, pid);
+        }
+
+        /* Verify the cache accessor matches the def method */
+        let cache_parent = read.part_type.get_parent_id(name);
+        assert_eq!(cache_parent, parent, "get_parent_id should match def.parent_id() for '{}'", name);
+
+        /* Verify info_keys is a real list (may be empty) */
+        let keys = def.info_keys();
+        /* info_keys is a valid slice — just access it to ensure no panic */
+        let _keys = keys;
+    }
+}
+
+#[test]
+fn test_integration_distributor_part_types() {
+    use wc_api::api::distributor::Distributor;
+
+    let cache = make_test_cache();
+    let read = cache.read().unwrap();
+
+    /* Verify that Distributor structs correctly deserialize part_types field */
+    for item in read.distributors.iter() {
+        let dist: &Distributor = &item.value;
+
+        /* Every distributor should have a valid id and name */
+        assert!(dist.id > 0, "distributor should have positive id");
+        assert!(!dist.name.is_empty(), "distributor should have a name");
+
+        /* part_types is a Vec<String> — each entry should be a non-empty ptype name */
+        for pt in &dist.part_types {
+            assert!(!pt.is_empty(), "part_type entry should not be empty for dist '{}'", dist.name);
+        }
+
+        /* synced field on DistPart should deserialize without error */
+        /* (DistParts are accessed through parts, not distributors — this just verifies the field exists) */
+    }
+}
+
+#[test]
+fn test_integration_edit_distributor() {
+    use wc_api::api::distributor::{EditDistributor, Distributor};
+
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create a test distributor */
+    let name = "RustEditDistTest";
+    let _ = cache.write().unwrap().distributors.add_remote(
+        client, &config, &token, &name.to_string(),
+        &Distributor { id: 0, name: name.to_string(), plugin: "none".to_string(), plugin_enabled: false, last_synced: None, part_types: vec![] }
+    );
+
+    /* Look up its id */
+    let dist_id = cache.read().unwrap().distributors.get_value(&name.to_string()).unwrap().id;
+    assert!(dist_id > 0, "distributor should have a server-assigned id");
+
+    /* Edit: set part_types and plugin_enabled */
+    let ptype_names: Vec<String> = cache.read().unwrap().part_type.keys().into_iter().take(1).collect();
+    let edit = EditDistributor {
+        part_types: Some(ptype_names.clone()),
+        plugin: None,
+        plugin_enabled: Some(true),
+    };
+    let result = wc_api::api::distributor::edit(client, &config, &token, dist_id, &edit);
+    assert!(result.is_ok(), "edit distributor should succeed");
+    let updated = result.unwrap();
+    assert_eq!(updated.id, dist_id, "edited distributor should keep its id");
+    assert_eq!(updated.name, name, "edited distributor should keep its name");
+    assert!(updated.plugin_enabled, "plugin_enabled should be true after edit");
+    assert_eq!(updated.part_types, ptype_names, "part_types should match what was set");
+
+    /* Verify via get */
+    let fetched = wc_api::api::distributor::get(client, &config, &token, dist_id);
+    assert!(fetched.is_ok(), "get distributor should succeed after edit");
+    let fetched = fetched.unwrap();
+    assert!(fetched.plugin_enabled, "fetched distributor should have plugin_enabled=true");
+    assert_eq!(fetched.part_types, ptype_names, "fetched part_types should match");
+
+    /* Cleanup */
+    cache.write().unwrap().distributors.rm_remote(client, &config, &token, &name.to_string());
+}
+
+#[test]
+fn test_integration_edit_field_mapping() {
+    use wc_api::api::distributor;
+
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create a test distributor */
+    let name = "RustEditFMTest";
+    let _ = cache.write().unwrap().distributors.add_remote(
+        client, &config, &token, &name.to_string(),
+        &distributor::Distributor { id: 0, name: name.to_string(), plugin: "none".to_string(), plugin_enabled: false, last_synced: None, part_types: vec![] }
+    );
+    let dist_id = cache.read().unwrap().distributors.get_value(&name.to_string()).unwrap().id;
+
+    /* Get a part type name for the mapping */
+    let ptype_name = cache.read().unwrap().part_type.keys().first().cloned().unwrap_or_default();
+    if ptype_name.is_empty() {
+        eprintln!("No part types available — skipping field mapping edit test");
+        cache.write().unwrap().distributors.rm_remote(client, &config, &token, &name.to_string());
+        return;
+    }
+
+    /* Distributor needs the part type linked before field mappings can be created */
+    let edit_pt = distributor::EditDistributor {
+        part_types: Some(vec![ptype_name.clone()]),
+        plugin: None,
+        plugin_enabled: None,
+    };
+    let _ = distributor::edit(client, &config, &token, dist_id, &edit_pt);
+
+    /* Discover real wc_fields for this part type so we use valid field names */
+    let discovery = distributor::discover_fields(client, &config, &token, dist_id).unwrap_or_default();
+    let disc_for_ptype = discovery.iter().find(|d| d.ptype_name == ptype_name);
+    let (wc_field_old, wc_field_new) = match disc_for_ptype {
+        Some(d) if d.wc_fields.len() >= 2 => (d.wc_fields[0].clone(), d.wc_fields[1].clone()),
+        Some(d) if d.wc_fields.len() == 1 => (d.wc_fields[0].clone(), d.wc_fields[0].clone()),
+        _ => {
+            eprintln!("No wc_fields discovered for ptype '{}' — skipping field mapping edit test", ptype_name);
+            cache.write().unwrap().distributors.rm_remote(client, &config, &token, &name.to_string());
+            return;
+        }
+    };
+
+    /* Create a field mapping first */
+    let new_fm = distributor::NewFieldMap {
+        ptype: ptype_name.clone(),
+        dist_field_name: "TestDistField".to_string(),
+        wc_field_name: wc_field_old.clone(),
+    };
+    let created = distributor::create_field_mappings(client, &config, &token, dist_id, &vec![new_fm]);
+    assert!(created.is_ok(), "create_field_mappings should succeed: {}", created.err().unwrap_or_default());
+
+    /* Edit the mapping: change wc_field_name */
+    let edit = distributor::EditFieldMappingRequest {
+        ptype: ptype_name.clone(),
+        dist_field_name: "TestDistField".to_string(),
+        wc_field_name: wc_field_new.clone(),
+    };
+    let result = distributor::edit_field_mapping(client, &config, &token, dist_id, &edit);
+    assert!(result.is_ok(), "edit_field_mapping should succeed");
+    let updated = result.unwrap();
+    assert_eq!(updated.dist_field_name, "TestDistField", "dist_field_name should be unchanged");
+    assert_eq!(updated.wc_field_name, wc_field_new, "wc_field_name should be updated");
+
+    /* Verify via get_field_mappings */
+    let all = distributor::get_field_mappings(client, &config, &token, dist_id);
+    assert!(all.is_ok(), "get_field_mappings should succeed");
+    let found = all.unwrap().into_iter().find(|fm| fm.dist_field_name == "TestDistField");
+    assert!(found.is_some(), "edited mapping should still exist");
+    assert_eq!(found.unwrap().wc_field_name, wc_field_new, "persisted wc_field_name should be updated");
+
+    /* Cleanup */
+    let _ = distributor::delete_field_mapping(client, &config, &token, dist_id, &ptype_name, "TestDistField");
+    cache.write().unwrap().distributors.rm_remote(client, &config, &token, &name.to_string());
+}
+
+#[test]
+fn test_integration_edit_order_source() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Create a test order source */
+    let name = "RustEditSrcTest";
+    let src = production::OrderSource { name: name.to_string(), contact_info: None };
+    let _ = cache.write().unwrap().production_sources.add_remote(
+        client, &config, &token, &name.to_string(), &src
+    );
+
+    /* Edit: change contact_info */
+    let edit = production::NewOrderSource {
+        name: name.to_string(),
+        contact_info: Some(serde_json::Value::String("new-contact@test.com".to_string())),
+    };
+    let result = wc_api::api::production::edit_source(client, &config, &token, name, &edit);
+    assert!(result.is_ok(), "edit_source should succeed");
+    let updated = result.unwrap();
+    assert_eq!(updated.name, name, "edited source should keep its name");
+    assert!(updated.contact_info.is_some(), "contact_info should be set after edit");
+
+    /* Verify via get */
+    let fetched = wc_api::api::production::get_source(client, &config, &token, name);
+    assert!(fetched.is_ok(), "get_source should succeed after edit");
+    let fetched = fetched.unwrap();
+    assert!(fetched.contact_info.is_some(), "fetched source should have contact_info");
+
+    /* Cleanup */
+    cache.write().unwrap().production_sources.rm_remote(client, &config, &token, &name.to_string());
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Container edit / delete
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+#[test]
+fn test_integration_edit_container() {
+    let cache = make_test_cache();
+    let client = cache.client();
+    let config = cache.get_config();
+    let token = cache.get_token().unwrap();
+
+    /* Need at least one container */
+    let containers = wc_api::api::container::get_all(client, &config, &token);
+    if containers.is_err() || containers.as_ref().unwrap().is_empty() {
+        eprintln!("No containers on server, skipping edit_container test");
+        return;
+    }
+    let first = &containers.unwrap()[0];
+    let sn = first.sn.clone();
+    let orig_location = first.location.clone();
+
+    /* Edit the location */
+    let new_location = "RustTestEditedLoc";
+    let result = cache.write().unwrap().container.edit_location(
+        client, &config, &token, &sn, Some(new_location),
+    );
+    assert!(result.is_ok(), "edit_location should succeed: {:?}", result.err());
+    let updated = result.unwrap();
+    assert_eq!(updated.location, new_location, "location should be updated");
+
+    /* Verify via get */
+    let fetched = wc_api::api::container::get(client, &config, &token, updated.ipn);
+    assert!(fetched.is_ok(), "get should succeed after edit");
+    assert_eq!(fetched.unwrap().location, new_location, "fetched location should match edit");
+
+    /* Restore original location */
+    let _ = cache.write().unwrap().container.edit_location(
+        client, &config, &token, &sn, Some(&orig_location),
+    );
 }

@@ -79,6 +79,33 @@ pub fn get_source( client: &reqwest::blocking::Client, config: &config::Config, 
     }
 }
 
+pub fn edit_source( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, name: &str, source: &production::NewOrderSource ) -> Result<production::OrderSource, String> {
+    let api_call = format!("production/sources/{}", name);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client.put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<production::NewOrderSource>(source)
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<production::OrderSource>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Client sent incorrect data")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to edit order sources")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Order source does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn rm_source( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, name: &str ) -> Result<(), String> {
     let api_call = format!("production/sources/{}", name);
     let uri = config.get_uri(&api_call);
@@ -307,6 +334,109 @@ pub fn get_produced( client: &reqwest::blocking::Client, config: &config::Config
                     }
                 },
                 reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access produced project")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Produced project does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_order_status( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32 ) -> Result<production::StatusResponse, String> {
+    let api_call = format!("production/orders/{}/status", id);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client.get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<production::StatusResponse>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access production order status")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Production order does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn update_order_lines( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32, update: &production::LinesUpdate ) -> Result<production::ProductionOrder, String> {
+    let api_call = format!("production/orders/{}/lines", id);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client.put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<production::LinesUpdate>(update)
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<production::ProductionOrder>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Order is not in Draft status or invalid line data")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to update production order lines")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Production order does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_orphaned_produced( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken ) -> Result<Vec<production::ProducedProject>, String> {
+    let uri = config.get_uri("production/produced/orphaned");
+    match http_client::with_retry(|| {
+        client.get(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<production::ProducedProject>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to access orphaned produced projects")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn reassign_produced( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32, new_order_id: i32 ) -> Result<production::ProducedProject, String> {
+    let api_call = format!("production/produced/{}/reassign", id);
+    let uri = config.get_uri(&api_call);
+    let body = production::ReassignRequest { order_id: new_order_id };
+    match http_client::with_retry(|| {
+        client.put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<production::ReassignRequest>(&body)
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<production::ProducedProject>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Produced project is not completed or target order is invalid")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to reassign produced projects")),
                 reqwest::StatusCode::NOT_FOUND => Err(String::from("Produced project does not exist")),
                 e => Err(format!("Unexpected error response from server: {}", e)),
             }

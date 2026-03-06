@@ -44,29 +44,13 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
         self.clear();
 
         /* Get all projects */
-        let mut prj_vec = match api::prj::get_all(client, config, token) {
+        let prj_vec = match api::prj::get_all(client, config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] prjcache init_remote: get_all failed: {}", e);
                 return false;
             }
         };
-
-        /* Fetch versions for each project */
-        for prj in prj_vec.iter_mut() {
-            if let Ok(versions) = api::prj::get_all_versions(client, config, token, prj.ipn) {
-                /* get_all_versions returns lightweight versions without boms/sub_projects,
-                 * so fetch each version individually to get full details */
-                let mut full_versions = Vec::new();
-                for ver in &versions {
-                    match api::prj::get_version(client, config, token, prj.ipn, &ver.version) {
-                        Ok(full_ver) => full_versions.push(full_ver),
-                        Err(_) => full_versions.push(ver.clone()),
-                    }
-                }
-                prj.versions = full_versions;
-            }
-        }
 
         /* Add to cache */
         self.add_vec(&prj_vec)
@@ -157,27 +141,13 @@ impl cache::RemoteConnection<i64, prjs::Prj> for PrjCache {
     }
 
     fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let mut all = match api::prj::get_all(client, config, token) {
+        let all = match api::prj::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
                 return self;
             }
         };
-
-        /* Fetch versions for each project */
-        for prj in all.iter_mut() {
-            if let Ok(versions) = api::prj::get_all_versions(client, config, token, prj.ipn) {
-                let mut full_versions = Vec::new();
-                for ver in &versions {
-                    match api::prj::get_version(client, config, token, prj.ipn, &ver.version) {
-                        Ok(full_ver) => full_versions.push(full_ver),
-                        Err(_) => full_versions.push(ver.clone()),
-                    }
-                }
-                prj.versions = full_versions;
-            }
-        }
 
         for item in all {
             if self.exists(&item.ipn) {

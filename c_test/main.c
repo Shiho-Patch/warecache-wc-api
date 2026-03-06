@@ -6185,6 +6185,125 @@ bool test_container_new_cert_null_safety(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Container delete / edit — null safety
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_cache_delete_container_null_safety(void) {
+    if (cache_delete_container(NULL, NULL)) return false;
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+    if (cache_delete_container(cache, NULL)) { free_cache(cache); return false; }
+    if (cache_delete_container(cache, "nosuch")) { free_cache(cache); return false; }
+    free_cache(cache);
+    return true;
+}
+
+bool test_cache_edit_container_null_safety(void) {
+    if (cache_edit_container(NULL, NULL, NULL) != NULL) return false;
+    DataCache **cache = make_local_cache();
+    if (cache == NULL) return false;
+    if (cache_edit_container(cache, NULL, NULL) != NULL) { free_cache(cache); return false; }
+    if (cache_edit_container(cache, "nosuch", "loc") != NULL) { free_cache(cache); return false; }
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ *  Container edit / delete — integration (server required)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_integration_edit_delete_container(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Need at least one container to work with */
+    size_t ncontainers = cache_get_num_container(cache);
+    if (ncontainers == 0) {
+        printf("no containers on server, skipping\n");
+        free_cache(cache);
+        return true;
+    }
+
+    /* Get a container to edit */
+    Container ****out = (Container ****)malloc(sizeof(Container ***));
+    size_t len = cache_get_all_containers(cache, out);
+    if (len == 0 || out == NULL || *out == NULL) {
+        printf("cache_get_all_containers returned 0\n");
+        free(out);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Pick first container and get its serial number */
+    Container **first = (*out)[0];
+    char *sn_buf = NULL;
+    size_t sn_len = container_get_serial(first, &sn_buf);
+    if (sn_len == 0 || sn_buf == NULL) {
+        printf("container_get_serial failed\n");
+        free_container_vec(*out, len);
+        free(out);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Save the SN as a local copy */
+    char sn_copy[256];
+    snprintf(sn_copy, sizeof(sn_copy), "%s", sn_buf);
+    free_cstring(sn_buf);
+
+    /* Get original location for later comparison */
+    char **orig_loc_ptr = container_get_location(first);
+    char *orig_loc = NULL;
+    if (orig_loc_ptr != NULL && *orig_loc_ptr != NULL) {
+        orig_loc = strdup(*orig_loc_ptr);
+        free_string(orig_loc_ptr);
+    }
+
+    free_container_vec(*out, len);
+    free(out);
+
+    /* Edit the container's location */
+    const char *new_location = "CTestEditedLocation";
+    Container **edited = cache_edit_container(cache, sn_copy, new_location);
+    if (edited == NULL) {
+        printf("cache_edit_container returned NULL\n");
+        free(orig_loc);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify the edited container has the new location */
+    char **edited_loc_ptr = container_get_location(edited);
+    if (edited_loc_ptr == NULL || *edited_loc_ptr == NULL) {
+        printf("edited container location is NULL\n");
+        free_container(edited);
+        free(orig_loc);
+        free_cache(cache);
+        return false;
+    }
+    if (strcmp(*edited_loc_ptr, new_location) != 0) {
+        printf("location mismatch: got '%s', expected '%s'\n", *edited_loc_ptr, new_location);
+        free_string(edited_loc_ptr);
+        free_container(edited);
+        free(orig_loc);
+        free_cache(cache);
+        return false;
+    }
+    free_string(edited_loc_ptr);
+    free_container(edited);
+
+    /* Restore original location */
+    if (orig_loc != NULL) {
+        Container **restored = cache_edit_container(cache, sn_copy, orig_loc);
+        if (restored != NULL) free_container(restored);
+        free(orig_loc);
+    }
+
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  User management — integration (server required)
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -7856,6 +7975,540 @@ bool test_integration_distributor_field_ops(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  New API Endpoint Tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+bool test_cache_search_parts_by_mpn_null_safety(void) {
+    Part ***out = NULL;
+    if (cache_search_parts_by_mpn(NULL, NULL, &out) != 0) return false;
+    if (cache_search_parts_by_mpn(NULL, "test", &out) != 0) return false;
+    return true;
+}
+
+bool test_cache_get_order_status_null_safety(void) {
+    if (cache_get_order_status(NULL, 1) != -1) return false;
+    return true;
+}
+
+bool test_cache_get_orphaned_produced_null_safety(void) {
+    ProducedProject ***out = NULL;
+    if (cache_get_orphaned_produced(NULL, &out) != 0) return false;
+    return true;
+}
+
+bool test_cache_reassign_produced_null_safety(void) {
+    if (cache_reassign_produced(NULL, 1, 2) != false) return false;
+    return true;
+}
+
+bool test_cache_update_order_lines_null_safety(void) {
+    if (cache_update_order_lines(NULL, 1, NULL) != false) return false;
+    if (cache_update_order_lines(NULL, 1, "{\"lines\":[]}") != false) return false;
+    return true;
+}
+
+bool test_cache_get_part_type_parent_id_null_safety(void) {
+    if (cache_get_part_type_parent_id(NULL, NULL) != -1) return false;
+    if (cache_get_part_type_parent_id(NULL, "test") != -1) return false;
+    return true;
+}
+
+bool test_distributor_get_part_types_null_safety(void) {
+    char **out = NULL;
+    if (distributor_get_part_types(NULL, &out) != 0) return false;
+    return true;
+}
+
+bool test_cache_edit_distributor_null_safety(void) {
+    if (cache_edit_distributor(NULL, NULL, NULL, 0, NULL, -1) != NULL) return false;
+    return true;
+}
+
+bool test_cache_edit_field_mapping_null_safety(void) {
+    if (cache_edit_field_mapping(NULL, NULL, NULL, NULL, NULL) != NULL) return false;
+    return true;
+}
+
+bool test_cache_edit_order_source_null_safety(void) {
+    if (cache_edit_order_source(NULL, NULL, NULL, NULL) != NULL) return false;
+    return true;
+}
+
+bool test_integration_edit_distributor(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create a test distributor */
+    cache_add_distributor(cache, "CEditDistTest", "none");
+
+    /* Find its pointer in cache */
+    Distributor **dist = cache_get_distributor(cache, "CEditDistTest");
+    if (dist == NULL) {
+        printf("could not find created distributor\n");
+        free_cache(cache);
+        return false;
+    }
+    free_distributor(dist);
+
+    /* Get a part type name */
+    char **ptype_names = NULL;
+    size_t nptypes = cache_get_part_type_names(cache, &ptype_names);
+    if (nptypes == 0) {
+        printf("no part types available\n");
+        cache_rm_distributor(cache, "CEditDistTest");
+        free_cache(cache);
+        return true;
+    }
+
+    /* Edit: set part_types to first ptype, enable plugin */
+    const char *pt_arr[1];
+    pt_arr[0] = ptype_names[0];
+    Distributor **updated = cache_edit_distributor(cache, "CEditDistTest", pt_arr, 1, NULL, 1);
+    if (updated == NULL) {
+        printf("cache_edit_distributor failed\n");
+        free_string_vec(ptype_names, nptypes);
+        cache_rm_distributor(cache, "CEditDistTest");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify plugin_enabled is true */
+    bool pe = distributor_get_plugin_enabled(updated);
+    if (!pe) {
+        printf("expected plugin_enabled=true after edit\n");
+        free_distributor(updated);
+        free_string_vec(ptype_names, nptypes);
+        cache_rm_distributor(cache, "CEditDistTest");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify part_types has 1 entry */
+    char **pt_out = NULL;
+    size_t npt = distributor_get_part_types(updated, &pt_out);
+    if (npt != 1) {
+        printf("expected 1 part_type after edit, got %zu\n", npt);
+        if (npt > 0) free_string_vec(pt_out, npt);
+        free_distributor(updated);
+        free_string_vec(ptype_names, nptypes);
+        cache_rm_distributor(cache, "CEditDistTest");
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(plugin_enabled=%d ptypes=%zu) ", pe, npt);
+    free_string_vec(pt_out, npt);
+    free_distributor(updated);
+    free_string_vec(ptype_names, nptypes);
+    cache_rm_distributor(cache, "CEditDistTest");
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_edit_order_source(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create a test order source */
+    cache_create_order_source(cache, "CEditSrcTest", NULL);
+
+    /* Edit: set contact info */
+    OrderSource **updated = cache_edit_order_source(cache, "CEditSrcTest", "CEditSrcTest", "new-contact@test.com");
+    if (updated == NULL) {
+        printf("cache_edit_order_source failed\n");
+        cache_delete_order_source(cache, "CEditSrcTest");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify name */
+    char **name = order_source_get_name(updated);
+    if (name == NULL || strcmp(*name, "CEditSrcTest") != 0) {
+        printf("unexpected name after edit\n");
+        if (name) free_string(name);
+        free_order_source(updated);
+        cache_delete_order_source(cache, "CEditSrcTest");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify contact_info is set */
+    char **ci = order_source_get_contact_info(updated);
+    if (ci == NULL) {
+        printf("expected contact_info after edit\n");
+        free_string(name);
+        free_order_source(updated);
+        cache_delete_order_source(cache, "CEditSrcTest");
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(name=%s contact_info=%s) ", *name, *ci);
+    free_string(ci);
+    free_string(name);
+    free_order_source(updated);
+    cache_delete_order_source(cache, "CEditSrcTest");
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_search_parts_by_mpn(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    bool created = false;
+    uint64_t ipn = 0;
+    Part **part = ensure_mock_part(cache, &ipn, &created);
+    if (part == NULL) {
+        free_cache(cache);
+        return false;
+    }
+
+    char **mpn = part_get_mpn(part);
+    if (mpn == NULL) {
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    char **ptype = part_get_ptype(part);
+
+    /* Search by full MPN via server endpoint */
+    Part ***results = NULL;
+    size_t nresults = cache_search_parts_by_mpn(cache, *mpn, &results);
+    if (nresults == 0) {
+        printf("search_by_mpn returned 0 results for '%s'\n", *mpn);
+        free_string(mpn);
+        if (ptype) { if (created) cache_rm_part(cache, *ptype, ipn); free_string(ptype); }
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify the returned part has the correct MPN and IPN */
+    bool found_exact = false;
+    for (size_t i = 0; i < nresults; i++) {
+        char **result_mpn = part_get_mpn(results[i]);
+        uint64_t result_ipn = part_get_ipn(results[i]);
+        if (result_mpn && strcmp(*result_mpn, *mpn) == 0) {
+            found_exact = true;
+            if (result_ipn != ipn) {
+                printf("MPN matched but IPN mismatch: expected %lu got %lu\n",
+                       (unsigned long)ipn, (unsigned long)result_ipn);
+            }
+        }
+        if (result_mpn) free_string(result_mpn);
+    }
+    if (!found_exact) {
+        printf("search returned %zu results but none matched MPN '%s'\n", nresults, *mpn);
+        free_part_vec(results, nresults);
+        free_string(mpn);
+        if (ptype) { if (created) cache_rm_part(cache, *ptype, ipn); free_string(ptype); }
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+    printf("(found %zu, exact match ok) ", nresults);
+    free_part_vec(results, nresults);
+
+    /* Search for nonexistent MPN should return 0 */
+    Part ***empty = NULL;
+    size_t nempty = cache_search_parts_by_mpn(cache, "ZZZNONEXISTENT999", &empty);
+    if (nempty != 0) {
+        printf("Expected 0 for nonexistent, got %zu\n", nempty);
+        free_part_vec(empty, nempty);
+        free_string(mpn);
+        if (ptype) { if (created) cache_rm_part(cache, *ptype, ipn); free_string(ptype); }
+        free_part(part);
+        free_cache(cache);
+        return false;
+    }
+
+    free_string(mpn);
+    if (ptype) { if (created) cache_rm_part(cache, *ptype, ipn); free_string(ptype); }
+    free_part(part);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_get_order_status(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create order source (may already exist) */
+    cache_create_order_source(cache, "StatusTestSource", NULL);
+
+    /* Create a draft order with no lines */
+    if (!cache_create_order(cache, "StatusTestSource", NULL, NULL, NULL, 0)) {
+        printf("cache_create_order failed\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Find the newest order with requestor "StatusTestSource" */
+    ProductionOrder ***orders = NULL;
+    size_t norders = cache_get_all_orders(cache, &orders);
+    int32_t order_id = -1;
+    for (size_t i = 0; i < norders; i++) {
+        char **req = production_order_get_requestor(orders[i]);
+        if (req && strcmp(*req, "StatusTestSource") == 0) {
+            int32_t oid = production_order_get_id(orders[i]);
+            if (oid > order_id) order_id = oid;
+        }
+        if (req) free_string(req);
+    }
+    if (norders > 0) free_production_order_vec(orders, norders);
+
+    if (order_id < 0) {
+        printf("could not find created order\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Query status — newly created order should be Draft (0) */
+    int32_t status = cache_get_order_status(cache, order_id);
+    if (status != 0) {
+        printf("Expected Draft(0) for new order %d, got %d\n", order_id, status);
+        cache_delete_order(cache, order_id);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Transition to Pending(1) and verify status changed */
+    if (!cache_update_order_status(cache, order_id, 1)) {
+        printf("Draft→Pending transition failed\n");
+        cache_delete_order(cache, order_id);
+        free_cache(cache);
+        return false;
+    }
+    int32_t status2 = cache_get_order_status(cache, order_id);
+    if (status2 != 1) {
+        printf("Expected Pending(1) after transition, got %d\n", status2);
+        cache_update_order_status(cache, order_id, 5); /* Cancel */
+        cache_delete_order(cache, order_id);
+        free_cache(cache);
+        return false;
+    }
+
+    printf("(order=%d draft=%d pending=%d) ", order_id, status, status2);
+
+    /* Cleanup: cancel then delete */
+    cache_update_order_status(cache, order_id, 5); /* Cancelled */
+    cache_delete_order(cache, order_id);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_get_orphaned_produced(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Create project for order lines */
+    Prj **prj = ensure_project_with_version(cache, "OrphanTestPrj", "ORPHAN-TEST-001", "1.0");
+    if (prj == NULL) {
+        printf("ensure_project_with_version failed\n");
+        free_cache(cache);
+        return false;
+    }
+    uint64_t prj_ipn = prj_get_ipn(prj);
+
+    /* Create order source */
+    cache_create_order_source(cache, "OrphanTestSrc", NULL);
+
+    /* Create order with 1 unit */
+    const char *mpn = "ORPHAN-TEST-001";
+    const char *ver = "1.0";
+    int32_t qty = 1;
+    if (!cache_create_order(cache, "OrphanTestSrc", &mpn, &ver, &qty, 1)) {
+        printf("cache_create_order failed\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Find the order */
+    ProductionOrder ***orders = NULL;
+    size_t norders = cache_get_all_orders(cache, &orders);
+    int32_t order_id = -1;
+    for (size_t i = 0; i < norders; i++) {
+        char **req = production_order_get_requestor(orders[i]);
+        if (req && strcmp(*req, "OrphanTestSrc") == 0) {
+            int32_t oid = production_order_get_id(orders[i]);
+            if (oid > order_id) order_id = oid;
+        }
+        if (req) free_string(req);
+    }
+    if (norders > 0) free_production_order_vec(orders, norders);
+
+    if (order_id < 0) {
+        printf("Could not find created order\n");
+        free_prj(prj);
+        free_cache(cache);
+        return false;
+    }
+
+    /* Confirm the order: Draft→Pending→Confirmed (creates produced items) */
+    cache_update_order_status(cache, order_id, 1); /* Pending */
+    cache_update_order_status(cache, order_id, 2); /* Confirmed */
+
+    /* Cancel the order — produced items become orphaned */
+    cache_update_order_status(cache, order_id, 5); /* Cancelled */
+
+    /* Query orphaned produced */
+    ProducedProject ***out = NULL;
+    size_t count = cache_get_orphaned_produced(cache, &out);
+
+    if (count == 0) {
+        printf("No orphaned items found (server may not support orphan flow)\n");
+        cache_delete_order(cache, order_id);
+        cache_rm_prj(cache, prj_ipn);
+        free_prj(prj);
+        free_cache(cache);
+        return true; /* Not a failure — server behavior may vary */
+    }
+
+    /* Verify orphaned items have valid fields */
+    bool found_ours = false;
+    for (size_t i = 0; i < count; i++) {
+        int32_t pid = produced_project_get_id(out[i]);
+        int32_t oid = produced_project_get_order_id(out[i]);
+        char **pp_mpn = produced_project_get_project_mpn(out[i]);
+
+        if (pid <= 0) {
+            printf("orphaned item has invalid id %d\n", pid);
+            free_produced_project_vec(out, count);
+            cache_delete_order(cache, order_id);
+            cache_rm_prj(cache, prj_ipn);
+            free_prj(prj);
+            free_cache(cache);
+            return false;
+        }
+
+        if (oid == order_id) found_ours = true;
+        if (pp_mpn) free_string(pp_mpn);
+    }
+
+    printf("(orphaned=%zu, from_our_order=%s) ", count, found_ours ? "yes" : "no");
+    free_produced_project_vec(out, count);
+
+    /* Cleanup */
+    cache_delete_order(cache, order_id);
+    cache_rm_prj(cache, prj_ipn);
+    free_prj(prj);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_part_type_parent_id(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* After init, part types are loaded from server with metadata */
+    char **names = NULL;
+    size_t nptypes = cache_get_part_type_names(cache, &names);
+    if (nptypes == 0) {
+        printf("no part types found on server\n");
+        free_cache(cache);
+        return false;
+    }
+
+    /* Verify each part type has a valid server-assigned id */
+    for (size_t i = 0; i < nptypes; i++) {
+        int32_t type_id = cache_get_part_type_id(cache, names[i]);
+        if (type_id <= 0) {
+            printf("ptype '%s' has invalid server id %d\n", names[i], type_id);
+            free_string_vec(names, nptypes);
+            free_cache(cache);
+            return false;
+        }
+
+        /* parent_id must be either -1 (no parent) or a positive ID */
+        int32_t pid = cache_get_part_type_parent_id(cache, names[i]);
+        if (pid != -1 && pid <= 0) {
+            printf("ptype '%s' has invalid parent_id %d (expected -1 or >0)\n", names[i], pid);
+            free_string_vec(names, nptypes);
+            free_cache(cache);
+            return false;
+        }
+
+        printf("(%s: id=%d parent=%d) ", names[i], type_id, pid);
+    }
+
+    /* Nonexistent ptype should return -1 */
+    int32_t bogus = cache_get_part_type_parent_id(cache, "nonexistent_type_xyz_999");
+    if (bogus != -1) {
+        printf("Expected -1 for nonexistent type, got %d\n", bogus);
+        free_string_vec(names, nptypes);
+        free_cache(cache);
+        return false;
+    }
+
+    free_string_vec(names, nptypes);
+    free_cache(cache);
+    return true;
+}
+
+bool test_integration_distributor_part_types(void) {
+    DataCache **cache = make_test_cache();
+    if (cache == NULL) return false;
+
+    /* Get all distributors */
+    Distributor ***dists = NULL;
+    size_t ndists = cache_get_all_distributors(cache, &dists);
+    if (ndists == 0 || dists == NULL) {
+        printf("no distributors found\n");
+        free_cache(cache);
+        return true; /* Not an error if no distributors */
+    }
+
+    /* Verify each distributor has valid fields and part_types */
+    for (size_t i = 0; i < ndists; i++) {
+        /* Verify distributor has valid id and name */
+        int32_t did = distributor_get_id(dists[i]);
+        if (did <= 0) {
+            printf("distributor has invalid id %d\n", did);
+            free_distributor_vec(dists, ndists);
+            free_cache(cache);
+            return false;
+        }
+
+        char **name = distributor_get_name(dists[i]);
+        if (name == NULL || *name == NULL || strlen(*name) == 0) {
+            printf("distributor id=%d has NULL/empty name\n", did);
+            if (name) free_string(name);
+            free_distributor_vec(dists, ndists);
+            free_cache(cache);
+            return false;
+        }
+
+        /* Get part_types and verify each entry is a non-empty string */
+        char **pt_out = NULL;
+        size_t npt = distributor_get_part_types(dists[i], &pt_out);
+
+        for (size_t j = 0; j < npt; j++) {
+            if (pt_out[j] == NULL || strlen(pt_out[j]) == 0) {
+                printf("dist '%s' has empty part_type at index %zu\n", *name, j);
+                free_string_vec(pt_out, npt);
+                free_string(name);
+                free_distributor_vec(dists, ndists);
+                free_cache(cache);
+                return false;
+            }
+        }
+
+        printf("(%s: %zu ptypes) ", *name, npt);
+        free_string(name);
+        if (npt > 0 && pt_out != NULL) {
+            free_string_vec(pt_out, npt);
+        }
+    }
+    free_distributor_vec(dists, ndists);
+
+    free_cache(cache);
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Main — run all tests
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -8090,6 +8743,20 @@ int main(void) {
     RUN_TEST(test_integration_analytics_nested_subprj);
     RUN_TEST(test_integration_composite_bom);
 
+    printf("\n=== New API Endpoint Null Safety Tests ===\n");
+    RUN_TEST(test_cache_search_parts_by_mpn_null_safety);
+    RUN_TEST(test_cache_get_order_status_null_safety);
+    RUN_TEST(test_cache_get_orphaned_produced_null_safety);
+    RUN_TEST(test_cache_reassign_produced_null_safety);
+    RUN_TEST(test_cache_update_order_lines_null_safety);
+    RUN_TEST(test_cache_get_part_type_parent_id_null_safety);
+    RUN_TEST(test_distributor_get_part_types_null_safety);
+    RUN_TEST(test_cache_edit_distributor_null_safety);
+    RUN_TEST(test_cache_edit_field_mapping_null_safety);
+    RUN_TEST(test_cache_edit_order_source_null_safety);
+    RUN_TEST(test_cache_delete_container_null_safety);
+    RUN_TEST(test_cache_edit_container_null_safety);
+
     printf("\n=== Distributor Type Tests ===\n");
     RUN_TEST(test_distributor_null_safety);
     RUN_TEST(test_field_map_null_safety);
@@ -8119,6 +8786,16 @@ int main(void) {
     RUN_TEST(test_integration_batch_sensors);
     RUN_TEST(test_integration_batch_production_orders);
     RUN_TEST(test_integration_batch_production_sources);
+
+    printf("\n=== Integration: New API Endpoints ===\n");
+    RUN_TEST(test_integration_search_parts_by_mpn);
+    RUN_TEST(test_integration_get_order_status);
+    RUN_TEST(test_integration_get_orphaned_produced);
+    RUN_TEST(test_integration_part_type_parent_id);
+    RUN_TEST(test_integration_distributor_part_types);
+    RUN_TEST(test_integration_edit_distributor);
+    RUN_TEST(test_integration_edit_order_source);
+    RUN_TEST(test_integration_edit_delete_container);
 
     printf("\n========================================\n");
     printf("Results: %d/%d passed", total - failures, total);

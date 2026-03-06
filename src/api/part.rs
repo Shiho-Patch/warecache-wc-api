@@ -331,6 +331,31 @@ pub fn check_exists( client: &reqwest::blocking::Client, config: &config::Config
     }
 }
 
+pub fn search_by_mpn( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, mpn: &str ) -> Result<Vec<parts::Part>, String> {
+    let api_call = format!("parts/search/{}", mpn);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client.get(&uri)
+        .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+        .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Vec<parts::Part>>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to search parts")),
+                reqwest::StatusCode::NOT_FOUND => Ok(Vec::new()),
+                e => Err(format!("Unexpected error response from server: {}", e)),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
 pub fn get_distributors( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, ptype: &str, ipn: i64 ) -> Result<Vec<distributor::DistPart>, String> {
     let api_call = format!("parts/{}/{}/distributors", ptype, ipn);
     let uri = config.get_uri(&api_call);

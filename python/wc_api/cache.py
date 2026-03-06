@@ -192,6 +192,11 @@ class DataCache(OpaquePointer):
         self._check_alive()
         return int(lib.cache_get_part_type_id(self._ptr, string_to_ffi(name)))
 
+    def part_type_parent_id(self, name: str) -> int:
+        """Get the parent_id for a part type. Returns -1 if not found or no parent."""
+        self._check_alive()
+        return int(lib.cache_get_part_type_parent_id(self._ptr, string_to_ffi(name)))
+
     # ========================================================================
     # Parts CRUD
     # ========================================================================
@@ -457,6 +462,15 @@ class DataCache(OpaquePointer):
         if length == 0:
             return []
         return [Part(parts[0][i], owned=False) for i in range(length)]
+
+    def search_parts_by_mpn(self, mpn: str) -> list[Part]:
+        """Search parts by MPN via the server search endpoint."""
+        self._check_alive()
+        parts = ffi.new("struct Part****")
+        length = lib.cache_search_parts_by_mpn(self._ptr, string_to_ffi(mpn), parts)
+        if length == 0:
+            return []
+        return [Part(parts[0][i], owned=True) for i in range(length)]
 
     def search_ptype(self, query: str) -> list[str]:
         self._check_alive()
@@ -741,6 +755,19 @@ class DataCache(OpaquePointer):
             raise WarecacheAPIError("Failed to create container certificate")
         return string_from_ffi(cert, outparam=True), string_from_ffi(privkey, outparam=True)
 
+    def delete_container(self, sn: str) -> None:
+        self._check_alive()
+        if not lib.cache_delete_container(self._ptr, string_to_ffi(sn)):
+            raise WarecacheAPIError(f"Failed to delete container '{sn}'")
+
+    def edit_container(self, sn: str, location: str | None = None) -> Container:
+        self._check_alive()
+        loc = ffi.NULL if location is None else string_to_ffi(location)
+        ptr = lib.cache_edit_container(self._ptr, string_to_ffi(sn), loc)
+        if ptr == ffi.NULL:
+            raise WarecacheAPIError(f"Failed to edit container '{sn}'")
+        return Container(ptr, owned=True)
+
     # ========================================================================
     # Persistence
     # ========================================================================
@@ -893,6 +920,16 @@ class DataCache(OpaquePointer):
         if not lib.cache_delete_order_source(self._ptr, string_to_ffi(name)):
             raise WarecacheAPIError(f"Failed to delete order source '{name}'")
 
+    def edit_order_source(self, name: str, new_name: str, contact_info: str | None = None) -> OrderSource:
+        self._check_alive()
+        ci = ffi.NULL if contact_info is None else string_to_ffi(contact_info)
+        ptr = lib.cache_edit_order_source(
+            self._ptr, string_to_ffi(name), string_to_ffi(new_name), ci,
+        )
+        if ptr == ffi.NULL:
+            raise WarecacheAPIError(f"Failed to edit order source '{name}'")
+        return OrderSource(ptr, owned=True)
+
     # ========================================================================
     # Distributors
     # ========================================================================
@@ -924,6 +961,30 @@ class DataCache(OpaquePointer):
         self._check_alive()
         if not lib.cache_rm_distributor(self._ptr, string_to_ffi(name)):
             raise WarecacheAPIError(f"Failed to remove distributor '{name}'")
+
+    def edit_distributor(
+        self,
+        name: str,
+        part_types: list[str] | None = None,
+        plugin: str | None = None,
+        plugin_enabled: bool | None = None,
+    ) -> Distributor:
+        self._check_alive()
+        if part_types is not None:
+            n = len(part_types)
+            _refs = [string_to_ffi(pt) for pt in part_types]
+            ptypes_arr = ffi.new("const char*[]", _refs)
+        else:
+            ptypes_arr = ffi.NULL
+            n = 0
+        pl = ffi.NULL if plugin is None else string_to_ffi(plugin)
+        pe = -1 if plugin_enabled is None else (1 if plugin_enabled else 0)
+        ptr = lib.cache_edit_distributor(
+            self._ptr, string_to_ffi(name), ptypes_arr, n, pl, pe,
+        )
+        if ptr == ffi.NULL:
+            raise WarecacheAPIError(f"Failed to edit distributor '{name}'")
+        return Distributor(ptr, owned=True)
 
     def get_field_mappings(self, dist_name: str) -> list[FieldMap]:
         self._check_alive()
@@ -994,6 +1055,19 @@ class DataCache(OpaquePointer):
         ):
             raise WarecacheAPIError(f"Failed to delete field mapping for '{dist_name}'")
 
+    def edit_field_mapping(self, dist_name: str, ptype: str, dist_field: str, wc_field: str) -> FieldMap:
+        self._check_alive()
+        ptr = lib.cache_edit_field_mapping(
+            self._ptr,
+            string_to_ffi(dist_name),
+            string_to_ffi(ptype),
+            string_to_ffi(dist_field),
+            string_to_ffi(wc_field),
+        )
+        if ptr == ffi.NULL:
+            raise WarecacheAPIError(f"Failed to edit field mapping for '{dist_name}'")
+        return FieldMap(ptr, owned=True)
+
     def discover_fields(self, dist_name: str) -> list[DiscoveryResult]:
         self._check_alive()
         out = ffi.new("struct DiscoveryResult ****")
@@ -1060,6 +1134,17 @@ class DataCache(OpaquePointer):
         if not lib.cache_delete_order(self._ptr, order_id):
             raise WarecacheAPIError(f"Failed to delete order {order_id}")
 
+    def get_order_status(self, order_id: int) -> int:
+        """Get the status of a production order (0=Draft..5=Cancelled, -1 on error)."""
+        self._check_alive()
+        return int(lib.cache_get_order_status(self._ptr, order_id))
+
+    def update_order_lines(self, order_id: int, lines_json: str) -> None:
+        """Update production order lines (Draft orders only). Accepts JSON string."""
+        self._check_alive()
+        if not lib.cache_update_order_lines(self._ptr, order_id, string_to_ffi(lines_json)):
+            raise WarecacheAPIError(f"Failed to update order {order_id} lines")
+
     # ========================================================================
     # Production — Produced Projects
     # ========================================================================
@@ -1094,6 +1179,24 @@ class DataCache(OpaquePointer):
             self._ptr, string_to_ffi(project_mpn), string_to_ffi(project_version), order_id
         ):
             raise WarecacheAPIError("Failed to record produced project")
+
+    def get_orphaned_produced(self) -> list[ProducedProject]:
+        """Get orphaned produced projects (completed items on cancelled orders)."""
+        self._check_alive()
+        out = ffi.new("struct ProducedProject ****")
+        length = lib.cache_get_orphaned_produced(self._ptr, out)
+        if length == 0:
+            return []
+        result = []
+        for i in range(length):
+            result.append(ProducedProject(out[0][i], owned=True))
+        return result
+
+    def reassign_produced(self, produced_id: int, new_order_id: int) -> None:
+        """Reassign a completed produced project to a different order."""
+        self._check_alive()
+        if not lib.cache_reassign_produced(self._ptr, produced_id, new_order_id):
+            raise WarecacheAPIError(f"Failed to reassign produced {produced_id}")
 
     # ========================================================================
     # Batch "get many"

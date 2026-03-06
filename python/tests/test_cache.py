@@ -329,6 +329,9 @@ class TestCachePartEdit:
         assert fetched.status == Lifecycle.Nrnd
         p.close()
 
+        auth_cache.remove_part("edit_test", ipn)
+        auth_cache.remove_part_type("edit_test")
+
 
 @pytest.mark.integration
 class TestCachePartLookup:
@@ -347,6 +350,9 @@ class TestCachePartLookup:
         assert found.mfg == "TestMfg"
         p.close()
 
+        auth_cache.remove_part("lookup_test", found.ipn)
+        auth_cache.remove_part_type("lookup_test")
+
     def test_get_part_from_mpn_nonexistent(self, auth_cache):
         try:
             auth_cache.add_part_type("lookup_test2", 256)
@@ -354,6 +360,8 @@ class TestCachePartLookup:
             pass
         with pytest.raises(WarecacheNotFoundError):
             auth_cache.get_part_from_mpn("lookup_test2", "DOES_NOT_EXIST_XYZ")
+
+        auth_cache.remove_part_type("lookup_test2")
 
 
 @pytest.mark.integration
@@ -373,7 +381,9 @@ class TestCacheListingOps:
         if ipn > 0:
             ipns = auth_cache.get_part_ipns("list_ipn_test")
             assert ipn in ipns
+            auth_cache.remove_part("list_ipn_test", ipn)
         p.close()
+        auth_cache.remove_part_type("list_ipn_test")
 
     def test_get_all_parts(self, auth_cache):
         try:
@@ -381,10 +391,14 @@ class TestCacheListingOps:
         except WarecacheAPIError:
             pass
         p = Part(q=1, ptype="list_all_test", mpn="LIST-ALL-001", mfg="TestMfg")
-        auth_cache.add_part("list_all_test", p)
+        ipn = auth_cache.add_part("list_all_test", p)
         all_parts = auth_cache.get_all_parts("list_all_test")
         assert len(all_parts) >= 1
         p.close()
+
+        if ipn > 0:
+            auth_cache.remove_part("list_all_test", ipn)
+        auth_cache.remove_part_type("list_all_test")
 
     def test_get_part_mpns(self, auth_cache):
         try:
@@ -392,10 +406,15 @@ class TestCacheListingOps:
         except WarecacheAPIError:
             pass
         p = Part(q=1, ptype="list_mpn_test", mpn="LIST-MPN-001", mfg="TestMfg")
+        ipn = auth_cache.add_part("list_mpn_test", p)
         auth_cache.add_part("list_mpn_test", p)
         mpns = auth_cache.get_part_mpns("list_mpn_test")
         assert "LIST-MPN-001" in mpns
         p.close()
+
+        if ipn > 0:
+            auth_cache.remove_part("list_mpn_test", ipn)
+        auth_cache.remove_part_type("list_mpn_test")
 
     def test_get_prj_ipns(self, auth_cache):
         ipns = auth_cache.get_prj_ipns()
@@ -499,6 +518,9 @@ class TestCacheSelectionIntegration:
         assert not auth_cache.is_selected_part("sel_part_test", ipn)
         p.close()
 
+        auth_cache.remove_part("sel_part_test", ipn)
+        auth_cache.remove_part_type("sel_part_test")
+
     def test_select_prj(self, auth_cache):
         prj = Prj(name="SelPrjTest", pn="SEL-PRJ-001")
         auth_cache.add_prj(prj)
@@ -547,7 +569,7 @@ class TestCacheSearchIntegration:
         except WarecacheAPIError:
             pass
         p = Part(q=1, ptype="search_mpn_test", mpn="SRCH-MPN-001", mfg="TestMfg")
-        auth_cache.add_part("search_mpn_test", p)
+        ipn = auth_cache.add_part("search_mpn_test", p)
 
         results = auth_cache.search_part_mpn("search_mpn_test", "SRCH-MPN")
         assert len(results) >= 1
@@ -555,6 +577,10 @@ class TestCacheSearchIntegration:
         empty = auth_cache.search_part_mpn("search_mpn_test", "ZZZNONEXISTENT")
         assert len(empty) == 0
         p.close()
+
+        if ipn > 0:
+            auth_cache.remove_part("search_mpn_test", ipn)
+        auth_cache.remove_part_type("search_mpn_test")
 
     def test_search_project_name(self, auth_cache):
         prj = Prj(name="ZzPySearchTestXx", pn="SRCH-PY-001")
@@ -696,6 +722,36 @@ class TestCacheContainerSensor:
         serials = auth_cache.get_container_serials()
         assert isinstance(serials, list)
 
+    def test_edit_container_location(self, auth_cache):
+        containers = auth_cache.get_all_containers()
+        if len(containers) == 0:
+            pytest.skip("No containers on server")
+
+        first = containers[0]
+        sn = first.serial
+        orig_loc = first.location
+        for c in containers:
+            c.close()
+
+        # Edit location
+        edited = auth_cache.edit_container(sn, location="PyTestEditLoc")
+        assert edited.location == "PyTestEditLoc"
+        edited.close()
+
+        # Verify via get
+        fetched = auth_cache.get_all_containers()
+        found = False
+        for c in fetched:
+            if c.serial == sn:
+                assert c.location == "PyTestEditLoc"
+                found = True
+            c.close()
+        assert found
+
+        # Restore original location
+        restored = auth_cache.edit_container(sn, location=orig_loc)
+        restored.close()
+
 
 @pytest.mark.integration
 class TestCacheProductionCrud:
@@ -721,6 +777,26 @@ class TestCacheProductionCrud:
         # Delete
         auth_cache.delete_order_source("PyTestSource")
 
+    def test_edit_order_source(self, auth_cache):
+        name = "PyTestEditSrc"
+        try:
+            auth_cache.create_order_source(name, "orig@test.com")
+        except WarecacheAPIError:
+            pass
+
+        # Edit contact info
+        updated = auth_cache.edit_order_source(name, name, contact_info="new@test.com")
+        assert updated.name == name
+        assert updated.contact_info == "new@test.com"
+        updated.close()
+
+        # Verify via get
+        fetched = auth_cache.get_order_source(name)
+        assert fetched.contact_info == "new@test.com"
+        fetched.close()
+
+        auth_cache.delete_order_source(name)
+
     def test_get_all_orders(self, auth_cache):
         orders = auth_cache.get_all_orders()
         assert isinstance(orders, list)
@@ -732,6 +808,108 @@ class TestCacheProductionCrud:
         assert isinstance(produced, list)
         for p in produced:
             p.close()
+
+
+@pytest.mark.integration
+class TestCacheNewEndpoints:
+    """Tests for newly added API endpoints."""
+
+    def test_search_parts_by_mpn(self, auth_cache):
+        # Ensure a mock part exists
+        try:
+            auth_cache.add_part_type("opamp", 256)
+        except WarecacheAPIError:
+            pass
+        part = Part(q=100, ptype="opamp", mpn="OP07CDR", mfg="Texas Instruments",
+                    status=Lifecycle.Production)
+        ipn = auth_cache.add_part("opamp", part)
+        if ipn == 0:
+            existing = auth_cache.get_part_from_mpn("opamp", "OP07CDR")
+            ipn = existing.ipn
+            existing.close()
+
+        # Search via server endpoint — use full MPN (server may not support substring matching)
+        results = auth_cache.search_parts_by_mpn("OP07CDR")
+        assert isinstance(results, list)
+        assert len(results) >= 1
+
+        # Verify returned part has correct actual values
+        found = [p for p in results if p.mpn == "OP07CDR"]
+        assert len(found) >= 1, "should find our exact part"
+        assert found[0].ptype == "opamp", "returned part should have correct ptype"
+        assert found[0].ipn == ipn, f"returned part ipn should be {ipn}, got {found[0].ipn}"
+        assert found[0].mfg == "Texas Instruments", "returned part should have correct mfg"
+        for p in results:
+            p.close()
+
+        # Nonexistent should return empty
+        empty = auth_cache.search_parts_by_mpn("ZZZNONEXISTENT999")
+        assert empty == []
+        part.close()
+
+    def test_get_order_status(self, auth_cache):
+        # Create order source
+        try:
+            auth_cache.create_order_source("PyStatusTest", "test@py.com")
+        except WarecacheAPIError:
+            pass
+
+        # Create order
+        auth_cache.create_order("PyStatusTest", [])
+
+        # Find the newest order with this requestor
+        orders = auth_cache.get_all_orders()
+        order_id = None
+        for o in orders:
+            if o.requestor == "PyStatusTest":
+                if order_id is None or o.id > order_id:
+                    order_id = o.id
+            o.close()
+        assert order_id is not None, "should find our created order"
+
+        # Newly created order should be Draft (0)
+        status = auth_cache.get_order_status(order_id)
+        assert status == 0, f"new order should be Draft(0), got {status}"
+
+        # Transition to Pending and verify
+        auth_cache.update_order_status(order_id, 1)  # Pending
+        status2 = auth_cache.get_order_status(order_id)
+        assert status2 == 1, f"order should be Pending(1) after transition, got {status2}"
+
+        # Cleanup: cancel then delete
+        auth_cache.update_order_status(order_id, 5)  # Cancelled
+        auth_cache.delete_order(order_id)
+
+    def test_get_orphaned_produced(self, auth_cache):
+        # Call the endpoint and verify structure
+        orphaned = auth_cache.get_orphaned_produced()
+        assert isinstance(orphaned, list)
+        for p in orphaned:
+            # Verify each orphaned item has valid fields
+            assert isinstance(p.id, int)
+            assert p.id > 0, f"orphaned item should have positive id, got {p.id}"
+            assert p.project_mpn is not None, "orphaned item should have project_mpn"
+            assert p.project_version is not None, "orphaned item should have project_version"
+            assert isinstance(p.order_id, int)
+            p.close()
+
+    def test_part_type_parent_id(self, auth_cache):
+        names = auth_cache.part_type_names()
+        assert len(names) > 0, "server should have at least one part type"
+
+        for name in names:
+            # Every server-synced part type must have a positive ID
+            type_id = auth_cache.part_type_id(name)
+            assert type_id > 0, f"ptype '{name}' should have server-assigned id > 0, got {type_id}"
+
+            # parent_id must be -1 (no parent) or > 0
+            pid = auth_cache.part_type_parent_id(name)
+            assert isinstance(pid, int)
+            assert pid == -1 or pid > 0, f"ptype '{name}' parent_id should be -1 or >0, got {pid}"
+
+    def test_part_type_parent_id_nonexistent(self, auth_cache):
+        pid = auth_cache.part_type_parent_id("nonexistent_type_xyz")
+        assert pid == -1
 
 
 @pytest.mark.integration

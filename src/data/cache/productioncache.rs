@@ -212,20 +212,13 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
     fn init_remote( self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> bool {
         self.clear();
 
-        let mut orders = match api::production::get_all_orders(client, config, token) {
+        let orders = match api::production::get_all_orders(client, config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] productioncache init_remote: get_all_orders failed: {}", e);
                 return false;
             }
         };
-
-        /* Fetch full order details (including lines) for each order */
-        for order in orders.iter_mut() {
-            if let Ok(full_order) = api::production::get_order(client, config, token, order.id) {
-                order.lines = full_order.lines;
-            }
-        }
 
         self.add_vec(&orders)
     }
@@ -307,19 +300,12 @@ impl cache::RemoteConnection<i32, production::ProductionOrder> for ProductionOrd
     }
 
     fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let mut all = match api::production::get_all_orders(client, config, token) {
+        let all = match api::production::get_all_orders(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 return self;
             }
         };
-
-        /* Fetch full order details (including lines) for each order */
-        for order in all.iter_mut() {
-            if let Ok(full_order) = api::production::get_order(client, config, token, order.id) {
-                order.lines = full_order.lines;
-            }
-        }
 
         for item in all {
             if self.exists(&item.id) {

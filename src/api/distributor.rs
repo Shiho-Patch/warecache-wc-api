@@ -16,6 +16,8 @@ pub struct Distributor {
     pub plugin_enabled: bool,
     #[serde(default)]
     pub last_synced: Option<String>,
+    #[serde(default)]
+    pub part_types: Vec<String>,
 }
 
 impl Eq for Distributor {}
@@ -52,6 +54,8 @@ pub struct DistPart {
     pub ptype_id: i32,
     pub part_ipn: i64,
     pub prices: Vec<PriceBreak>,
+    #[serde(default)]
+    pub synced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,6 +107,25 @@ impl PartialOrd for FieldMap {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewFieldMap {
+    pub ptype: String,
+    pub dist_field_name: String,
+    pub wc_field_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditDistributor {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part_types: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin_enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditFieldMappingRequest {
     pub ptype: String,
     pub dist_field_name: String,
     pub wc_field_name: String,
@@ -228,6 +251,33 @@ pub fn rm( client: &reqwest::blocking::Client, config: &config::Config, token: &
                 reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to delete distributors")),
                 reqwest::StatusCode::NOT_FOUND => Err(String::from("Distributor does not exist")),
                 _ => Err(String::from("Unexpected error response from server")),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn edit( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, id: i32, edit: &EditDistributor ) -> Result<Distributor, String> {
+    let api_call = format!("distributors/{}", id);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client.put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<EditDistributor>(edit)
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<Distributor>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Client sent incorrect data")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to edit distributors")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Distributor does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
         Err(e) => Err(e),
@@ -426,6 +476,33 @@ pub fn delete_field_mapping( client: &reqwest::blocking::Client, config: &config
                 reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to delete field mappings")),
                 reqwest::StatusCode::NOT_FOUND => Err(String::from("Field mapping does not exist")),
                 _ => Err(String::from("Unexpected error response from server")),
+            }
+        },
+        Err(e) => Err(e),
+    }
+}
+
+pub fn edit_field_mapping( client: &reqwest::blocking::Client, config: &config::Config, token: &auth::AuthToken, dist_id: i32, edit: &EditFieldMappingRequest ) -> Result<FieldMap, String> {
+    let api_call = format!("distributors/{}/field-mappings", dist_id);
+    let uri = config.get_uri(&api_call);
+    match http_client::with_retry(|| {
+        client.put(&uri)
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {}", token.bearer()))
+            .json::<EditFieldMappingRequest>(edit)
+            .send()
+    }) {
+        Ok(response) => {
+            match response.status() {
+                reqwest::StatusCode::OK => {
+                    match response.json::<FieldMap>() {
+                        Ok(v) => Ok(v),
+                        Err(e) => Err(format!("Error parsing json: {:?}", e)),
+                    }
+                },
+                reqwest::StatusCode::BAD_REQUEST => Err(String::from("Client sent incorrect data")),
+                reqwest::StatusCode::FORBIDDEN => Err(String::from("Client user is not allowed to edit field mappings")),
+                reqwest::StatusCode::NOT_FOUND => Err(String::from("Field mapping does not exist")),
+                e => Err(format!("Unexpected error response from server: {}", e)),
             }
         },
         Err(e) => Err(e),

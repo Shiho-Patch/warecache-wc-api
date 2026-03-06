@@ -94,6 +94,92 @@ class TestCacheDistributorOps:
             assert ls is None or isinstance(ls, str)
             d.close()
 
+    def test_distributor_part_types_field(self, auth_cache):
+        dists = auth_cache.get_all_distributors()
+        for d in dists:
+            pt = d.part_types
+            assert isinstance(pt, list)
+            for s in pt:
+                assert isinstance(s, str)
+            d.close()
+
+
+@pytest.mark.integration
+class TestCacheEditDistributor:
+    def test_edit_distributor_plugin_enabled(self, auth_cache):
+        name = "PyTestEditDist"
+        try:
+            auth_cache.add_distributor(name, "none")
+        except WarecacheAPIError:
+            pass
+
+        updated = auth_cache.edit_distributor(name, plugin_enabled=True)
+        assert updated.name == name
+        assert updated.plugin_enabled is True
+        updated.close()
+
+        # Verify via get
+        fetched = auth_cache.get_distributor(name)
+        assert fetched.plugin_enabled is True
+        fetched.close()
+
+        auth_cache.remove_distributor(name)
+
+    def test_edit_distributor_part_types(self, auth_cache):
+        name = "PyTestEditDistPT"
+        try:
+            auth_cache.add_distributor(name, "none")
+        except WarecacheAPIError:
+            pass
+
+        # Get available part type names
+        ptype_names = auth_cache.part_type_names()
+        if len(ptype_names) > 0:
+            updated = auth_cache.edit_distributor(name, part_types=[ptype_names[0]])
+            pt = updated.part_types
+            assert len(pt) >= 1
+            updated.close()
+
+        auth_cache.remove_distributor(name)
+
+    def test_edit_field_mapping(self, auth_cache):
+        name = "PyTestEditFM"
+        try:
+            auth_cache.add_distributor(name, "none")
+        except WarecacheAPIError:
+            pass
+
+        # Find a part type that has >= 2 info keys (wc_fields)
+        ptype_names = auth_cache.part_type_names()
+        ptype_for_map = None
+        wc_fields = []
+        for pt in ptype_names:
+            keys = auth_cache.part_type_info_keys(pt)
+            if len(keys) >= 2:
+                ptype_for_map = pt
+                wc_fields = keys
+                break
+
+        if ptype_for_map is None:
+            auth_cache.remove_distributor(name)
+            pytest.skip("No part type with >= 2 info keys found")
+
+        # Link the part type to the distributor
+        auth_cache.edit_distributor(name, part_types=[ptype_for_map]).close()
+
+        # Use a synthetic dist_field (server accepts any name)
+        dist_field = "TestDistField"
+
+        # Create a mapping
+        auth_cache.create_field_mapping(name, ptype_for_map, dist_field, wc_fields[0])
+
+        # Edit it — change wc_field
+        edited = auth_cache.edit_field_mapping(name, ptype_for_map, dist_field, wc_fields[1])
+        assert edited.wc_field_name == wc_fields[1]
+        edited.close()
+
+        auth_cache.remove_distributor(name)
+
 
 @pytest.mark.integration
 class TestCacheFieldMappingOps:

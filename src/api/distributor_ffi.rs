@@ -57,6 +57,22 @@ pub extern "C" fn distributor_get_last_synced( ptr: *mut *mut Distributor ) -> *
     }
 }
 
+/// Returns the part_types string array via out-param. Returns count.
+#[no_mangle]
+pub extern "C" fn distributor_get_part_types(
+    ptr: *mut *mut Distributor,
+    out: *mut *mut *mut c_char,
+) -> usize {
+    if ptr.is_null() || out.is_null() {
+        return 0;
+    }
+    let dist: &Distributor;
+    unsafe { dist = & **ptr; }
+    let (arr, len) = ffi_string::string_vec_to_cchar_ptr(dist.part_types.clone());
+    unsafe { *out = arr; }
+    len
+}
+
 #[no_mangle]
 pub extern "C" fn free_distributor( ptr: *mut *mut Distributor ) -> bool {
     ffi_string::free_dptr(ptr)
@@ -253,6 +269,7 @@ mod tests {
             plugin: "digikey_v3".to_string(),
             plugin_enabled: true,
             last_synced: Some("2025-01-15T10:30:00Z".to_string()),
+            part_types: vec!["resistor".to_string(), "capacitor".to_string()],
         };
         Box::into_raw(Box::new(Box::into_raw(Box::new(d))))
     }
@@ -318,6 +335,47 @@ mod tests {
     }
 
     #[test]
+    fn test_distributor_part_types() {
+        let dptr = make_distributor();
+        let mut out: *mut *mut c_char = ptr::null_mut();
+        let count = distributor_get_part_types(dptr, &mut out);
+        assert_eq!(count, 2);
+        assert!(!out.is_null());
+        unsafe {
+            let s0 = std::ffi::CStr::from_ptr(*out.add(0)).to_str().unwrap();
+            let s1 = std::ffi::CStr::from_ptr(*out.add(1)).to_str().unwrap();
+            assert_eq!(s0, "capacitor");
+            assert_eq!(s1, "resistor");
+        }
+        ffi_string::free_string_vec(out, count);
+        free_distributor(dptr);
+    }
+
+    #[test]
+    fn test_distributor_part_types_empty() {
+        let d = Distributor {
+            id: 1,
+            name: "Test".to_string(),
+            plugin: "none".to_string(),
+            plugin_enabled: false,
+            last_synced: None,
+            part_types: Vec::new(),
+        };
+        let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(d))));
+        let mut out: *mut *mut c_char = ptr::null_mut();
+        let count = distributor_get_part_types(dptr, &mut out);
+        assert_eq!(count, 0);
+        free_distributor(dptr);
+    }
+
+    #[test]
+    fn test_distributor_part_types_null_safety() {
+        let null: *mut *mut Distributor = ptr::null_mut();
+        let mut out: *mut *mut c_char = ptr::null_mut();
+        assert_eq!(distributor_get_part_types(null, &mut out), 0);
+    }
+
+    #[test]
     fn test_distributor_last_synced_none() {
         let d = Distributor {
             id: 1,
@@ -325,6 +383,7 @@ mod tests {
             plugin: "none".to_string(),
             plugin_enabled: false,
             last_synced: None,
+            part_types: Vec::new(),
         };
         let dptr = Box::into_raw(Box::new(Box::into_raw(Box::new(d))));
         assert!(distributor_get_last_synced(dptr).is_null());
@@ -427,8 +486,8 @@ mod tests {
     #[test]
     fn test_distributor_vec_roundtrip() {
         let dists = vec![
-            Distributor { id: 2, name: "Mouser".to_string(), plugin: "mouser".to_string(), plugin_enabled: false, last_synced: None },
-            Distributor { id: 1, name: "DigiKey".to_string(), plugin: "digikey".to_string(), plugin_enabled: true, last_synced: None },
+            Distributor { id: 2, name: "Mouser".to_string(), plugin: "mouser".to_string(), plugin_enabled: false, last_synced: None, part_types: Vec::new() },
+            Distributor { id: 1, name: "DigiKey".to_string(), plugin: "digikey".to_string(), plugin_enabled: true, last_synced: None, part_types: Vec::new() },
         ];
         let (tptr, len) = ffi_string::vec_to_tptr(dists);
         assert_eq!(len, 2);

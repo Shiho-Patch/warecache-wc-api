@@ -35,20 +35,13 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
         self.clear();
 
         /* Get all boms */
-        let mut bom_vec = match api::bom::get_all(client, config, token) {
+        let bom_vec = match api::bom::get_all(client, config, token) {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("[wc-api] bomcache init_remote: get_all failed: {}", e);
                 return false;
             }
         };
-
-        /* Fetch versions for each bom */
-        for bom in bom_vec.iter_mut() {
-            if let Ok(versions) = api::bom::get_all_versions(client, config, token, bom.ipn) {
-                bom.versions = versions;
-            }
-        }
 
         /* Add to cache */
         self.add_vec(&bom_vec)
@@ -169,20 +162,13 @@ impl cache::RemoteConnection<i64, boms::Bom> for BomCache {
     }
 
     fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
-        let mut all = match api::bom::get_all(client, config, token) {
+        let all = match api::bom::get_all(client, config, token) {
             Ok(v) => v,
             Err(_) => {
                 /* Ignore error */
                 return self;
             }
         };
-
-        /* Fetch versions for each bom */
-        for bom in all.iter_mut() {
-            if let Ok(versions) = api::bom::get_all_versions(client, config, token, bom.ipn) {
-                bom.versions = versions;
-            }
-        }
 
         for item in all {
             if self.exists(&item.ipn) {

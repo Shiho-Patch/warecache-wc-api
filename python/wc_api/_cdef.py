@@ -27,9 +27,9 @@ typedef struct CreateApiTokenResponse CreateApiTokenResponse;
 
 typedef struct DataCache DataCache;
 
-typedef struct Distributor Distributor;
-
 typedef struct DiscoveryResult DiscoveryResult;
+
+typedef struct Distributor Distributor;
 
 typedef struct FieldMap FieldMap;
 
@@ -196,11 +196,11 @@ uintptr_t prj_get_name(struct Prj **ptr, char **name);
 
 uintptr_t prj_get_pn(struct Prj **ptr, char **pn);
 
-uint64_t prj_get_ipn(struct Prj **ptr);
-
 uintptr_t prj_get_output_ptype(struct Prj **ptr, char **ptype);
 
 bool prj_set_output_ptype(struct Prj **ptr, const char *ptype);
+
+uint64_t prj_get_ipn(struct Prj **ptr);
 
 uint64_t prj_get_time_created(struct Prj **ptr);
 
@@ -225,8 +225,8 @@ uintptr_t prj_get_version_subprjs_versions(struct Prj **ptr,
                                            char ***versions_out);
 
 uintptr_t prj_get_version_subprjs_quantities(struct Prj **ptr,
-                                              const char *version,
-                                              uint64_t **quantities);
+                                             const char *version,
+                                             uint64_t **quantities);
 
 bool prj_version_add_subprj(struct Prj **ptr,
                             const char *prj_version,
@@ -512,6 +512,8 @@ uintptr_t cache_get_part_type_info_keys(struct DataCache **ptr,
 
 int32_t cache_get_part_type_id(struct DataCache **ptr, const char *name);
 
+int32_t cache_get_part_type_parent_id(struct DataCache **ptr, const char *name);
+
 uint64_t cache_add_part(struct DataCache **ptr, const char *ptype, struct Part **part);
 
 bool cache_rm_part(struct DataCache **ptr, const char *ptype, uint64_t ipn);
@@ -716,6 +718,12 @@ bool cache_setup_container(struct DataCache **ptr,
                            const char *container_type,
                            const char *save_dir);
 
+bool cache_delete_container(struct DataCache **ptr, const char *sn);
+
+struct Container **cache_edit_container(struct DataCache **ptr,
+                                        const char *sn,
+                                        const char *location);
+
 bool cache_dump_to_file(struct DataCache **ptr, const char *filepath);
 
 bool cache_load_from_file(struct DataCache **ptr, const char *filepath);
@@ -780,9 +788,65 @@ bool cache_create_order_source(struct DataCache **ptr, const char *name, const c
 
 bool cache_delete_order_source(struct DataCache **ptr, const char *name);
 
+struct OrderSource **cache_edit_order_source(struct DataCache **ptr,
+                                             const char *name,
+                                             const char *new_name,
+                                             const char *contact_info);
+
 bool cache_add_distributor(struct DataCache **ptr, const char *name, const char *plugin);
 
 bool cache_rm_distributor(struct DataCache **ptr, const char *name);
+
+struct Distributor **cache_edit_distributor(struct DataCache **ptr,
+                                            const char *name,
+                                            const char *const *part_types,
+                                            uintptr_t nptypes,
+                                            const char *plugin,
+                                            int32_t plugin_enabled);
+
+uintptr_t cache_get_all_distributors(struct DataCache **ptr, struct Distributor ****dists_out);
+
+struct Distributor **cache_get_distributor(struct DataCache **ptr, const char *name);
+
+uintptr_t cache_get_field_mappings(struct DataCache **ptr,
+                                   const char *dist_name,
+                                   struct FieldMap ****out);
+
+uintptr_t cache_get_field_mappings_by_ptype(struct DataCache **ptr,
+                                            const char *dist_name,
+                                            int32_t ptype_id,
+                                            struct FieldMap ****out);
+
+bool cache_create_field_mapping(struct DataCache **ptr,
+                                const char *dist_name,
+                                const char *ptype,
+                                const char *dist_field,
+                                const char *wc_field);
+
+uintptr_t cache_create_field_mappings(struct DataCache **ptr,
+                                      const char *dist_name,
+                                      const char *const *ptypes,
+                                      const char *const *dist_fields,
+                                      const char *const *wc_fields,
+                                      uintptr_t count,
+                                      struct FieldMap ****out);
+
+bool cache_delete_field_mapping(struct DataCache **ptr,
+                                const char *dist_name,
+                                const char *ptype,
+                                const char *dist_field);
+
+struct FieldMap **cache_edit_field_mapping(struct DataCache **ptr,
+                                           const char *dist_name,
+                                           const char *ptype,
+                                           const char *dist_field,
+                                           const char *wc_field);
+
+uintptr_t cache_discover_fields(struct DataCache **ptr,
+                                const char *dist_name,
+                                struct DiscoveryResult ****out);
+
+bool cache_trigger_sync(struct DataCache **ptr, const char *dist_name);
 
 uintptr_t cache_get_all_orders(struct DataCache **ptr, struct ProductionOrder ****orders_out);
 
@@ -812,6 +876,19 @@ bool cache_create_produced(struct DataCache **_ptr,
                            int32_t _order_id);
 
 bool cache_produced_complete(struct DataCache **ptr, int32_t id);
+
+uintptr_t cache_search_parts_by_mpn(struct DataCache **ptr,
+                                    const char *mpn,
+                                    struct Part ****parts_out);
+
+int32_t cache_get_order_status(struct DataCache **ptr, int32_t id);
+
+uintptr_t cache_get_orphaned_produced(struct DataCache **ptr,
+                                      struct ProducedProject ****produced_out);
+
+bool cache_reassign_produced(struct DataCache **ptr, int32_t id, int32_t new_order_id);
+
+bool cache_update_order_lines(struct DataCache **ptr, int32_t id, const char *lines_json);
 
 bool free_i32_vec(int32_t *ptr, uintptr_t len);
 
@@ -910,7 +987,7 @@ uintptr_t get_all_parts_for_prjver(struct DataCache **ptr,
                                    const char *version,
                                    struct Item ****items);
 
-struct Bom** get_composite_bom_for_prjver(struct DataCache **ptr,
+struct Bom **get_composite_bom_for_prjver(struct DataCache **ptr,
                                           struct Prj **prj,
                                           const char *version);
 
@@ -967,6 +1044,54 @@ bool api_check_server(const struct ConfigFfi *config_ptr);
 
 bool api_check_server_static(const struct ConfigFfi *config_ptr);
 
+int32_t distributor_get_id(struct Distributor **ptr);
+
+char **distributor_get_name(struct Distributor **ptr);
+
+char **distributor_get_plugin(struct Distributor **ptr);
+
+bool distributor_get_plugin_enabled(struct Distributor **ptr);
+
+char **distributor_get_last_synced(struct Distributor **ptr);
+
+uintptr_t distributor_get_part_types(struct Distributor **ptr, char ***out);
+
+bool free_distributor(struct Distributor **ptr);
+
+bool free_distributor_vec(struct Distributor ***ptr, uintptr_t len);
+
+int32_t field_map_get_dist_id(struct FieldMap **ptr);
+
+char **field_map_get_dist_name(struct FieldMap **ptr);
+
+int32_t field_map_get_ptype_id(struct FieldMap **ptr);
+
+char **field_map_get_ptype_name(struct FieldMap **ptr);
+
+char **field_map_get_dist_field_name(struct FieldMap **ptr);
+
+char **field_map_get_wc_field_name(struct FieldMap **ptr);
+
+bool free_field_map(struct FieldMap **ptr);
+
+bool free_field_map_vec(struct FieldMap ***ptr, uintptr_t len);
+
+char **discovery_result_get_ptype_name(struct DiscoveryResult **ptr);
+
+int32_t discovery_result_get_ptype_id(struct DiscoveryResult **ptr);
+
+uintptr_t discovery_result_get_dist_fields(struct DiscoveryResult **ptr, char ***out);
+
+uintptr_t discovery_result_get_wc_fields(struct DiscoveryResult **ptr, char ***out);
+
+char **discovery_result_get_mapping(struct DiscoveryResult **ptr, const char *dist_field);
+
+uintptr_t discovery_result_get_mapping_count(struct DiscoveryResult **ptr);
+
+bool free_discovery_result(struct DiscoveryResult **ptr);
+
+bool free_discovery_result_vec(struct DiscoveryResult ***ptr, uintptr_t len);
+
 struct User **new_user_ffi(const char *username,
                            const char *email,
                            const char *first_name,
@@ -1016,68 +1141,4 @@ int64_t api_token_info_get_revoked_at(struct ApiTokenInfo **ptr);
 bool free_api_token_info(struct ApiTokenInfo **ptr);
 
 bool free_api_token_info_vec(struct ApiTokenInfo ***ptr, uintptr_t len);
-
-uintptr_t cache_get_all_distributors(struct DataCache **ptr, struct Distributor ****dists_out);
-
-struct Distributor **cache_get_distributor(struct DataCache **ptr, const char *name);
-
-uintptr_t cache_get_field_mappings(struct DataCache **ptr, const char *dist_name, struct FieldMap ****out);
-
-uintptr_t cache_get_field_mappings_by_ptype(struct DataCache **ptr, const char *dist_name, int32_t ptype_id, struct FieldMap ****out);
-
-bool cache_create_field_mapping(struct DataCache **ptr, const char *dist_name, const char *ptype, const char *dist_field, const char *wc_field);
-
-uintptr_t cache_create_field_mappings(struct DataCache **ptr, const char *dist_name, const char *const *ptypes, const char *const *dist_fields, const char *const *wc_fields, uintptr_t count, struct FieldMap ****out);
-
-bool cache_delete_field_mapping(struct DataCache **ptr, const char *dist_name, const char *ptype, const char *dist_field);
-
-uintptr_t cache_discover_fields(struct DataCache **ptr, const char *dist_name, struct DiscoveryResult ****out);
-
-bool cache_trigger_sync(struct DataCache **ptr, const char *dist_name);
-
-int32_t distributor_get_id(struct Distributor **ptr);
-
-char **distributor_get_name(struct Distributor **ptr);
-
-char **distributor_get_plugin(struct Distributor **ptr);
-
-bool distributor_get_plugin_enabled(struct Distributor **ptr);
-
-char **distributor_get_last_synced(struct Distributor **ptr);
-
-bool free_distributor(struct Distributor **ptr);
-
-bool free_distributor_vec(struct Distributor ***ptr, uintptr_t len);
-
-int32_t field_map_get_dist_id(struct FieldMap **ptr);
-
-char **field_map_get_dist_name(struct FieldMap **ptr);
-
-int32_t field_map_get_ptype_id(struct FieldMap **ptr);
-
-char **field_map_get_ptype_name(struct FieldMap **ptr);
-
-char **field_map_get_dist_field_name(struct FieldMap **ptr);
-
-char **field_map_get_wc_field_name(struct FieldMap **ptr);
-
-bool free_field_map(struct FieldMap **ptr);
-
-bool free_field_map_vec(struct FieldMap ***ptr, uintptr_t len);
-
-char **discovery_result_get_ptype_name(struct DiscoveryResult **ptr);
-
-int32_t discovery_result_get_ptype_id(struct DiscoveryResult **ptr);
-
-uintptr_t discovery_result_get_dist_fields(struct DiscoveryResult **ptr, char ***out);
-
-uintptr_t discovery_result_get_wc_fields(struct DiscoveryResult **ptr, char ***out);
-
-char **discovery_result_get_mapping(struct DiscoveryResult **ptr, const char *dist_field);
-
-uintptr_t discovery_result_get_mapping_count(struct DiscoveryResult **ptr);
-
-bool free_discovery_result(struct DiscoveryResult **ptr);
-
-bool free_discovery_result_vec(struct DiscoveryResult ***ptr, uintptr_t len);
 """

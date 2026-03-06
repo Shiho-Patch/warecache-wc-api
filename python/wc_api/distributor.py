@@ -40,6 +40,13 @@ class Distributor(OpaquePointer):
         self._check_alive()
         return string_from_ffi(lib.distributor_get_last_synced(self._ptr))
 
+    @property
+    def part_types(self) -> list[str]:
+        self._check_alive()
+        out = ffi.new("char***")
+        length = lib.distributor_get_part_types(self._ptr, out)
+        return string_vec_from_ffi(out, length)
+
     def __repr__(self) -> str:
         if self._ptr is None:
             return "Distributor(<freed>)"

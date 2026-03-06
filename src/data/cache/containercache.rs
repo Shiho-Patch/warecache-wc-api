@@ -74,7 +74,17 @@ impl cache::RemoteConnection<i64, containers::Container> for ContainerCache {
     }
 
     fn rm_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, key: &i64 ) -> bool {
-        return false;
+        let sn = match self.get_value(key) {
+            Some(c) => c.sn.clone(),
+            None => return false,
+        };
+        match api::container::delete(client, config, token, &sn) {
+            Ok(_) => {
+                self.rm(key);
+                true
+            }
+            Err(_) => false
+        }
     }
 
     fn import_remote(self: &mut Self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken ) -> &mut Self {
@@ -113,4 +123,41 @@ impl ContainerCache {
         }
     }
 
+    /// Find the ipn for a container by serial number.
+    fn ipn_for_sn(&self, sn: &str) -> Option<i64> {
+        for key in self.keys() {
+            if let Some(c) = self.get_value(&key) {
+                if c.sn == sn {
+                    return Some(key);
+                }
+            }
+        }
+        None
+    }
+
+    /// Delete a container by serial number. Calls the API and removes from cache.
+    pub fn delete_by_sn(&mut self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str) -> bool {
+        let ipn = match self.ipn_for_sn(sn) {
+            Some(ipn) => ipn,
+            None => return false,
+        };
+        match api::container::delete(client, config, token, sn) {
+            Ok(_) => {
+                self.rm(&ipn);
+                true
+            }
+            Err(_) => false
+        }
+    }
+
+    /// Edit a container's location by serial number. Calls the API and updates cache.
+    pub fn edit_location(&mut self, client: &reqwest::blocking::Client, config: &api::config::Config, token: &api::auth::AuthToken, sn: &str, location: Option<&str>) -> Result<containers::Container, String> {
+        let ipn = match self.ipn_for_sn(sn) {
+            Some(ipn) => ipn,
+            None => return Err("Container not found in cache".to_string()),
+        };
+        let updated = api::container::edit(client, config, token, sn, location)?;
+        self.edit(&ipn, &updated);
+        Ok(updated)
+    }
 }
