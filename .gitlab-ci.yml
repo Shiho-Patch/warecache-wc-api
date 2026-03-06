@@ -57,7 +57,8 @@ code-intelligence:
   before_script:
     - rustup component add rust-analyzer
   script:
-    rust-analyzer lsif ./ > dump.lsif
+    - mv .cargo /tmp/.cargo 2>/dev/null || true
+    - CARGO_HOME=/tmp/.cargo rust-analyzer lsif ./ > dump.lsif
   artifacts:
     reports:
       lsif: dump.lsif
