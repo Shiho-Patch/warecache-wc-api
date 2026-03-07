@@ -141,6 +141,8 @@ python:test:integration:
     FF_NETWORK_PER_BUILD: "true"
     WC_TEST_HOST: warecached
     WC_TEST_PORT: "8118"
+    WC_TEST_USER: admin
+    WC_TEST_PASS: admin
   resource_group: integration-tests
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

@@ -1,6 +1,7 @@
 #![allow(unused_variables)]
 
 use crate::data::FuzzySearch;
+use crate::data::progress::{CacheProgress, InitPhase};
 use super::NestedCache;
 use super::{cache, partcache, RemoteConnection};
 use cache::IntoItem;
@@ -79,6 +80,50 @@ impl PartTypes {
             None => return None
         }
 
+    }
+}
+
+impl PartTypes {
+    /// Init with progress reporting. Splits into PartTypes phase (fetch metadata)
+    /// and Parts phase (fetch parts per type with per-item progress).
+    pub fn init_remote_with_progress(
+        &mut self,
+        client: &reqwest::blocking::Client,
+        config: &api::config::Config,
+        token: &api::auth::AuthToken,
+        progress: &CacheProgress,
+    ) -> bool {
+        self.clear();
+
+        /* Phase 1: fetch all part type metadata */
+        progress.begin_phase(InitPhase::PartTypes, 1);
+        let ptype_vec = match api::part_type::get_all(client, config, token) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[wc-api] ptypecache init_remote: get_all failed: {}", e);
+                return false;
+            }
+        };
+        progress.advance();
+
+        /* Phase 2: fetch parts for each type.
+         * Update total_items: replace the initial estimate (INIT_PHASE_COUNT)
+         * with actual count: 1 (PartTypes) + n_types (Parts) + 6 (remaining phases). */
+        let n_types = ptype_vec.len() as u32;
+        progress.total_items.store(1 + n_types + 6, std::sync::atomic::Ordering::SeqCst);
+        progress.begin_phase(InitPhase::Parts, n_types);
+
+        let mut def_vec: Vec<partcache::PartTypeDef> = Vec::new();
+        for pt in ptype_vec {
+            let mut def = partcache::PartTypeDef::from_server(pt, Some(10));
+            if !def.init_remote(client, config, token) {
+                return false;
+            }
+            def_vec.push(def);
+            progress.advance();
+        }
+
+        self.add_vec(&def_vec)
     }
 }
 

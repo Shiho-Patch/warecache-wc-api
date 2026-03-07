@@ -1041,6 +1041,26 @@ def _ensure_prj(cache, name: str, pn: str, version: str) -> Prj:
     return cache.get_prj(ipn)
 
 
+class TestCacheProgress:
+    """Unit tests for progress tracking (no server required)."""
+
+    def test_defaults(self):
+        with DataCache() as c:
+            assert c.progress_phase == 0      # Idle
+            assert c.progress_current == 0
+            assert c.progress_phase_total == 0
+            assert c.progress_total == 0
+            assert c.progress_completed == 0
+
+    def test_all_properties_are_int(self):
+        with DataCache() as c:
+            assert isinstance(c.progress_phase, int)
+            assert isinstance(c.progress_current, int)
+            assert isinstance(c.progress_phase_total, int)
+            assert isinstance(c.progress_total, int)
+            assert isinstance(c.progress_completed, int)
+
+
 @pytest.mark.integration
 class TestCacheAnalytics:
     """Integration tests for analytics functions (server required)."""

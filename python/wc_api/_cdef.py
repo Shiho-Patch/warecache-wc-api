@@ -441,6 +441,16 @@ struct DataCache **new_cache(const struct ConfigFfi *config,
 
 bool init_cache(struct DataCache **ptr);
 
+uint8_t cache_get_progress_phase(struct DataCache **ptr);
+
+uint32_t cache_get_progress_current(struct DataCache **ptr);
+
+uint32_t cache_get_progress_phase_total(struct DataCache **ptr);
+
+uint32_t cache_get_progress_total(struct DataCache **ptr);
+
+uint32_t cache_get_progress_completed(struct DataCache **ptr);
+
 bool cache_login(struct DataCache **ptr, const char *user, const char *pass);
 
 bool cache_login_token(struct DataCache **ptr, const char *token);

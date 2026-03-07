@@ -5,6 +5,7 @@ pub mod ffi;
 use crate::api::{self};
 use crate::{sensors, containers, boms, parts, production, prjs};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+pub mod progress;
 pub mod cache;
 use cache::*;
 use chrono::{DateTime, Utc};
@@ -160,6 +161,8 @@ pub struct DataCache {
     pub logged_in: AtomicBool,
     /// Shared HTTP client — reuses TCP connections across requests.
     client: reqwest::blocking::Client,
+    /// Lock-free progress tracking for init/sync operations.
+    pub progress: progress::CacheProgress,
 }
 
 impl std::ops::Deref for DataCache {
@@ -203,6 +206,7 @@ impl DataCache {
             }),
             logged_in: AtomicBool::new(false),
             client: reqwest::blocking::Client::new(),
+            progress: progress::CacheProgress::new(),
         }
     }
 
@@ -290,6 +294,8 @@ impl DataCache {
 
     /// Initialize cache if the remote server is available
     pub fn init( self: &mut Self ) -> bool {
+        use progress::InitPhase;
+
         if !self.check_login() { return false; }
         /* Get config first  */
         let config = self.read().unwrap().config.clone();
@@ -302,6 +308,8 @@ impl DataCache {
             self.clear();
         }
 
+        self.progress.reset();
+
         let server_connected = match api::server::health_check(&self.client, &config) {
             Ok(v) => v,
             Err(_) => return false,
@@ -312,45 +320,65 @@ impl DataCache {
             /* Ensure all existing data is cleared */
             self.clear();
 
+            /* Set initial total_items estimate (1 per single-request phase + parts updated later).
+             * PartTypes(1) + Parts(unknown yet) + Boms(1) + Projects(1) + Sources(1) + Orders(1) + Produced(1) + Distributors(1) = 8 */
+            self.progress.total_items.store(progress::INIT_PHASE_COUNT, Ordering::SeqCst);
+
             let mut write_lock = self.write().unwrap();
 
             let mut all_ok = true;
 
-            if !write_lock.part_type.init_remote(&self.client, &config, &token) {
+            /* PartTypes + Parts phases (handled together with progress) */
+            if !write_lock.part_type.init_remote_with_progress(&self.client, &config, &token, &self.progress) {
                 eprintln!("[wc-api] init: part_type.init_remote failed");
                 all_ok = false;
             }
+
             if !write_lock.bom.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: bom.init_remote failed");
                 all_ok = false;
             }
+            self.progress.complete_phase(InitPhase::Boms);
+
             if !write_lock.prj.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: prj.init_remote failed");
                 all_ok = false;
             }
+            self.progress.complete_phase(InitPhase::Projects);
+
             if !write_lock.production_sources.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: production_sources.init_remote failed");
                 all_ok = false;
             }
+            self.progress.complete_phase(InitPhase::ProductionSources);
+
             if !write_lock.production_orders.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: production_orders.init_remote failed");
                 all_ok = false;
             }
+            self.progress.complete_phase(InitPhase::ProductionOrders);
+
             if !write_lock.produced_projects.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: produced_projects.init_remote failed");
                 all_ok = false;
             }
+            self.progress.complete_phase(InitPhase::ProducedProjects);
+
             if !write_lock.distributors.init_remote(&self.client, &config, &token) {
                 eprintln!("[wc-api] init: distributors.init_remote failed");
                 all_ok = false;
             }
+            self.progress.complete_phase(InitPhase::Distributors);
 
             if !all_ok {
                 std::mem::drop(write_lock);
                 eprintln!("[wc-api] init: one or more cache types failed to initialize");
+                self.progress.reset();
                 self.invalidate_login();
                 return false;
             }
+
+            self.progress.phase.store(InitPhase::Done as u8, Ordering::SeqCst);
 
             write_lock.state.store(true, Ordering::SeqCst);
             let now = Utc::now();

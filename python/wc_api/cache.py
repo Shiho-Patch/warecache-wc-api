@@ -1396,6 +1396,40 @@ class DataCache(OpaquePointer):
         return found, missing
 
     # ========================================================================
+    # Progress tracking
+    # ========================================================================
+
+    @property
+    def progress_phase(self) -> int:
+        """Current init phase as a u8 discriminant (0=Idle … 9=Done)."""
+        self._check_alive()
+        return int(lib.cache_get_progress_phase(self._ptr))
+
+    @property
+    def progress_current(self) -> int:
+        """Current item index within the active phase (0-based)."""
+        self._check_alive()
+        return int(lib.cache_get_progress_current(self._ptr))
+
+    @property
+    def progress_phase_total(self) -> int:
+        """Total items in the active phase."""
+        self._check_alive()
+        return int(lib.cache_get_progress_phase_total(self._ptr))
+
+    @property
+    def progress_total(self) -> int:
+        """Total items across all phases."""
+        self._check_alive()
+        return int(lib.cache_get_progress_total(self._ptr))
+
+    @property
+    def progress_completed(self) -> int:
+        """Items completed across all phases."""
+        self._check_alive()
+        return int(lib.cache_get_progress_completed(self._ptr))
+
+    # ========================================================================
     # Server health
     # ========================================================================
 

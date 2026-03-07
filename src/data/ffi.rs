@@ -46,6 +46,46 @@ pub extern "C" fn init_cache( ptr: *mut *mut data::DataCache ) -> bool {
     return cache_ref.init();
 }
 
+/// Get the current init phase as a u8 (matches InitPhase enum).
+#[no_mangle]
+pub extern "C" fn cache_get_progress_phase( ptr: *mut *mut data::DataCache ) -> u8 {
+    if ptr.is_null() { return 0; }
+    let cache_ref: &data::DataCache = unsafe { &**ptr };
+    cache_ref.progress.phase.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Get the current item index within the active phase.
+#[no_mangle]
+pub extern "C" fn cache_get_progress_current( ptr: *mut *mut data::DataCache ) -> u32 {
+    if ptr.is_null() { return 0; }
+    let cache_ref: &data::DataCache = unsafe { &**ptr };
+    cache_ref.progress.phase_current.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Get the total item count for the active phase.
+#[no_mangle]
+pub extern "C" fn cache_get_progress_phase_total( ptr: *mut *mut data::DataCache ) -> u32 {
+    if ptr.is_null() { return 0; }
+    let cache_ref: &data::DataCache = unsafe { &**ptr };
+    cache_ref.progress.phase_total.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Get the total item count across all phases.
+#[no_mangle]
+pub extern "C" fn cache_get_progress_total( ptr: *mut *mut data::DataCache ) -> u32 {
+    if ptr.is_null() { return 0; }
+    let cache_ref: &data::DataCache = unsafe { &**ptr };
+    cache_ref.progress.total_items.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Get the number of items completed across all phases.
+#[no_mangle]
+pub extern "C" fn cache_get_progress_completed( ptr: *mut *mut data::DataCache ) -> u32 {
+    if ptr.is_null() { return 0; }
+    let cache_ref: &data::DataCache = unsafe { &**ptr };
+    cache_ref.progress.completed_items.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 #[no_mangle]
 pub extern "C" fn cache_login( ptr: *mut *mut data::DataCache, user: *const c_char, pass: *const c_char ) -> bool {
     if ptr.is_null() || user.is_null() || pass.is_null() {

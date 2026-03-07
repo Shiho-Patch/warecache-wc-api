@@ -51,9 +51,11 @@ def auth_cache():
     """Create an authenticated DataCache for integration tests."""
     host = os.environ.get("WC_TEST_HOST", "localhost")
     port = int(os.environ.get("WC_TEST_PORT", "8118"))
+    user = os.environ.get("WC_TEST_USER", "admin")
+    password = os.environ.get("WC_TEST_PASS", "admin")
     cfg = ConfigFfi(base_url=host, port=port, https=False)
     c = DataCache(config=cfg)
-    c.login("admin", "admin")
+    c.login(user, password)
     c.init()
     yield c
     c.close()

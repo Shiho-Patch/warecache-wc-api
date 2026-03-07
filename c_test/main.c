@@ -8509,6 +8509,51 @@ bool test_integration_distributor_part_types(void) {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ *  Progress tracking tests
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+static bool test_progress_defaults(void) {
+    /* Use new_cache directly (no login/init) so progress is still at defaults */
+    ConfigFfi cfg = {
+        .https = false,
+        .base_url = "localhost",
+        .port = 8118,
+        .version = "v1"
+    };
+    DataCache **cache = new_cache(&cfg, 10, 10, 10);
+    if (!cache) return false;
+
+    /* Before init, progress should be idle / zero */
+    uint8_t phase = cache_get_progress_phase(cache);
+    if (phase != 0) { printf("Expected phase 0 (Idle), got %u\n", phase); free_cache(cache); return false; }
+
+    uint32_t current = cache_get_progress_current(cache);
+    if (current != 0) { printf("Expected current 0, got %u\n", current); free_cache(cache); return false; }
+
+    uint32_t phase_total = cache_get_progress_phase_total(cache);
+    if (phase_total != 0) { printf("Expected phase_total 0, got %u\n", phase_total); free_cache(cache); return false; }
+
+    uint32_t total = cache_get_progress_total(cache);
+    if (total != 0) { printf("Expected total 0, got %u\n", total); free_cache(cache); return false; }
+
+    uint32_t completed = cache_get_progress_completed(cache);
+    if (completed != 0) { printf("Expected completed 0, got %u\n", completed); free_cache(cache); return false; }
+
+    free_cache(cache);
+    return true;
+}
+
+static bool test_progress_null_safety(void) {
+    /* All progress getters should return 0 for NULL */
+    if (cache_get_progress_phase(NULL) != 0) return false;
+    if (cache_get_progress_current(NULL) != 0) return false;
+    if (cache_get_progress_phase_total(NULL) != 0) return false;
+    if (cache_get_progress_total(NULL) != 0) return false;
+    if (cache_get_progress_completed(NULL) != 0) return false;
+    return true;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  *  Main — run all tests
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -8777,6 +8822,10 @@ int main(void) {
 
     printf("\n=== Integration: API Token Cache CRUD ===\n");
     RUN_TEST(test_integration_api_token_crud);
+
+    printf("\n=== Progress Tracking ===\n");
+    RUN_TEST(test_progress_defaults);
+    RUN_TEST(test_progress_null_safety);
 
     printf("\n=== Integration: Batch Get Many ===\n");
     RUN_TEST(test_integration_batch_parts);
