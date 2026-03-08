@@ -3855,7 +3855,13 @@ pub extern "C" fn cache_create_field_mapping(
         None => return false,
     };
 
-    api::distributor::create_field_mappings(client, &config, &token, dist_id, &vec![mapping]).is_ok()
+    match api::distributor::create_field_mappings(client, &config, &token, dist_id, &vec![mapping]) {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("[wc-api] cache_create_field_mapping: {}", e);
+            false
+        },
+    }
 }
 
 /// Create multiple field mappings for a distributor (parallel arrays).
@@ -4047,7 +4053,10 @@ pub extern "C" fn cache_discover_fields(
             unsafe { *out = retval.0; }
             retval.1
         },
-        Err(_) => 0,
+        Err(e) => {
+            eprintln!("[wc-api] cache_discover_fields: {}", e);
+            0
+        },
     }
 }
 

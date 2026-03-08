@@ -292,7 +292,9 @@ impl DataCache {
         }
     }
 
-    /// Initialize cache if the remote server is available
+    /// Initialize cache if the remote server is available.
+    /// If a valid disk cache exists with a last_sync_time, performs incremental
+    /// sync instead of a full re-download.
     pub fn init( self: &mut Self ) -> bool {
         use progress::InitPhase;
 
@@ -304,93 +306,97 @@ impl DataCache {
             None => return false
         };
 
-        if !self.read().unwrap().state.load(Ordering::SeqCst) {
-            self.clear();
-        }
-
-        self.progress.reset();
-
         let server_connected = match api::server::health_check(&self.client, &config) {
             Ok(v) => v,
             Err(_) => return false,
         };
-        if server_connected {
-            /* Can get data from server; overwrite all current data */
 
-            /* Ensure all existing data is cleared */
-            self.clear();
-
-            /* Set initial total_items estimate (1 per single-request phase + parts updated later).
-             * PartTypes(1) + Parts(unknown yet) + Boms(1) + Projects(1) + Sources(1) + Orders(1) + Produced(1) + Distributors(1) = 8 */
-            self.progress.total_items.store(progress::INIT_PHASE_COUNT, Ordering::SeqCst);
-
-            let mut write_lock = self.write().unwrap();
-
-            let mut all_ok = true;
-
-            /* PartTypes + Parts phases (handled together with progress) */
-            if !write_lock.part_type.init_remote_with_progress(&self.client, &config, &token, &self.progress) {
-                eprintln!("[wc-api] init: part_type.init_remote failed");
-                all_ok = false;
-            }
-
-            if !write_lock.bom.init_remote(&self.client, &config, &token) {
-                eprintln!("[wc-api] init: bom.init_remote failed");
-                all_ok = false;
-            }
-            self.progress.complete_phase(InitPhase::Boms);
-
-            if !write_lock.prj.init_remote(&self.client, &config, &token) {
-                eprintln!("[wc-api] init: prj.init_remote failed");
-                all_ok = false;
-            }
-            self.progress.complete_phase(InitPhase::Projects);
-
-            if !write_lock.production_sources.init_remote(&self.client, &config, &token) {
-                eprintln!("[wc-api] init: production_sources.init_remote failed");
-                all_ok = false;
-            }
-            self.progress.complete_phase(InitPhase::ProductionSources);
-
-            if !write_lock.production_orders.init_remote(&self.client, &config, &token) {
-                eprintln!("[wc-api] init: production_orders.init_remote failed");
-                all_ok = false;
-            }
-            self.progress.complete_phase(InitPhase::ProductionOrders);
-
-            if !write_lock.produced_projects.init_remote(&self.client, &config, &token) {
-                eprintln!("[wc-api] init: produced_projects.init_remote failed");
-                all_ok = false;
-            }
-            self.progress.complete_phase(InitPhase::ProducedProjects);
-
-            if !write_lock.distributors.init_remote(&self.client, &config, &token) {
-                eprintln!("[wc-api] init: distributors.init_remote failed");
-                all_ok = false;
-            }
-            self.progress.complete_phase(InitPhase::Distributors);
-
-            if !all_ok {
-                std::mem::drop(write_lock);
-                eprintln!("[wc-api] init: one or more cache types failed to initialize");
-                self.progress.reset();
-                self.invalidate_login();
-                return false;
-            }
-
-            self.progress.phase.store(InitPhase::Done as u8, Ordering::SeqCst);
-
-            write_lock.state.store(true, Ordering::SeqCst);
-            let now = Utc::now();
-            write_lock.last_updated = Some(now);
-            write_lock.last_sync_time = Some(now);
-
-            return true;
-        }
-        else {
-            /* Server connection failed */
+        if !server_connected {
             return false;
         }
+
+        /* Check if we have a valid disk cache that can be incrementally synced */
+        let has_disk_cache = self.read().unwrap().state.load(Ordering::SeqCst)
+                          && self.read().unwrap().last_sync_time.is_some();
+
+        if has_disk_cache {
+            eprintln!("[wc-api] init: disk cache found, running incremental sync");
+            self.sync_incremental();
+            return true;
+        }
+
+        /* No disk cache — full download */
+        eprintln!("[wc-api] init: no disk cache, performing full download");
+        self.clear();
+
+        self.progress.reset();
+
+        /* Set initial total_items estimate (1 per single-request phase + parts updated later).
+         * PartTypes(1) + Parts(unknown yet) + Boms(1) + Projects(1) + Sources(1) + Orders(1) + Produced(1) + Distributors(1) = 8 */
+        self.progress.total_items.store(progress::INIT_PHASE_COUNT, Ordering::SeqCst);
+
+        let mut write_lock = self.write().unwrap();
+
+        let mut all_ok = true;
+
+        /* PartTypes + Parts phases (handled together with progress) */
+        if !write_lock.part_type.init_remote_with_progress(&self.client, &config, &token, &self.progress) {
+            eprintln!("[wc-api] init: part_type.init_remote failed");
+            all_ok = false;
+        }
+
+        if !write_lock.bom.init_remote(&self.client, &config, &token) {
+            eprintln!("[wc-api] init: bom.init_remote failed");
+            all_ok = false;
+        }
+        self.progress.complete_phase(InitPhase::Boms);
+
+        if !write_lock.prj.init_remote(&self.client, &config, &token) {
+            eprintln!("[wc-api] init: prj.init_remote failed");
+            all_ok = false;
+        }
+        self.progress.complete_phase(InitPhase::Projects);
+
+        if !write_lock.production_sources.init_remote(&self.client, &config, &token) {
+            eprintln!("[wc-api] init: production_sources.init_remote failed");
+            all_ok = false;
+        }
+        self.progress.complete_phase(InitPhase::ProductionSources);
+
+        if !write_lock.production_orders.init_remote(&self.client, &config, &token) {
+            eprintln!("[wc-api] init: production_orders.init_remote failed");
+            all_ok = false;
+        }
+        self.progress.complete_phase(InitPhase::ProductionOrders);
+
+        if !write_lock.produced_projects.init_remote(&self.client, &config, &token) {
+            eprintln!("[wc-api] init: produced_projects.init_remote failed");
+            all_ok = false;
+        }
+        self.progress.complete_phase(InitPhase::ProducedProjects);
+
+        if !write_lock.distributors.init_remote(&self.client, &config, &token) {
+            eprintln!("[wc-api] init: distributors.init_remote failed");
+            all_ok = false;
+        }
+        self.progress.complete_phase(InitPhase::Distributors);
+
+        if !all_ok {
+            std::mem::drop(write_lock);
+            eprintln!("[wc-api] init: one or more cache types failed to initialize");
+            self.progress.reset();
+            self.invalidate_login();
+            return false;
+        }
+
+        self.progress.phase.store(InitPhase::Done as u8, Ordering::SeqCst);
+
+        write_lock.state.store(true, Ordering::SeqCst);
+        let now = Utc::now();
+        write_lock.last_updated = Some(now);
+        write_lock.last_sync_time = Some(now);
+
+        true
     }
 
     pub fn update_local( self: &Self ){
