@@ -264,7 +264,7 @@ ifeq ($(OS), Linux)
 all: $(PRGNAME)
 $(PRGNAME): $(COBJ) $(CXXOBJ) $(LIBS) $(RUSTSRC)
 	-@echo "Linking $@"
-	-@$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+	-@$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
 $(WC_API_LIB.DEBUG): $(RUSTSRC)
 	cargo build

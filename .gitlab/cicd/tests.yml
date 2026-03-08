@@ -228,7 +228,8 @@ test:c:
         - .gitlab/cicd/tests.yml
         - ci/test-env/**/*
   script:
-    - make all && make run 2>&1 | tee /tmp/c_test_output.txt || true
+    - make all
+    - make run 2>&1 | tee /tmp/c_test_output.txt || true
     - touch /tmp/c_test_output.txt
     - ./ci/c-test-to-junit.sh < /tmp/c_test_output.txt > $CI_PROJECT_DIR/tests/c-tests.xml
     - grep -q 'failures="0"' $CI_PROJECT_DIR/tests/c-tests.xml
