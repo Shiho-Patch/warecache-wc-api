@@ -103,6 +103,16 @@ python:test:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_BRANCH == "staging"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - Cargo.lock
+        - Cargo.toml
+        - .gitlab-ci.yml
+        - .gitlab/cicd/build.yml
+        - .gitlab/cicd/python.yml
+        - ci/test-env/**/*
+        - python/**/*
     - if: $CI_COMMIT_TAG
   parallel:
     matrix:
@@ -147,6 +157,16 @@ python:test:integration:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_BRANCH == "staging"
+      changes:
+        - src/*.rs
+        - src/**/*.rs
+        - Cargo.lock
+        - Cargo.toml
+        - .gitlab-ci.yml
+        - .gitlab/cicd/build.yml
+        - .gitlab/cicd/python.yml
+        - ci/test-env/**/*
+        - python/**/*
   parallel:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]

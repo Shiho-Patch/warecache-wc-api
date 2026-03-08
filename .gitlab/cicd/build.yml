@@ -43,18 +43,7 @@ build:release:
   tags:
    - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"
-      changes:
-        - src/*.rs
-        - src/**/*.rs
-        - Cargo.lock
-        - Cargo.toml
-        - .gitlab-ci.yml
-        - .gitlab/cicd/build.yml
-        - .gitlab/cicd/python.yml
-        - python/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
   cache:
     key: "build-$CI_COMMIT_REF_SLUG"
@@ -82,18 +71,7 @@ build:cross:
   tags:
     - docker
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"
-      changes:
-        - src/*.rs
-        - src/**/*.rs
-        - Cargo.lock
-        - Cargo.toml
-        - .gitlab-ci.yml
-        - .gitlab/cicd/build.yml
-        - .gitlab/cicd/python.yml
-        - python/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
   parallel:
     matrix:
@@ -152,18 +130,7 @@ build:cross:macos:
   tags:
     - macos
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"
-      changes:
-        - src/*.rs
-        - src/**/*.rs
-        - Cargo.lock
-        - Cargo.toml
-        - .gitlab-ci.yml
-        - .gitlab/cicd/build.yml
-        - .gitlab/cicd/python.yml
-        - python/**/*
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG
   cache:
     key: "cross-macos-arm64-$CI_COMMIT_REF_SLUG"

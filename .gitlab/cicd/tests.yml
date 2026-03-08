@@ -97,10 +97,8 @@ test:setup:
   cache:
     policy: pull-push
   rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_BRANCH == "staging"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
       changes:
         - src/*.rs
         - src/**/*.rs
@@ -111,6 +109,8 @@ test:setup:
         - .gitlab/cicd/python.yml
         - ci/test-env/**/*
         - python/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
   artifacts:
     reports:
       dotenv: test.env
@@ -128,9 +128,6 @@ test:build-env:
       variables:
         WARECACHE_TAG: nightly
     - if: $CI_COMMIT_BRANCH == "staging"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
       changes:
         - src/*.rs
         - src/**/*.rs
@@ -142,6 +139,8 @@ test:build-env:
         - ci/test-env/**/*
         - python/**/*
         - c_test/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
   variables:
     WARECACHE_TAG: staging
   before_script:
@@ -183,10 +182,8 @@ test:
     - export CARGO_HOME="${CARGO_HOME}"
     - command -v ${CARGO_HOME}/bin/junitify || cargo install junitify
   rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_BRANCH == "staging"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
       changes:
         - src/*.rs
         - src/**/*.rs
@@ -195,6 +192,8 @@ test:
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
         - ci/test-env/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
   script:
     - RUSTFLAGS='--cfg cicd' cargo test --verbose -- --test-threads=1 --format=json -Z unstable-options --report-time > tmp.json || true
     - ${CARGO_HOME}/bin/junitify --out $CI_PROJECT_DIR/tests/ < tmp.json
@@ -213,10 +212,8 @@ test:c:
     - apt-get update -yqq
     - apt-get install -yqq --no-install-recommends build-essential
   rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_BRANCH == "staging"
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
       changes:
         - src/*.rs
         - src/**/*.rs
@@ -227,6 +224,8 @@ test:c:
         - .gitlab-ci.yml
         - .gitlab/cicd/tests.yml
         - ci/test-env/**/*
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: always
   script:
     - make all
     - make run 2>&1 | tee /tmp/c_test_output.txt || true
